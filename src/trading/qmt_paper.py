@@ -1,6 +1,6 @@
-"""BigQMT 模拟账户委托适配器；调用方必须事先人工核验券商仿真环境。
+"""BigQMT 模拟账户的委托计划校验与防重复日志。
 
-STOCK 是账户品种，并不能证明账户是仿真账户。本模块不启用服务端委托权限。
+提交调用方必须事先人工核验券商仿真环境。
 """
 from __future__ import annotations
 
@@ -25,39 +25,6 @@ SIMULATED_ACCOUNT_ID = '86962531'
 class Broker(Protocol):
     def snapshot(self) -> dict: ...
     def buy_limit(self, symbol: str, quantity: int, price: float, remark: str) -> int: ...
-
-
-class BigQmtBroker:
-    """只支持股票买入限价委托，不自动重试、不撤单。"""
-    def __init__(self, account_id: str):
-        from bigqmt_signal_trader.xtquant_compat import StockAccount, configure, xt_trader
-        configure()
-        if str(xt_trader.client.account_id) != account_id:
-            raise ValueError('桥接服务配置的账号与委托账号不一致')
-        self.trader = xt_trader
-        self.account = StockAccount(account_id, 'STOCK')
-        self.account_id = account_id
-
-    def snapshot(self) -> dict:
-        asset = self.trader.query_stock_asset(self.account)
-        positions = self.trader.query_stock_positions(self.account)
-        orders = self.trader.query_stock_orders(self.account)
-        if asset is None or positions is None or orders is None:
-            raise RuntimeError('账户、持仓或委托查询为空响应，停止交易')
-        actual = str(getattr(asset, 'account_id', ''))
-        if actual != self.account_id:
-            raise RuntimeError('返回账户与目标账户不一致')
-        cash = float(getattr(asset, 'cash'))
-        if not math.isfinite(cash) or cash < 0:
-            raise RuntimeError('账户现金无效')
-        return {'account_id': actual, 'cash': cash, 'positions': positions, 'orders': orders}
-
-    def buy_limit(self, symbol: str, quantity: int, price: float, remark: str) -> int:
-        from bigqmt_signal_trader.xtquant_compat import STOCK_BUY
-        from xtquant.xtconstant import FIX_PRICE
-
-        return self.trader.order_stock(self.account, symbol, STOCK_BUY, quantity, FIX_PRICE, price,
-                                       'fcf_paper', remark)
 
 
 def validate_plan(plan: dict, now: datetime, *, max_total: float = 200000.0) -> float:

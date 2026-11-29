@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from .ticker import TickerMapper
 
 @dataclass
 class DataHubConfig:
-    """DataHub 运行配置，敏感信息只从环境变量读取。"""
+    """DataHub 运行配置。凭证在运行时注入。"""
 
     providers: dict[str, dict[str, Any]] = field(default_factory=dict)
     routing: dict[str, RoutePolicy] = field(default_factory=dict)
@@ -29,6 +30,21 @@ class DataHubConfig:
     @property
     def ticker_mapper(self) -> TickerMapper:
         return TickerMapper(self.xtquant_formats)
+
+
+def resolve_tushare_token(token: str = "", *, dotenv_path: Path | None = None) -> str | None:
+    """按显式参数、进程环境和指定的 .env 路径解析凭证。"""
+    resolved = token.strip() or os.getenv("TUSHARE_TOKEN", "").strip()
+    if resolved:
+        return resolved
+    if dotenv_path is None or not dotenv_path.exists():
+        return None
+    match = re.search(
+        r"^TUSHARE_TOKEN\s*=\s*[\"']?([^\"'\s#]+)",
+        dotenv_path.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    return match.group(1) if match else None
 
 
 def load_config(path: str | Path | None = None) -> DataHubConfig:

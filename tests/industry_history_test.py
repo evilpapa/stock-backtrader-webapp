@@ -1,6 +1,10 @@
+from collections import Counter
+from unittest.mock import Mock, call, patch
+
 import pandas as pd
 import pytest
 
+from src.datahub.exceptions import ProviderUnavailable
 from src.utils.industry_history import build_industry_matrix
 from scripts import fetch_citic_industry_history as fetcher
 from scripts import fetch_citic_industry_by_stock as stock_fetcher
@@ -70,6 +74,43 @@ def test_fetch_by_stock_and_resume(tmp_path, monkeypatch):
     assert len(calls) == 8
     stock_fetcher.fetch_all(codes, FakeClient, tmp_path, workers=1)
     assert len(calls) == 8
+
+
+def test_stock_history_retries_only_the_unavailable_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(stock_fetcher, "PAGE_SIZE", 1)
+    requests = Counter()
+
+    def query(api, *, ts_code, is_new, offset, limit):
+        requests[(is_new, offset)] += 1
+        if is_new == "Y" and offset == 1 and requests[(is_new, offset)] == 1:
+            raise ProviderUnavailable("brief outage")
+        if offset == 0:
+            return pd.DataFrame([{"ts_code": ts_code, "is_new": is_new}])
+        return pd.DataFrame()
+
+    client = Mock(query=query)
+    with patch("time.sleep") as sleep:
+        data, records = stock_fetcher.fetch_all(
+            ["000001.SZ"], lambda: client, tmp_path, workers=1, retries=2,
+        )
+
+    assert len(data) == len(records) == 2
+    assert requests == {("Y", 0): 1, ("Y", 1): 2, ("N", 0): 1, ("N", 1): 1}
+    assert sleep.call_args_list == [call(2)]
+    client.close.assert_called_once()
+
+
+def test_stock_history_does_not_retry_invalid_pages(tmp_path):
+    client = Mock()
+    client.query.return_value = pd.DataFrame([{"ts_code": "600000.SH"}])
+
+    with patch("time.sleep") as sleep:
+        with pytest.raises(RuntimeError, match="查询返回其他证券"):
+            stock_fetcher.fetch_all(["000001.SZ"], lambda: client, tmp_path, workers=1)
+
+    assert client.query.call_count == 2
+    sleep.assert_not_called()
+    assert not list(tmp_path.iterdir())
 
 
 def test_stock_filter_rejects_dirty_codes():

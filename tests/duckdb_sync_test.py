@@ -1,13 +1,18 @@
 """Offline tests for the QMT-to-DuckDB synchronisation layer."""
 
+import json
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pandas as pd
+import pytest
 
+from scripts.duckdb import sync
 from scripts.duckdb.config import load_sector_map
-from scripts.duckdb.fetcher import fetch_batches
+from scripts.duckdb.fetcher import BatchResult, fetch_batches
+from src.datahub import DataKind, DataRouter, MarketDataService, MockProvider
 from src.utils.datahub_client import DataHubClient as QmtRpc
 from scripts.duckdb.store import DuckDBStore
 from scripts.duckdb.sync import (
@@ -190,6 +195,10 @@ class DuckDbSyncTest(unittest.TestCase):
         self.assertEqual(client.sector_list(allow_fallback=True), ["沪深A股", "沪深ETF"])
         self.assertEqual(calls[0][1], {"allow_fallback": True})
 
+    def test_tushare_sector_list_keeps_sync_groups(self):
+        client = QmtRpc(tushare_client=object(), data_source="tushare")
+        self.assertEqual(client.sector_list(allow_fallback=True), ["沪深A股", "北证A股", "沪深ETF", "沪深指数"])
+
     def test_market_bars_normalizes_tick_fields_for_kdb(self):
         class FakeXtdata:
             def get_market_data_ex(self, **params):
@@ -241,10 +250,146 @@ class DuckDbSyncTest(unittest.TestCase):
 
         self.assertEqual(len(result.bars), 1)
         self.assertEqual(result.bars.iloc[0]["symbol"], "600000.SH")
+        self.assertEqual(result.bars.iloc[0]["source"], "unknown")
         self.assertEqual(result.errors[0]["symbol"], "159919.SZ")
+
+    def test_sync_records_actual_fallback_provider_in_duckdb(self):
+        symbols = pd.DataFrame([{
+            "symbol": "600000.SH", "market": "SH", "asset_type": "stock", "source_sectors": "沪深A股",
+        }])
+        bars = pd.DataFrame([{
+            "symbol": "600000.SH", "datetime": "2024-01-02", "open": 10.0, "high": 11.0,
+            "low": 9.0, "close": 10.5, "volume": 100.0, "amount": 1050.0,
+        }])
+        primary = MockProvider("tushare", {DataKind.DAILY: bars})
+        fallback = MockProvider("xtquant", {DataKind.DAILY: bars})
+        service = MarketDataService(DataRouter({"tushare": primary, "xtquant": fallback}))
+        client = QmtRpc(service=service, data_source="tushare")
+
+        with TemporaryDirectory() as directory:
+            store = DuckDBStore(Path(directory) / "market.duckdb")
+            try:
+                store.initialize()
+                store.upsert_instruments(symbols)
+                for provider in ("tushare", "xtquant"):
+                    with self.subTest(provider=provider):
+                        primary.available = provider == "tushare"
+                        result = next(fetch_batches(
+                            client, symbols, "20240101", "20240103", batch_size=10, dividend_type="none",
+                        ))
+                        self.assertEqual(result.errors, [])
+                        store.write_bars(result.bars, period="1d")
+                        self.assertEqual(
+                            store.connection.execute("SELECT source FROM daily_bars").fetchall(),
+                            [(provider,)],
+                        )
+            finally:
+                store.close()
+                client.close()
 
     def test_empty_bar_batch_is_safe_to_partition(self):
         self.assertEqual(_partition_bars_by_asset_type(pd.DataFrame(), {"stock", "etf"}), {})
+
+
+@pytest.fixture
+def sync_data_client(monkeypatch):
+    client = Mock(spec=QmtRpc)
+    client.stock_list_in_sector.return_value = ["600000.SH"]
+    client.instrument_detail.return_value = {"OpenDate": "19991110"}
+    monkeypatch.setattr(sync, "DataHubClient", Mock(return_value=client))
+    return client
+
+
+@pytest.mark.parametrize(("targets", "period"), [("kdb", "1m"), ("kdb", "tick"), ("duckdb,kdb", "1d")])
+def test_cli_writes_bars_to_selected_targets(
+    targets, period, sync_data_client, monkeypatch, tmp_path, capsys,
+):
+    bars = pd.DataFrame([{"symbol": "600000.SH", "asset_type": "stock"}])
+    fetch = Mock(return_value=iter([BatchResult(bars, [])]))
+    monkeypatch.setattr(sync, "fetch_batches", fetch)
+    kdb = Mock()
+    kdb.write_bars.return_value = 1
+    monkeypatch.setattr(sync, "KdbStore", Mock(return_value=kdb))
+    duckdb = Mock()
+    duckdb.write_bars.return_value = 1
+    duckdb.start_run.return_value = "test-run"
+    duckdb_constructor = Mock(return_value=duckdb)
+    monkeypatch.setattr(sync, "DuckDBStore", duckdb_constructor)
+
+    result = sync.main([
+        "--duckdb-dir", str(tmp_path), "sync", "--targets", targets,
+        "--period", period, "--asset-types", "stock",
+    ])
+
+    assert result == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["period"] == period
+    assert summary["bars_by_target"]["kdb"] == 1
+    assert fetch.call_args.kwargs["period"] == period
+    assert kdb.write_bars.call_args.args[0] is bars
+    assert kdb.write_bars.call_args.kwargs == {"period": period}
+    kdb.close.assert_called_once_with()
+    sync_data_client.close.assert_called_once_with()
+    if "duckdb" in targets:
+        assert summary["bars_by_target"]["duckdb"] == {"stock": 1}
+        duckdb.close.assert_called_once_with()
+    else:
+        duckdb_constructor.assert_not_called()
+        assert "duckdb" not in summary["bars_by_target"]
+
+
+def test_cli_closes_every_open_store_on_schema_failure(sync_data_client, monkeypatch, capsys):
+    first, failing = Mock(), Mock()
+    sync_data_client.stock_list_in_sector.side_effect = [["600000.SH"], ["430047.BJ"], ["510300.SH"]]
+    failing.initialize.side_effect = RuntimeError("schema failed")
+    monkeypatch.setattr(sync, "DuckDBStore", Mock(side_effect=[first, failing]))
+
+    assert sync.main(["sync", "--asset-types", "stock,etf"]) == 2
+    assert "schema failed" in capsys.readouterr().err
+    failing.close.assert_called_once_with()
+    first.close.assert_called_once_with()
+    sync_data_client.close.assert_called_once_with()
+
+
+def test_cli_closes_datahub_on_discovery_failure(sync_data_client, capsys):
+    sync_data_client.stock_list_in_sector.side_effect = RuntimeError("discovery failed")
+
+    assert sync.main(["sync", "--asset-types", "stock"]) == 2
+    assert "discovery failed" in capsys.readouterr().err
+    sync_data_client.close.assert_called_once_with()
+
+
+def test_cli_reports_invalid_environment_before_opening_datahub(monkeypatch, capsys):
+    monkeypatch.setenv("KDB_PORT", "invalid-port")
+    client = Mock()
+    monkeypatch.setattr(sync, "DataHubClient", client)
+
+    assert sync.main(["list-sectors"]) == 2
+    error = capsys.readouterr().err
+    assert "同步命令失败" in error
+    assert "invalid-port" in error
+    assert "Traceback" not in error
+    client.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("options", "token"),
+    [([], "configured-token"), (["--account-id", "explicit-token"], "explicit-token")],
+)
+def test_cli_sector_list_keeps_token_precedence_and_closes_datahub(
+    options, token, monkeypatch, capsys,
+):
+    monkeypatch.setenv("TUSHARE_TOKEN", "configured-token")
+    monkeypatch.setenv("TUSHARE_TIMEOUT_SECONDS", "17.5")
+    with patch.object(QmtRpc, "close", autospec=True, side_effect=QmtRpc.close) as close:
+        assert sync.main([*options, "list-sectors"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == ["沪深A股", "北证A股", "沪深ETF", "沪深指数"]
+    close.assert_called_once()
+    client = close.call_args.args[0]
+    provider = client.service.router.providers["tushare"]
+    assert provider.token == token
+    assert provider.timeout == 17.5
 
 
 if __name__ == "__main__":

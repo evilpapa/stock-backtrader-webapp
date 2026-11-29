@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+import numpy as np
 import pandas as pd
 
 from .exceptions import DataValidationError
@@ -18,6 +19,13 @@ BAR_COLUMNS = [
     "symbol", "datetime", "open", "high", "low", "close", "volume", "amount",
     "pre_close", "adj_factor", "source", "frequency", "adjust",
 ]
+TICK_FIELD_ALIASES = {
+    "last": "lastPrice",
+    "bid": "bidPrice",
+    "ask": "askPrice",
+    "bid_volume": "bidVol",
+    "ask_volume": "askVol",
+}
 BASIC_COLUMNS = [
     "symbol", "name", "exchange", "market", "security_type", "industry",
     "list_date", "delist_date", "status", "source",
@@ -57,7 +65,8 @@ class Normalizer:
 
     def normalize(self, result: DataResult, request: DataRequest) -> DataResult:
         frame = result.data.copy() if isinstance(result.data, pd.DataFrame) else pd.DataFrame(result.data)
-        if result.data_kind in {DataKind.DAILY, DataKind.MINUTE, DataKind.TICK, DataKind.REALTIME, DataKind.LEVEL2}:
+        is_bar = result.data_kind in {DataKind.DAILY, DataKind.MINUTE, DataKind.TICK, DataKind.REALTIME, DataKind.LEVEL2}
+        if is_bar:
             frame = self._normalize_bars(frame, result, request)
         elif result.data_kind == DataKind.STOCK_BASIC:
             frame = self._normalize_basic(frame, result)
@@ -68,6 +77,8 @@ class Normalizer:
         elif result.data_kind == DataKind.ADJ_FACTOR:
             frame = self._normalize_adj_factor(frame, result)
         frame.attrs.update(result.metadata)
+        if is_bar:
+            frame.attrs.update(frequency=request.frequency, adjust=request.adjust.value)
         frame.attrs.update({
             "source": result.source,
             "data_kind": result.data_kind.value,
@@ -81,8 +92,16 @@ class Normalizer:
         )
 
     def _normalize_bars(self, frame: pd.DataFrame, result: DataResult, request: DataRequest) -> pd.DataFrame:
+        is_tick = result.data_kind == DataKind.TICK
+        columns = [*BAR_COLUMNS, *TICK_FIELD_ALIASES] if is_tick else BAR_COLUMNS
         if frame.empty:
-            return pd.DataFrame(columns=BAR_COLUMNS)
+            return pd.DataFrame(columns=columns)
+        if is_tick:
+            for column, native in TICK_FIELD_ALIASES.items():
+                values = frame.get(column, frame.get(native))
+                frame[column] = np.nan if values is None else pd.to_numeric(
+                    values.map(self._first_book_level), errors="coerce"
+                )
         frame = self._rename(frame, {
             "ts_code": "symbol", "code": "symbol", "ticker": "symbol",
             "trade_date": "datetime", "trade_time": "datetime", "date": "datetime", "time": "datetime", "bar_time": "datetime",
@@ -118,13 +137,19 @@ class Normalizer:
         frame = frame.drop_duplicates(subset=keys, keep="last")
         frame = frame.sort_values(["symbol", "datetime"]).reset_index(drop=True)
         self._validate_ohlc(frame, result.source)
-        bars = frame[BAR_COLUMNS]
+        bars = frame[columns]
         if request.options.get("postclose") and "suspendFlag" in frame:
             suspended = pd.to_numeric(frame["suspendFlag"], errors="coerce").eq(1)
             bars.attrs["zero_trade_symbols"] = sorted(
                 frame.loc[suspended & frame["volume"].eq(0) & frame["amount"].eq(0), "symbol"].unique()
             )
         return bars
+
+    @staticmethod
+    def _first_book_level(value: Any) -> Any:
+        if isinstance(value, (list, tuple, np.ndarray)):
+            return next(iter(value), np.nan)
+        return value
 
     def _normalize_basic(self, frame: pd.DataFrame, result: DataResult) -> pd.DataFrame:
         frame = self._rename(frame, {

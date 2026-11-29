@@ -20,7 +20,7 @@ import pandas as pd
 from tabulate import tabulate
 
 from examples.bootstrap import project_path
-from examples.backtest_common import (
+from src.utils.backtest_common import (
 	add_named_price_data,
 	build_cerebro,
 	build_return_metrics,

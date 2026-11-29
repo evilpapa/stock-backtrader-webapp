@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,9 +14,11 @@ import pandas as pd
 
 from src.utils.datahub_client import DataHubClient
 from src.datahub.duckdb_frames import frame_exists, promote_frame, write_frame
+from src.datahub.retry import retry_provider_query
 
 RAW_DIR = Path("data") / "micro_cap_timing_plus" / "raw"
 APIS = ["daily", "daily_basic", "moneyflow", "stock_st"]
+BULK_QUERY_RETRY_DELAYS = (2, 5, 8, 11, 14)
 
 
 def fetch_one(client: DataHubClient, api: str, date: str) -> None:
@@ -25,13 +26,11 @@ def fetch_one(client: DataHubClient, api: str, date: str) -> None:
     if frame_exists(path):
         promote_frame(path)
         return
-    for attempt in range(6):
-        try:
-            frame = client.query(api, trade_date=date)
-            break
-        except Exception:  # noqa: BLE001 - 限流/网络抖动，退避重试
-            time.sleep(2 + attempt * 3)
-    else:
+    try:
+        frame = retry_provider_query(
+            lambda: client.query(api, trade_date=date), BULK_QUERY_RETRY_DELAYS,
+        )
+    except Exception:
         print("FAILED", api, date, flush=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,6 +38,16 @@ def fetch_one(client: DataHubClient, api: str, date: str) -> None:
 
 
 INDEX_CODES = ["000300.SH", "000852.SH", "932000.CSI", "399303.SZ", "000985.CSI", "000905.SH"]
+
+
+def fetch_daily_dates(client: DataHubClient, start: str, end: str) -> list[str]:
+    """Return sorted open dates in the daily partition's YYYYMMDD format."""
+    calendar = client.query(
+        "trade_cal", exchange="SSE", start_date=start.replace("-", ""),
+        end_date=end.replace("-", ""), is_open="1",
+    )
+    open_dates = calendar.loc[calendar["is_open"].eq(1), "trade_date"].dropna()
+    return sorted(open_dates.dt.strftime("%Y%m%d").unique())
 
 
 def fetch_reference(client: DataHubClient, start: str, end: str) -> None:
@@ -59,12 +68,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     client = DataHubClient(token=os.environ["TUSHARE_TOKEN"])
-    cal = client.query(
-        "trade_cal", exchange="SSE", start_date=args.start.replace("-", ""),
-        end_date=args.end.replace("-", ""), is_open="1",
-    )
-    dates = sorted(cal.cal_date)
-    (RAW_DIR.parent / "trade_cal.csv").write_text("\n".join(dates))
+    dates = fetch_daily_dates(client, args.start, args.end)
+    RAW_DIR.parent.mkdir(parents=True, exist_ok=True)
+    (RAW_DIR.parent / "trade_cal.csv").write_text("\n".join(dates), encoding="utf-8")
     fetch_reference(client, args.start, args.end)
     jobs = [(api, d) for d in dates for api in APIS]
     with ThreadPoolExecutor(args.workers) as pool:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from examples.backtest_common import (
+from src.utils.backtest_common import (
 	add_named_price_data,
 	align_series,
 	build_cerebro,
@@ -21,7 +21,8 @@ from examples.backtest_common import (
 	run_equal_weight_backtest,
 )
 from src.risk import RiskConfig
-from src.strategy import MysteriousSpiralStrategy, PerformanceCalculator
+from src.strategy import MysteriousSpiralStrategy
+from src.strategy_evaluation import drawdown_from_nav, supplementary_return_metrics
 from src.utils.schemas import DataSourceParams
 
 
@@ -107,11 +108,6 @@ def _load_rebalance_json(path: Path) -> pd.DataFrame:
 	if not isinstance(raw, list) or not raw:
 		return pd.DataFrame()
 	return _build_rebalance_table(raw)
-
-
-def _drawdown_from_returns(series: pd.Series) -> pd.Series:
-	nav = (1.0 + series).cumprod()
-	return nav / nav.cummax() - 1.0
 
 
 def load_mysterious_spiral_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> MysteriousSpiralFrames | None:
@@ -214,22 +210,19 @@ def run_mysterious_spiral_backtest(
 	equal_returns = build_return_series(equal_result)
 	strategy_returns, equal_returns = align_series(strategy_returns, equal_returns)
 
-	calc = PerformanceCalculator()
 	metrics = pd.DataFrame(
 		[
 			{"策略": STRATEGY_NAME}
 			| build_return_metrics(strategy_returns)
+			| supplementary_return_metrics(strategy_returns)
 			| {
-				"索提诺比率": calc.sortino_ratio(strategy_returns),
-				"胜率": calc.win_rate(strategy_returns) if len(strategy_returns) else None,
 				"总交易日": int(len(strategy_returns)),
 				"成交笔数": len(strategy_result.trade_log),
 			},
 			{"策略": EQUAL_WEIGHT_NAME}
 			| build_return_metrics(equal_returns)
+			| supplementary_return_metrics(equal_returns)
 			| {
-				"索提诺比率": calc.sortino_ratio(equal_returns),
-				"胜率": calc.win_rate(equal_returns) if len(equal_returns) else None,
 				"总交易日": int(len(equal_returns)),
 				"成交笔数": len(available_symbols),
 			},
@@ -252,9 +245,9 @@ def run_mysterious_spiral_backtest(
 	)
 	drawdown_df = pd.DataFrame(
 		{
-			"Date": strategy_returns.index.strftime("%Y-%m-%d"),
-			STRATEGY_NAME: _drawdown_from_returns(strategy_returns).values,
-			EQUAL_WEIGHT_NAME: _drawdown_from_returns(equal_returns).values,
+			"Date": cumulative_df["Date"],
+			STRATEGY_NAME: drawdown_from_nav(cumulative_df[STRATEGY_NAME]),
+			EQUAL_WEIGHT_NAME: drawdown_from_nav(cumulative_df[EQUAL_WEIGHT_NAME]),
 		}
 	)
 	weights_df = _build_weight_frame(strategy_result.rebalance_history, available_names)

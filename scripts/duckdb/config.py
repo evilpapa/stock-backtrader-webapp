@@ -24,7 +24,7 @@ DEFAULT_SECTOR_MAP: dict[str, list[str]] = {
 class SyncConfig:
     """Runtime settings for Tushare and local storage."""
 
-    account_id: str = ""
+    tushare_token: str | None = field(default=None, repr=False)
     timeout: float = 30.0
     batch_size: int = 100
     duckdb_dir: Path = Path("data")
@@ -44,11 +44,12 @@ class SyncConfig:
         cls,
         *,
         duckdb_dir: str | Path | None = None,
+        tushare_token: str | None = None,
         sector_map: dict[str, list[str]] | None = None,
     ) -> "SyncConfig":
         configured_dir = duckdb_dir or os.getenv("DUCKDB_DIR", "data")
         return cls(
-            account_id=os.getenv("TUSHARE_TOKEN", ""),
+            tushare_token=tushare_token,
             timeout=float(os.getenv("TUSHARE_TIMEOUT_SECONDS", "30")),
             batch_size=max(1, int(os.getenv("TUSHARE_SYNC_BATCH_SIZE", "100"))),
             duckdb_dir=Path(configured_dir),

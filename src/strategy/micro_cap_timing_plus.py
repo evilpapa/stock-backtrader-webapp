@@ -177,3 +177,22 @@ def performance(returns: pd.Series, periods: int = 252) -> dict:
     metrics = summarize_research_returns(returns, periods)
     metrics.pop("累计收益")
     return metrics
+
+
+def summarize_timing_variants(
+    index: pd.DataFrame, signals: pd.DataFrame, params: MicroCapTimingParams, start: str, end: str,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, pd.Series]]:
+    """对照同一指数上的持有、趋势和底部/顶部增强策略。"""
+    variants = {
+        "买入持有": pd.Series(1.0, index=signals.index),
+        "MA15": build_positions(signals, params, use_bottom=False, use_top=False),
+        "MA15+底部": build_positions(signals, params, use_bottom=True, use_top=False),
+        "MA15+顶部": build_positions(signals, params, use_bottom=False, use_top=True),
+        "MA15+底部+顶部": build_positions(signals, params),
+    }
+    returns, rows = {}, {}
+    for name, position in variants.items():
+        ret = backtest(index, position, params.cost).loc[start:end]
+        returns[name] = ret
+        rows[name] = performance(ret) | {"持仓天数占比": position.loc[start:end].mean()}
+    return pd.DataFrame(rows).T, pd.DataFrame(returns), variants

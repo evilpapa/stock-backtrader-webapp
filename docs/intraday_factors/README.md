@@ -369,7 +369,11 @@ Tushare 行情；两份行情也可能存在共同上游，不能视为完全独
 ## 46 因子组合历史回测（2026-11-10）
 
 运行 `.venv/bin/python examples/intraday_all_factor_backtest.py`，输出至
-`examples/intraday_factors/all_factor_backtest/`。组合规则是本项目为本次研究明确
+`examples/intraday_factors/all_factor_backtest/`。CLI 和研究页面均使用
+`src/utils/intraday_all_factor_backtest.py` 执行回测。新生成的 `metrics.json` 中
+`code_sha256` 记录该实现文件的版本，历史指标继续记录生成时的脚本版本。
+
+组合规则是本项目为本次研究明确
 设定的假设，并非研报给出的 46 因子统一组合：每个因子用最近五个连续交易日均值，
 使用持有期已经结束的最近 52 个单因子周度秩 IC 均值确定方向；在每个信号日的
 合格股票中，对 46 个因子分别做截面百分位排序，按方向调整后等权平均，选择得分

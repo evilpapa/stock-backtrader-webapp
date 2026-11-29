@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import matplotlib.pyplot as plt
 import pandas as pd
 
-from examples import backtest_common as backtest_common
+from examples.backtest_common import plot_weights
+from src.charts import configure_matplotlib_chinese_font
+from src.utils import backtest_common
 from src.utils.datahub_client import to_upper_ohlcv
 
 
@@ -60,6 +63,8 @@ def test_plot_weights_writes_png_without_tight_layout_warning(tmp_path):
         }
     )
 
-    backtest_common.plot_weights(weights_df, "测试策略", tmp_path)
+    with plt.rc_context():
+        configure_matplotlib_chinese_font()
+        plot_weights(weights_df, "测试策略", tmp_path)
 
     assert (tmp_path / "daily_weights_plot.png").is_file()

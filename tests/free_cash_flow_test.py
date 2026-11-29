@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.datahub import DataKind, DataRequest, DataRouter, MarketDataService
+from src.datahub.duckdb_frames import write_frame
 from src.datahub.providers.tushare import TushareProvider
 from src.strategy.free_cash_flow import (
     FreeCashFlowParams,
@@ -20,6 +21,7 @@ from src.strategy.free_cash_flow import (
     rebalance_dates,
     select,
 )
+from src.utils import free_cash_flow_data
 
 
 def _statements(symbol: str, years: range, *, ocf: float = 100.0, capex: float = 30.0, op: float = 80.0):
@@ -64,6 +66,44 @@ class FundamentalsTest(unittest.TestCase):
         row = fundamentals[fundamentals["end_date"] == "2020-12-31"].iloc[0]
         self.assertEqual(row["n_cashflow_act"], 200.0)
         self.assertEqual(row["avail_date"], pd.Timestamp("2021-03-30"))
+
+
+def test_cached_financial_history_applies_cutoff_before_selecting_report_versions(tmp_path, monkeypatch):
+    income, cashflow, balance = _statements("000001.SZ", range(2019, 2021))
+    revised = cashflow.iloc[[-1]].assign(
+        update_flag="1", ann_date="2021-07-31", f_ann_date="2021-08-02", n_cashflow_act=200.0,
+    )
+    for table, frame in {
+        "income": income, "cashflow": pd.concat([cashflow, revised]), "balancesheet": balance,
+    }.items():
+        write_frame(tmp_path / "financial" / table / "part.duckdb", frame)
+    monkeypatch.setattr(free_cash_flow_data, "DATA_DIR", tmp_path)
+
+    history = free_cash_flow_data.load_financial_report_history()
+    before = free_cash_flow_data.financials_as_of(history, pd.Timestamp("2021-08-01"))[0]
+    after = free_cash_flow_data.financials_as_of(history, pd.Timestamp("2021-08-02"))[0]
+    legacy = free_cash_flow_data.load_financials()[0]
+    assert asof_snapshot(before, pd.Timestamp("2021-08-01")).loc["000001.SZ", "n_cashflow_act"] == 100.0
+    assert asof_snapshot(after, pd.Timestamp("2021-08-02")).loc["000001.SZ", "n_cashflow_act"] == 200.0
+    assert asof_snapshot(legacy, pd.Timestamp("2021-08-01")).loc["000001.SZ", "n_cashflow_act"] == 200.0
+
+
+def test_market_snapshot_keeps_industry_labels_from_the_callers_policy():
+    day = pd.Timestamp("2021-01-01")
+    symbol = "000001.SZ"
+    panels = {
+        name: pd.DataFrame({symbol: [value]}, index=[day])
+        for name, value in {"total_mv": 4000.0, "pb": 1.0, "avg_amount": 100.0, "is_st": False}.items()
+    }
+    basic = pd.DataFrame({"list_date": [pd.Timestamp("2010-01-01")]}, index=[symbol])
+    historical_members = pd.DataFrame({
+        "ts_code": [symbol], "in_date": ["2022-01-01"], "out_date": [None], "l1_name": ["机械"],
+    })
+
+    legacy = free_cash_flow_data.industry_asof(historical_members, day)
+    strict = pd.Series(dtype="object")
+    assert free_cash_flow_data.market_snapshot(panels, basic, day, legacy).loc[symbol, "industry"] == "机械"
+    assert pd.isna(free_cash_flow_data.market_snapshot(panels, basic, day, strict).loc[symbol, "industry"])
 
 
 class SelectionTest(unittest.TestCase):

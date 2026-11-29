@@ -21,7 +21,7 @@ from src.datahub.router import DataRouter
 from src.strategy.intraday_artifacts import sha, load_factors
 from src.strategy.auction_factors import FACTOR_COLUMNS
 from src.utils.commission import ChinaStockCommission
-from examples.intraday_all_factor_backtest import weekly_execution_dates
+from src.utils.intraday_all_factor_backtest import weekly_execution_dates
 
 
 def main():

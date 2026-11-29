@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Any, Dict
 
 import yaml
@@ -5,11 +6,11 @@ import yaml
 from .logs import logger
 
 
-def load_strategy(yaml_file: str) -> Dict[str, Any]:
+def load_strategy(yaml_file: str | Path) -> Dict[str, Any]:
     """从 YAML 文件加载策略配置。
 
     Args:
-        yaml_file (str): 策略配置文件路径
+        yaml_file: 策略配置文件路径
 
     Returns:
         Dict[str, Any]: 策略配置

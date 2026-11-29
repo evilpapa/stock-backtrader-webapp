@@ -17,6 +17,7 @@ import json
 import socket
 import shutil
 import sys
+from contextlib import ExitStack, closing
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -79,13 +80,14 @@ def command_check(config: SyncConfig) -> int:
     return 0
 
 
-def build_qmt(config: SyncConfig) -> DataHubClient:
-    return DataHubClient(token=config.account_id or None, timeout=config.timeout)
+def build_data_client(config: SyncConfig) -> DataHubClient:
+    return DataHubClient(token=config.tushare_token, timeout=config.timeout)
 
 
 def command_list_sectors(config: SyncConfig) -> int:
-    qmt = build_qmt(config)
-    print("\n".join(qmt.sector_list(allow_fallback=True)))
+    with closing(build_data_client(config)) as data_client:
+        sectors = data_client.sector_list(allow_fallback=True)
+    print("\n".join(sectors))
     return 0
 
 
@@ -197,14 +199,25 @@ def _record_split_errors(
 
 
 def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
+    with ExitStack() as resources:
+        summary = _sync_market_data(args, config, resources)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0 if summary["ok"] else 2
+
+
+def _sync_market_data(
+    args: argparse.Namespace,
+    config: SyncConfig,
+    resources: ExitStack,
+) -> dict[str, object]:
     target_names = parse_targets(args.targets)
     period = args.period
     if period != "1d" and "duckdb" in target_names:
         raise ValueError("DuckDB 目标只支持 1d；分钟/tick 数据请使用 --targets kdb 或仅保留 kdb")
     asset_types = {item.strip() for item in args.asset_types.split(",") if item.strip()} if args.asset_types else None
     sector_map = load_sector_map(args.sector_config)
-    qmt = build_qmt(config)
-    discovery = UniverseDiscovery(config.timeout, qmt_client=qmt)
+    data_client = resources.enter_context(closing(build_data_client(config)))
+    discovery = UniverseDiscovery(config.timeout, qmt_client=data_client)
     instruments, universe_failures = discovery.discover(
         sector_map,
         asset_types=asset_types,
@@ -234,7 +247,7 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
 
     end_date = args.end or date.today()
     start_date = args.start or parse_date(config.qmt_start_date)
-    instrument_details, detail_failures = fetch_instrument_details(qmt, instruments)
+    instrument_details, detail_failures = fetch_instrument_details(data_client, instruments)
     if detail_failures and not args.allow_partial:
         raise RuntimeError(
             "Tushare 合约详情获取不完整，请使用 --allow-partial：\n"
@@ -257,32 +270,25 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
             skipped_before_listing,
             end_date,
         )
-    bar_asset_types = set(bar_instruments["asset_type"]) if not bar_instruments.empty else set()
-
     symbol_types = dict(zip(instruments["symbol"], instruments["asset_type"]))
     active_asset_types = sorted(set(symbol_types.values()))
     duckdb_stores: dict[str, DuckDBStore] = {}
     kdb_target: MarketDataTarget | None = None
-    try:
-        if "duckdb" in target_names:
-            for asset_type in active_asset_types:
-                store = DuckDBStore(config.database_path(asset_type))
-                store.initialize()
-                duckdb_stores[asset_type] = store
-        if "kdb" in target_names:
-            kdb_target = KdbStore(
-                config.kdb_host,
-                config.kdb_port,
-                username=config.kdb_username,
-                password=config.kdb_password,
-                timeout=config.timeout,
-            )
-    except Exception:
-        for store in duckdb_stores.values():
-            store.close()
-        if kdb_target is not None:
-            kdb_target.close()
-        raise
+    if "duckdb" in target_names:
+        for asset_type in active_asset_types:
+            store = DuckDBStore(config.database_path(asset_type))
+            resources.callback(store.close)
+            store.initialize()
+            duckdb_stores[asset_type] = store
+    if "kdb" in target_names:
+        kdb_target = KdbStore(
+            config.kdb_host,
+            config.kdb_port,
+            username=config.kdb_username,
+            password=config.kdb_password,
+            timeout=config.timeout,
+        )
+        resources.callback(kdb_target.close)
 
     errors: list[dict[str, str]] = [
         {
@@ -299,6 +305,7 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
     if kdb_target is not None:
         bars_by_target["kdb"] = 0
     run_ids: dict[str, str] = {}
+    duckdb_asset_types = set(duckdb_stores)
     try:
         for asset_type, store in duckdb_stores.items():
             partition = instruments[instruments["asset_type"] == asset_type]
@@ -341,7 +348,7 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
 
         if not args.dry_run and not bar_instruments.empty:
             for batch_result in fetch_batches(
-                qmt,
+                data_client,
                 bar_instruments,
                 start_date,
                 end_date,
@@ -364,14 +371,10 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
                 errors.extend(batch_errors)
                 _record_split_errors(duckdb_stores, run_ids, batch_errors, symbol_types)
 
-                bars_by_asset_type = _partition_bars_by_asset_type(
-                    batch_result.bars,
-                    bar_asset_types,
-                )
-                if not bars_by_asset_type:
+                if batch_result.bars.empty:
                     continue
 
-                if kdb_target is not None and not batch_result.bars.empty:
+                if kdb_target is not None:
                     try:
                         written = kdb_target.write_bars(batch_result.bars, period=period)
                     except Exception as exc:
@@ -398,7 +401,9 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
                         bars_by_target["kdb"] += written
                         logger.info("行情导入成功 target=kdb period={} bars={}", period, written)
 
-                for asset_type, bars in bars_by_asset_type.items():
+                for asset_type, bars in _partition_bars_by_asset_type(
+                    batch_result.bars, duckdb_asset_types,
+                ).items():
                     store = duckdb_stores[asset_type]
                     symbol_counts = bars.groupby("symbol", sort=False).size().to_dict()
                     try:
@@ -460,13 +465,7 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
                     message=str(exc),
                 )
         raise
-    finally:
-        for store in duckdb_stores.values():
-            store.close()
-        if kdb_target is not None:
-            kdb_target.close()
-
-    print(json.dumps({
+    return {
         "ok": not errors,
         "targets": target_names,
         "period": period,
@@ -484,8 +483,7 @@ def command_sync(args: argparse.Namespace, config: SyncConfig) -> int:
         },
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
-    }, ensure_ascii=False, indent=2))
-    return 2 if errors else 0
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -494,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--duckdb-dir",
         help="拆分后的 DuckDB 目录，默认读取 DUCKDB_DIR 或 data",
     )
-    parser.add_argument("--account-id", help="覆盖 TUSHARE_TOKEN")
+    parser.add_argument("--account-id", dest="tushare_token", help="覆盖 TUSHARE_TOKEN")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("check", help="检查 DuckDB 文件、CLI 和 KDB-X 预留端口")
@@ -502,7 +500,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sync = subparsers.add_parser("sync", help="同步行情数据")
     sync.add_argument("--targets", default="duckdb", help="同步目标，逗号分隔：duckdb、kdb；默认 duckdb")
-    sync.add_argument("--period", choices=["1d", "1w", "1mon", "1m", "5m", "15m", "30m", "60m"], default="1d", help="Tushare 数据周期")
+    sync.add_argument(
+        "--period", choices=["1d", "1w", "1mon", "1m", "5m", "15m", "30m", "60m", "tick"],
+        default="1d", help="行情数据周期",
+    )
     sync.add_argument("--start", type=parse_date, help="开始日期，默认 20000101")
     sync.add_argument("--end", type=parse_date, help="结束日期，默认今天")
     sync.add_argument("--incremental", action="store_true", help="从数据库最新日期附近增量同步")
@@ -527,10 +528,8 @@ def report_error(exc: Exception) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    config = SyncConfig.from_env(duckdb_dir=args.duckdb_dir)
-    if args.account_id:
-        config = SyncConfig(**{**config.__dict__, "account_id": args.account_id})
     try:
+        config = SyncConfig.from_env(duckdb_dir=args.duckdb_dir, tushare_token=args.tushare_token)
         if args.command == "check":
             return command_check(config)
         if args.command == "list-sectors":

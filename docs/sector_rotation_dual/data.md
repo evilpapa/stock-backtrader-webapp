@@ -1,7 +1,7 @@
 # 双轮配置行业 ETF 策略：因子与数据清单（Tushare 版）
 
 来源：招商证券《ETF 轮动策略系列：双轮配置行业ETF策略》（2026-09-15）。
-代码：`src/strategy/sector_rotation_dual/`；数据入口 `TushareSectorRotationLoader`（统一经 `TushareDataClient.api()`）。
+代码：`src/strategy/sector_rotation_dual/`。数据入口 `TushareSectorRotationLoader` 通过 `DataHubClient.query()` 取数。
 
 数据可得性标识：
 - ✅ **[TS]** Tushare 可直接获取
@@ -75,11 +75,11 @@
 - 回测/研究：`python -m examples.sector_rotation_dual [--start 2022-01-01] [--heat ths_etf|ths_stock|ths_board|none] [--no-dtw]`
 - **每周调仓信号**：`python scripts/sector_rotation_dual_weekly.py`（见下），热度固定 `ths_etf`。
 - 热度/因子评估：`python -m examples.sector_rotation_dual_heat`
-- Token 取自 `TUSHARE_TOKEN` 环境变量或项目 `.env`。响应缓存于 `data/sector_rotation_dual/`（已 gitignore）；**近 10 天的查询不缓存**（热榜 22:30 终版、份额次日 8:30 入库，缓存会固化半成品），区间行情拆成“历史段缓存+近期段重取”。
+- Token 取自 `TUSHARE_TOKEN` 环境变量或项目 `.env`。历史响应沿用 `data/sector_rotation_dual/` 的 `.pkl` 文件名，完整写入后原子发布。**近 10 天的查询跳过磁盘和 DataHub 内存缓存**（热榜 22:30 终版、份额次日 8:30 入库），区间行情拆成“历史段缓存+近期段重取”。
 
 ### 每周脚本 `scripts/sector_rotation_dual_weekly.py`
 1. 信号日 = 最近一个**已结束周**的最后交易日（用 `trade_cal` 处理节假日）；周六/周日/周一开盘前运行均得到上周最后交易日。建议**周一 8:30 之后、开盘前**运行（份额与 22:30 终版热榜都已就绪），次一交易日开盘调仓。
-2. 首次运行拉取数据约 7 分钟，之后只重取近期增量；网络断开会指数退避重试（最多 10 次）。
+2. 首次运行拉取数据约 7 分钟，之后只重取近期增量。DataHub 报告数据源不可用或超时后按指数退避，最多发起 10 次查询。权限和参数错误立即返回。
 3. 输出：权重 w 与三信号、正向/反向篮子、合并后的目标权重、与上期状态的调仓单（买/卖/持有、小额可忽略）、换手与按 commission.py 估算的手续费；写入 `examples/sector_rotation_dual/live/target_<日期>.csv`。
 4. **只出目标、不下单**。默认试算不改状态；确认已按目标调仓后加 `--commit` 写入 `state.json`，下周以此为“当前持仓”。
 5. 其他：`--refresh-pool` 重建 ETF 池（建议每月/季度，约十几分钟）、`--asof` 指定信号日、`--no-dtw`、`--cash` 账户规模、`--history-start`。

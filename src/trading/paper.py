@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from collections import deque
 
-from .models import BrokerEvent, OrderRequest, Quote
+from src.broker_contracts import BrokerEvent, OrderRequest
+from .models import Quote
 
 
 class PaperBroker:

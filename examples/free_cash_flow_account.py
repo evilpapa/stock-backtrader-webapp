@@ -7,12 +7,22 @@ import argparse
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from src.datahub.duckdb_frames import frame_exists, frame_paths, read_frame, write_frame
+from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 
-from examples.free_cash_flow import DATA_DIR, _load_daily, load_panels, load_index, market_snapshot
-from src.strategy.free_cash_flow import (FreeCashFlowParams, build_fundamentals, candidate_pool,
+from src.strategy.free_cash_flow import (FreeCashFlowParams, candidate_pool,
                                          performance, rebalance_dates, selection_cutoff)
 from src.strategy.free_cash_flow_execution import ExecutionParams, constrained_weights, select_with_buffer, simulate
+from src.strategy_evaluation import drawdown_from_nav
+from src.utils.free_cash_flow_data import (
+    DATA_DIR,
+    financials_as_of,
+    load_daily_table,
+    load_financial_report_history,
+    load_index,
+    load_panels,
+    load_stock_basic,
+    market_snapshot,
+)
 from src.utils.industry_history import build_industry_matrix
 
 
@@ -26,20 +36,13 @@ def main():
     params = FreeCashFlowParams()
     panels = load_panels('2012-10-01')
     trading_days = panels['returns'].index
-    basic = read_frame(DATA_DIR / 'reference/stock_basic.duckdb').drop_duplicates('ts_code').set_index('ts_code')
-    basic['list_date'] = pd.to_datetime(basic['list_date'], errors='coerce')
+    basic = load_stock_basic()
     if not frame_exists(args.industry_members):
         raise FileNotFoundError(f'缺少分行业成员缓存 {args.industry_members}；先运行 python -m scripts.fetch_citic_industry_history')
     members = read_frame(args.industry_members)
     # 原有财务构造将最新修订数回填至首次公告日。这里在每个截面先按公告日截断原始版本，
     # 再计算 TTM，避免使用已知晚于该截面的修订；供应商覆盖式修订仍无法从缓存恢复。
-    raw = {}
-    for name in ('income', 'cashflow', 'balancesheet'):
-        files = frame_paths(DATA_DIR / 'financial' / name)
-        raw[name] = pd.concat([read_frame(path) for path in files], ignore_index=True)
-        for col in ('ann_date', 'f_ann_date', 'end_date'):
-            values = pd.to_datetime(raw[name][col], errors='coerce')
-            raw[name][col] = values.dt.tz_localize(None) if values.dt.tz is not None else values
+    raw = load_financial_report_history()
     scenarios = {f'{n}只-原始': (n, False, False) for n in (20, 25, 30, 50, 100)}
     for n in (25, 30):
         scenarios[f'{n}只-约束'] = (n, True, False)
@@ -57,15 +60,9 @@ def main():
     # 第一天初始化需要此前最近一次调样。
     for day in dates:
         cutoff = selection_cutoff(trading_days, day)
-        available = {}
-        for name, frame in raw.items():
-            announcement = frame['ann_date'].fillna(frame['f_ann_date'])
-            available[name] = frame[announcement.notna() & (announcement <= cutoff) &
-                                    frame['f_ann_date'].notna() & (frame['f_ann_date'] <= cutoff)]
-        fundamentals, annual = build_fundamentals(available['income'], available['cashflow'], available['balancesheet'])
-        market = market_snapshot(panels, basic, members, cutoff)
+        fundamentals, annual = financials_as_of(raw, cutoff)
         # 时点矩阵缺失及互相冲突的行业保持未知，不使用未来分类回填。
-        market['industry'] = industry_matrix.loc[cutoff].reindex(market.index)
+        market = market_snapshot(panels, basic, cutoff, industry_matrix.loc[cutoff])
         pool = candidate_pool(cutoff, market, fundamentals, annual, params)
         industries[day] = market['industry'].fillna('未知行业')
         coverage.append({'rebalance_date': day, 'cutoff_date': cutoff, 'market_count': len(market),
@@ -77,7 +74,7 @@ def main():
             targets[name][day] = constrained_weights(selected, .08 if constrained else .10,
                                                        .25 if constrained else None)
         print(day.date(), '候选', len(pool), flush=True)
-    daily = _load_daily('daily', ['ts_code', 'trade_date', 'open', 'high', 'low', 'close', 'pre_close', 'vol'], args.start)
+    daily = load_daily_table('daily', ['ts_code', 'trade_date', 'open', 'high', 'low', 'close', 'pre_close', 'vol'], args.start)
     prices = {name: daily.pivot_table(index='trade_date', columns='ts_code', values=col, aggfunc='last').reindex(trading_days)
               for name, col in [('open', 'open'), ('high', 'high'), ('low', 'low'), ('close', 'close'), ('pre_close', 'pre_close'), ('volume', 'vol')]}
     out = args.output_dir
@@ -102,7 +99,7 @@ def main():
         active = paired['return'] - paired['benchmark_return']
         stats.update(relative_annual=relative.prod() ** (252 / len(relative)) - 1 if len(relative) else np.nan,
                      information_ratio=active.mean() / active.std() * np.sqrt(252) if active.std() > 0 else np.nan,
-                     relative_max_drawdown=-(relative_nav / relative_nav.cummax() - 1).min(),
+                     relative_max_drawdown=-drawdown_from_nav(relative_nav).min(),
                      scenario=name, total_fees=orders['commission'].sum(), stamp_duty=orders['stamp_duty'].sum(),
                      ending_cash=ledger.cash.iloc[-1], avg_cash_weight=(ledger.cash / ledger.nav).mean(),
                      orders=len(orders), max_stock_weight=positions.weight.max(),

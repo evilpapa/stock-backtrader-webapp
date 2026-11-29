@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from streamlit_echarts import st_pyecharts
 
 from src.charts import draw_multi_line, draw_weight_area
 from src.frames.risk import risk_control_ui
@@ -78,10 +77,10 @@ def _render_nav_and_drawdown(
 	dd_cols = [col for col in available if col in drawdown.columns]
 	left, right = st.columns(2)
 	with left:
-		st_pyecharts(draw_multi_line(nav_plot, nav_title), height="420px")
+		st.echarts_chart(draw_multi_line(nav_plot, nav_title), height=420, alt=nav_title)
 	with right:
 		if not drawdown.empty and dd_cols:
-			st_pyecharts(draw_multi_line(drawdown[["Date", *dd_cols]], dd_title), height="420px")
+			st.echarts_chart(draw_multi_line(drawdown[["Date", *dd_cols]], dd_title), height=420, alt=dd_title)
 
 
 def _select_summary_row(metrics: pd.DataFrame, name_col: str, preferred_names: tuple[str, ...]) -> tuple[pd.Series, str]:
@@ -103,7 +102,7 @@ def _render_optional_tabs(named_frames: list[tuple[str, pd.DataFrame]]) -> None:
 	tabs = st.tabs([label for label, _ in valid])
 	for tab, (_, frame) in zip(tabs, valid):
 		with tab:
-			st.dataframe(frame, use_container_width=True)
+			st.dataframe(frame, width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +129,7 @@ def render_small_cap_page() -> None:
 	codes_df = st.data_editor(
 		pd.DataFrame({"code": SMALL_CAP_DEFAULT_CODES}),
 		num_rows="dynamic",
-		use_container_width=True,
+		width="stretch",
 		key="small_cap_codes",
 		disabled=full_universe,
 	)
@@ -170,7 +169,7 @@ def render_small_cap_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("小市值策略(Small2)",))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 	else:
 		st.info("当前目录仅包含股票池快照与调仓历史；点击「重新运行 Small2 回测」可生成完整绩效指标与净值曲线。")
 
@@ -210,7 +209,7 @@ def render_mysterious_spiral_page() -> None:
 		pd.DataFrame(MYSTERIOUS_DEFAULT_ASSETS),
 		column_order=["symbol", "name"],
 		num_rows="dynamic",
-		use_container_width=True,
+		width="stretch",
 		key="mysterious_spiral_assets",
 	)
 	assets = normalize_assets(assets_df)
@@ -248,11 +247,11 @@ def render_mysterious_spiral_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("神秘螺旋策略",))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
 	if not frames.weights.empty:
-		st_pyecharts(draw_weight_area(frames.weights), height="440px")
+		st.echarts_chart(draw_weight_area(frames.weights), height=440, alt="每日持仓权重")
 
 	_render_optional_tabs(
 		[
@@ -328,16 +327,17 @@ def render_sector_rotation_dual_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("双轮配置",))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 
 	if not frames.cumulative.empty:
 		_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
 	elif frames.nav_image is not None:
-		st.image(str(frames.nav_image), caption="历史回测净值与正向权重图（点击重新运行可生成交互式图表）", use_container_width=True)
+		st.image(str(frames.nav_image), caption="历史回测净值与正向权重图（点击重新运行可生成交互式图表）", width="stretch")
 
 	if not frames.weights.empty and {"Date", "w"}.issubset(frames.weights.columns):
 		w_cols = [c for c in ("w", "heat_active") if c in frames.weights.columns]
-		st_pyecharts(draw_multi_line(frames.weights[["Date", *w_cols]], "正向配置权重 w 与热度覆盖"), height="360px")
+		title = "正向配置权重 w 与热度覆盖"
+		st.echarts_chart(draw_multi_line(frames.weights[["Date", *w_cols]], title), height=360, alt=title)
 
 	_render_optional_tabs(
 		[
@@ -379,7 +379,7 @@ def render_free_cash_flow_page() -> None:
 			row, name = _select_summary_row(acc.metrics, "scenario", (focus,) if focus else ())
 			render_summary_from_metric_row(row, cumulative_return_from_frame(acc.cumulative, name))
 			st.subheader("各方案账户绩效")
-			st.dataframe(acc.metrics, use_container_width=True)
+			st.dataframe(acc.metrics, width="stretch")
 		_render_nav_and_drawdown(acc.cumulative, acc.drawdown, nav_title="约束账户净值（归一）")
 		_render_optional_tabs(
 			[
@@ -432,7 +432,7 @@ def render_free_cash_flow_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("增强-FCF加权", "增强-等权", "复现指数"))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 
 	all_curves = [c for c in frames.cumulative.columns if c != "Date"]
 	default_curves = [c for c in ("增强-FCF加权", "增强-等权", "复现指数", "中证现金流全收益", "中证红利全收益", "沪深300全收益") if c in all_curves]
@@ -503,13 +503,14 @@ def render_micro_cap_timing_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("MA15+底部+顶部", "MA15+底部", "MA15"))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("各择时变体绩效对比")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
 
 	if not frames.signals.empty and {"Date", "position"}.issubset(frames.signals.columns):
 		pos_cols = [c for c in ("position", "diffusion") if c in frames.signals.columns]
-		st_pyecharts(draw_multi_line(frames.signals[["Date", *pos_cols]], "择时仓位与扩散度"), height="360px")
+		title = "择时仓位与扩散度"
+		st.echarts_chart(draw_multi_line(frames.signals[["Date", *pos_cols]], title), height=360, alt=title)
 
 	_render_optional_tabs(
 		[
@@ -587,7 +588,7 @@ def render_turnover_stability_page() -> None:
 		row, name = _select_summary_row(period_df, "组合", ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%"))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("纯多头组合绩效")
-		st.dataframe(period_df, use_container_width=True)
+		st.dataframe(period_df, width="stretch")
 
 	all_curves = [c for c in frames.cumulative.columns if c != "Date"]
 	default_curves = [c for c in ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%", "全A_PureSCR_Top10%", "中证全指") if c in all_curves]
@@ -668,7 +669,7 @@ def render_intraday_all_factor_page() -> None:
 		row, name = _select_summary_row(frames.metrics, "策略", ("46因子策略",))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, use_container_width=True)
+		st.dataframe(frames.metrics, width="stretch")
 
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
 	_render_optional_tabs(
@@ -756,7 +757,7 @@ def render_index_timing_page() -> None:
 		row, name = _select_summary_row(ranked, "策略", ())
 		render_summary_from_metric_row(row, cumulative_return_from_frame(cumulative, name))
 		st.subheader("各择时规则绩效对比")
-		st.dataframe(metrics_df, use_container_width=True)
+		st.dataframe(metrics_df, width="stretch")
 
 	_render_nav_and_drawdown(cumulative, drawdown)
 	_render_optional_tabs(

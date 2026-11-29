@@ -9,28 +9,16 @@
 from __future__ import annotations
 
 import argparse
-import os
-import re
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from src.datahub.config import resolve_tushare_token
 from src.strategy.sector_rotation_dual import SectorRotationDualStrategy, TushareSectorRotationLoader, summarize
 from src.utils.datahub_client import DataHubClient
 
 OUT = Path(__file__).parent / "sector_rotation_dual"
-
-
-def _ensure_token() -> None:
-	"""未设置环境变量时，从项目 .env 读取 TUSHARE_TOKEN（不打印）。"""
-	if os.getenv("TUSHARE_TOKEN"):
-		return
-	env = Path(".env")
-	if env.exists():
-		m = re.search(r"^TUSHARE_TOKEN\s*=\s*[\"']?([^\"'\s#]+)", env.read_text(), re.M)
-		if m:
-			os.environ["TUSHARE_TOKEN"] = m.group(1)
 
 
 def main() -> None:
@@ -44,9 +32,9 @@ def main() -> None:
 		help="热度来源；Tushare 无报告口径热度，none=仅净申赎")
 	args = p.parse_args()
 
-	_ensure_token()
 	OUT.mkdir(exist_ok=True)
-	loader = TushareSectorRotationLoader(DataHubClient())
+	token = resolve_tushare_token(dotenv_path=Path(".env"))
+	loader = TushareSectorRotationLoader(DataHubClient(token=token))
 	pool_path = OUT / "pool.csv"
 	if args.refresh_pool or not pool_path.exists():
 		pool = loader.build_pool(args.end, top_k_per_industry=args.top_k)

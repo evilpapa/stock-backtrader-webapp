@@ -80,10 +80,22 @@ Backtrader 使用的 `date/open/high/low/close/volume` 列。
 
 资产快照保存在本地 `data/asset_management/accounts.sqlite3`。页面显示来源数据时间及获取时间，建议仅在受信任的本地环境访问。
 
+持仓表按 [止损规则](STOP_LOSS_RULES.md) 分级，支持逐只设置成本比例、高点回撤或指定止损价。高点随资产快照积累，生效止损线只能上移。账户回撤另行显示 `-3%`、`-5%`、`-8%`、`-10%` 各档动作。
+
+「清仓」需逐只确认。同花顺实盘记录待手动执行的计划，随后在券商端操作。QMT 测试盘可在仿真账户 ID 与 `ASSET_QMT_TEST_ORDER_ACCOUNT_ID` 一致且桥接服务已允许委托时提交限价卖单。刷新测试盘可核对委托状态，状态未知时先在 QMT 核对，避免重复提交。
+
+### 策略管理
+
+侧边栏的「策略管理」可以逐个编辑策略名称、简介和每周计划执行日，并按北京时间显示下一次计划运行日。资料保存在 `data/trading/strategy_profiles.sqlite`，执行日供计划管理使用。
+
+持仓、调仓批次和成交明细按策略及账户从执行账本读取。默认账本为 `data/trading/portfolios.sqlite`，可通过 `STRATEGY_LEDGER_PATH` 指向执行脚本使用的其他账本。未建账的策略可先维护资料。
+
+策略收益按现金与持仓估值之和相对初始资金计算。页面显示行情日期和来源，支持用 DataHub 的不复权日线更新估值。
+
 ### 4. 运行测试
 
 ```powershell
-uv run python -m pytest tests -q
+uv run python -m pytest -q --ignore=tests/integration
 ```
 
 DataHub 的离线测试不需要真实账号：
@@ -94,6 +106,9 @@ uv run python -m pytest -q tests/datahub_test.py
 
 DataHub 的完整使用方式、路由规则、Provider 接入和集成测试说明见
 [`docs/datahub/README.md`](docs/datahub/README.md)。
+
+完成 `uv sync` 后运行 `uv run pre-commit install`。提交钩子通过现有项目环境运行架构检查。
+可用 `uv run --no-sync python -m pytest -q tests/architecture_test.py` 单独执行检查。
 
 ### ETF 动量策略的三种 DataHub 数据源
 

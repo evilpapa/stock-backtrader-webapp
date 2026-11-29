@@ -35,6 +35,9 @@ class DataSourceTimeout(DataHubError, TimeoutError):
     """数据源请求超时。"""
 
 
+RETRYABLE_PROVIDER_ERRORS = (ProviderUnavailable, DataSourceTimeout)
+
+
 class SubscriptionError(DataHubError):
     """实时行情订阅、取消订阅或重连失败。"""
 

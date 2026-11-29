@@ -1,24 +1,18 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
 
-from examples.turtle_trading import (
-	STRATEGY_NAME,
-	TurtleBacktestConfig,
-	build_equity_frame,
-	build_trade_frame,
-	build_turtle_metrics,
-	save_outputs,
-)
-from examples.backtest_common import prepare_price_data, read_result_detail, run_strategy_backtest
-from src.strategy_evaluation import SCORE_COLUMNS
+from src.constants import INITIAL_CASH, default_backtest_end
 from src.strategy import TurtleTradingStrategy
+from src.strategy_evaluation import SCORE_COLUMNS, drawdown_from_nav
+from src.utils.backtest_common import build_return_metrics, prepare_price_data, read_result_detail, run_strategy_backtest
 from src.utils.schemas import DataSourceParams
 
 
+STRATEGY_NAME = "海龟交易策略"
 DEFAULT_OUTPUT_DIR = Path("examples") / "turtle_trading" / "backtest_results"
 DEFAULT_SYMBOL = "600519"
 DEFAULT_START_DATE = "2021-01-01"
@@ -28,8 +22,27 @@ DEFAULT_ATR_PERIOD = 20
 DEFAULT_MAX_UNITS = 4
 DEFAULT_RISK_PCT = 0.01
 DEFAULT_LOT_SIZE = 1
-DEFAULT_INITIAL_CASH = 100000.0
+DEFAULT_INITIAL_CASH = INITIAL_CASH
 DEFAULT_ALLOW_SHORT = True
+
+
+@dataclass(frozen=True)
+class TurtleBacktestConfig:
+	"""海龟交易回测参数与示例默认值。"""
+
+	symbol: str = DEFAULT_SYMBOL
+	start_date: str = DEFAULT_START_DATE
+	end_date: str = field(default_factory=default_backtest_end)
+	entry_period: int = DEFAULT_ENTRY_PERIOD
+	exit_period: int = DEFAULT_EXIT_PERIOD
+	atr_period: int = DEFAULT_ATR_PERIOD
+	max_units: int = DEFAULT_MAX_UNITS
+	risk_pct: float = DEFAULT_RISK_PCT
+	lot_size: int = DEFAULT_LOT_SIZE
+	initial_cash: float = DEFAULT_INITIAL_CASH
+	allow_short: bool = DEFAULT_ALLOW_SHORT
+	output_dir: Path = Path(__file__).absolute().parents[2] / "examples" / "turtle_trading"
+
 
 @dataclass(frozen=True)
 class TurtleFrames:
@@ -38,6 +51,93 @@ class TurtleFrames:
 	equity: pd.DataFrame
 	trades: pd.DataFrame
 	metrics: pd.DataFrame
+
+
+def run_turtle_strategy(df: pd.DataFrame, config: TurtleBacktestConfig) -> TurtleTradingStrategy:
+	"""使用给定行情和配置运行海龟策略回测。"""
+	return run_strategy_backtest(
+		{config.symbol: df},
+		[config.symbol],
+		[config.symbol],
+		TurtleTradingStrategy,
+		STRATEGY_NAME,
+		config.initial_cash,
+		{
+			"entry_period": config.entry_period,
+			"exit_period": config.exit_period,
+			"atr_period": config.atr_period,
+			"max_units": config.max_units,
+			"risk_pct": config.risk_pct,
+			"lot_size": config.lot_size,
+			"allow_short": config.allow_short,
+		},
+	)
+
+
+def build_trade_frame(strategy: TurtleTradingStrategy) -> pd.DataFrame:
+	"""将策略成交日志转换为 DataFrame。"""
+	return pd.DataFrame(strategy.trade_log, columns=["date", "action", "price", "size", "units", "position"])
+
+
+def build_equity_frame(strategy: TurtleTradingStrategy) -> pd.DataFrame:
+	"""根据策略净值历史构建权益、收益率和回撤数据表。"""
+	frame = pd.DataFrame(strategy.value_history, columns=["date", "value", "close", "position"])
+	frame["date"] = pd.to_datetime(frame["date"])
+	frame["returns"] = frame["value"].pct_change().fillna(0.0)
+	frame["cummax"] = frame["value"].cummax()
+	frame["drawdown"] = drawdown_from_nav(frame["value"])
+	return frame
+
+
+def build_turtle_metrics(equity: pd.DataFrame) -> pd.DataFrame:
+	"""生成海龟策略的绩效指标和统一评分。"""
+	returns = equity.get("returns", pd.Series(dtype=float))
+	row = {"策略": STRATEGY_NAME} | build_return_metrics(returns)
+	row["卡玛比率"] = row.pop("卡尔马比率")
+	return pd.DataFrame([row])
+
+
+def save_outputs(equity_df: pd.DataFrame, trades_df: pd.DataFrame, config: TurtleBacktestConfig) -> None:
+	"""保存海龟策略的权益、成交和图表输出。"""
+	import matplotlib.pyplot as plt
+
+	from src.charts.matplotlib_config import configure_matplotlib_chinese_font
+
+	config.output_dir.mkdir(parents=True, exist_ok=True)
+	equity_df.to_csv(config.output_dir / "equity_curve.csv", index=False, encoding="utf-8-sig")
+	trades_df.to_csv(config.output_dir / "trade_log.csv", index=False, encoding="utf-8-sig")
+
+	with plt.rc_context():
+		configure_matplotlib_chinese_font()
+		fig, ax = plt.subplots(figsize=(12, 6))
+		ax.plot(equity_df["date"], equity_df["close"], label="Close", color="#1f77b4")
+		if not trades_df.empty:
+			buys = trades_df[trades_df["action"] == "BUY"]
+			sells = trades_df[trades_df["action"] == "SELL"]
+			ax.scatter(pd.to_datetime(buys["date"]), buys["price"], marker="^", color="green", label="Buy")
+			ax.scatter(pd.to_datetime(sells["date"]), sells["price"], marker="v", color="red", label="Sell")
+		ax.set_title(f"{config.symbol} Price With Signals")
+		ax.legend()
+		ax.grid(True, alpha=0.3)
+		fig.tight_layout()
+		fig.savefig(config.output_dir / "price_with_signals.png", dpi=200, bbox_inches="tight")
+		plt.close(fig)
+
+		fig, ax = plt.subplots(figsize=(12, 6))
+		ax.plot(equity_df["date"], equity_df["value"], color="#ff7f0e")
+		ax.set_title("Equity Curve")
+		ax.grid(True, alpha=0.3)
+		fig.tight_layout()
+		fig.savefig(config.output_dir / "equity_curve.png", dpi=200, bbox_inches="tight")
+		plt.close(fig)
+
+		fig, ax = plt.subplots(figsize=(12, 4))
+		ax.step(equity_df["date"], equity_df["position"], where="post", color="#9467bd")
+		ax.set_title("Position State")
+		ax.grid(True, alpha=0.3)
+		fig.tight_layout()
+		fig.savefig(config.output_dir / "position_state.png", dpi=200, bbox_inches="tight")
+		plt.close(fig)
 
 
 def load_turtle_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> TurtleFrames | None:
@@ -89,31 +189,27 @@ def run_turtle_backtest(
 		allow_short=allow_short,
 		output_dir=output_dir,
 	)
-	price_data = price_data or prepare_price_data([symbol], start_date, end_date, STRATEGY_NAME, data_source_params)
-	df = price_data.get(symbol, pd.DataFrame())
+	return run_configured_turtle_backtest(config, price_data=price_data, data_source_params=data_source_params)
+
+
+def run_configured_turtle_backtest(
+	config: TurtleBacktestConfig,
+	*,
+	price_data: dict[str, pd.DataFrame] | None = None,
+	data_source_params: DataSourceParams | None = None,
+) -> TurtleFrames:
+	"""在页面和 CLI 之间共享取数、回测与产物导出。"""
+	price_data = price_data or prepare_price_data(
+		[config.symbol], config.start_date, config.end_date, STRATEGY_NAME, data_source_params,
+	)
+	df = price_data.get(config.symbol, pd.DataFrame())
 	if df.empty:
 		raise ValueError("未获取到可用数据")
 
-	strategy = run_strategy_backtest(
-		{symbol: df},
-		[symbol],
-		[symbol],
-		TurtleTradingStrategy,
-		STRATEGY_NAME,
-		initial_cash,
-		{
-			"entry_period": entry_period,
-			"exit_period": exit_period,
-			"atr_period": atr_period,
-			"max_units": max_units,
-			"risk_pct": risk_pct,
-			"lot_size": max(lot_size, 1),
-			"allow_short": allow_short,
-		},
-	)
+	strategy = run_turtle_strategy(df, config)
 	equity = build_equity_frame(strategy)
 	trades = build_trade_frame(strategy)
 	metrics = build_turtle_metrics(equity)
 	save_outputs(equity, trades, config)
-	metrics.to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
+	metrics.to_csv(config.output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
 	return TurtleFrames(equity=equity, trades=trades, metrics=metrics)

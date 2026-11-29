@@ -2,6 +2,7 @@ from typing import Optional
 
 import backtrader as bt
 
+from src.execution_targets import export_backtrader_targets
 from src.risk.mixin import RiskControlMixin
 from src.risk.report import format_risk_summary
 from src.utils.logs import logger
@@ -60,15 +61,31 @@ class BaseStrategy(RiskControlMixin, bt.Strategy):
 	def _track_order(self, order: bt.OrderBase | None) -> bt.OrderBase | None:
 		"""登记订单，防止策略在订单进入终态前重复提交调仓请求。"""
 		if order is not None:
-			from src.trading.strategies import record_order_intent
-			record_order_intent(self, order)
+			self._record_order_intent(order)
 			self.order = order
 			self.pending_orders[order.ref] = order
 		return order
 
+	def _record_order_intent(self, order: bt.OrderBase) -> None:
+		"""在提交时记录目标持仓，保留决策时的价格、净值及信号日。"""
+		if not hasattr(self, "execution_order_history"):
+			self.execution_order_history = {}
+			self._execution_order_refs = set()
+		if order.ref in self._execution_order_refs:
+			return
+		self._execution_order_refs.add(order.ref)
+		in_open = getattr(self, "_execution_in_open", False)
+		day = self.datas[0].datetime.date(-1 if in_open else 0).isoformat()
+		if day not in self.execution_order_history:
+			self.execution_order_history[day] = {
+				"equity": float(self.broker.getvalue()),
+				"sizes": {data._name: float(self.getposition(data).size) for data in self.datas},
+				"prices": {data._name: float(data.open[0] if in_open else data.close[0]) for data in self.datas},
+			}
+		self.execution_order_history[day]["sizes"][order.data._name] += float(order.created.size)
+
 	def export_execution_targets(self, calendar, output_path, *, strategy_id=None, symbol_map=None):
 		"""按真实交易日历导出本策略的下一交易日目标，供公共交易模块执行。"""
-		from src.trading.strategies import export_backtrader_targets
 		return export_backtrader_targets(self, calendar, output_path,
 			strategy_id=strategy_id, symbol_map=symbol_map)
 
@@ -105,7 +122,7 @@ class BaseStrategy(RiskControlMixin, bt.Strategy):
 
 		# 当前订单已进入终态，仅清理对应订单，不能误清理其他数据源的挂单。
 		self.pending_orders.pop(order.ref, None)
-		if order is self.order:
+		if self.order is not None and order.ref == self.order.ref:
 			self.order = None
 
 	def notify_trade(self, trade: bt.Trade) -> None:

@@ -17,13 +17,13 @@ from src.datahub.research_daily_repository import ResearchDailyRepository
 from src.datahub.router import DataRouter
 from src.datahub.service import MarketDataService
 from src.datahub.ticker import TickerMapper
+from src.execution_targets import target_weights, validate_targets
 from src.strategy_evaluation import evaluate_returns
 from .execution import ExecutionEngine
 from .market import stock_lot
 from .models import Quote
 from .paper import PaperBroker
 from .portfolio import PortfolioLedger
-from .targets import target_weights, validate_targets
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 

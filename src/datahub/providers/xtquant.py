@@ -11,6 +11,7 @@ import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from ..exceptions import (
@@ -21,6 +22,9 @@ from ..provider import Callback, MarketDataProvider, RealtimeProvider
 from ..ticker import TickerMapper
 
 
+TICK_FIELDS = ["lastPrice", "volume", "amount", "bidPrice", "askPrice", "bidVol", "askVol"]
+
+
 class XtQuantProvider(MarketDataProvider, RealtimeProvider):
     """XtQuant 行情 Adapter，所有 SDK 差异均封装在本类。"""
 
@@ -29,7 +33,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         DataKind.DAILY, DataKind.MINUTE, DataKind.TICK, DataKind.REALTIME,
         DataKind.STOCK_BASIC, DataKind.TRADE_CALENDAR, DataKind.FINANCIAL,
         DataKind.ADJ_FACTOR, DataKind.LEVEL2,
-        DataKind.ST, DataKind.SECTOR_MEMBER, DataKind.INSTRUMENT,
+        DataKind.ST, DataKind.SECTOR_LIST, DataKind.SECTOR_MEMBER, DataKind.INSTRUMENT,
     }
 
     def __init__(self, xtdata_client: Any | None = None, ticker_mapper: TickerMapper | None = None,
@@ -82,6 +86,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         postclose = bool(request.options.get("postclose"))
         if postclose and period == "1m":
             start, end = start[:8] + "093000", end[:8] + "160000"
+        download_missing = not postclose and bool(request.options.get("download_missing"))
         if postclose and request.options.get("download") and symbols:
             try:
                 accepted = api.call_method(
@@ -92,13 +97,14 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
                     raise ProviderUnavailable("QMT 端未受理历史行情下载")
             except Exception as exc:
                 raise ProviderUnavailable(f"QMT 桥接端下载 {period} 失败: {exc}") from exc
-        elif not postclose and request.options.get("download", True) and hasattr(api, "download_history_data2") and symbols:
-            try:
-                api.download_history_data2(stock_list=symbols, period=period, start_time=start, end_time=end)
-            except (TimeoutError, ConnectionError) as exc:
-                raise DataSourceTimeout(f"XtQuant 下载历史数据失败: {exc}") from exc
+        elif not postclose and not download_missing and request.options.get("download", True) and hasattr(api, "download_history_data2") and symbols:
+            self._download_history(api, symbols, period, start, end)
         kwargs = {
-            "field_list": list(request.fields) or ["open", "high", "low", "close", "volume", "amount", "preClose"],
+            "field_list": list(request.fields) or (
+                ["time", *TICK_FIELDS]
+                if kind == DataKind.TICK
+                else ["open", "high", "low", "close", "volume", "amount", "preClose"]
+            ),
             "stock_list": symbols,
             "period": period,
             "start_time": start,
@@ -109,6 +115,29 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             "dividend_type": {"none": "none", "qfq": "front", "hfq": "back"}[request.adjust.value],
             "fill_data": bool(request.options.get("fill_data", True)),
         }
+        frame = self._read_history(api, kwargs, postclose=postclose)
+        if download_missing:
+            returned = set(frame["symbol"]) if "symbol" in frame else set()
+            missing = [symbol for symbol in symbols if symbol not in returned]
+            if missing:
+                self._download_history(api, missing, period, start, end)
+                recovered = self._read_history(api, kwargs | {"stock_list": missing}, postclose=False)
+                if not recovered.empty:
+                    frame = recovered if frame.empty else pd.concat([frame, recovered], ignore_index=True)
+        return DataResult(frame, self.name, kind, request.request_id, metadata={"provider_unit_contract": "xtquant-native-volume-amount"})
+
+    @staticmethod
+    def _download_history(api: Any, symbols: list[str], period: str, start: str, end: str) -> None:
+        downloader = getattr(api, "download_history_data2", None)
+        if downloader is None:
+            raise ProviderUnavailable("XtQuant 未提供历史行情批量下载")
+        try:
+            downloader(stock_list=symbols, period=period, start_time=start, end_time=end)
+        except (TimeoutError, ConnectionError) as exc:
+            raise DataSourceTimeout(f"XtQuant 下载历史数据失败: {exc}") from exc
+
+    def _read_history(self, api: Any, kwargs: dict[str, Any], *, postclose: bool) -> pd.DataFrame:
+        symbols = kwargs["stock_list"]
         try:
             getter = getattr(api, "get_market_data_ex", None) or getattr(api, "get_market_data")
             # 桥接扩展支持 subscribe；历史查询不需要常驻订阅，避免批量读取时
@@ -135,7 +164,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         except Exception as exc:
             if postclose and (isinstance(exc, MemoryError) or
                               str(exc).startswith(("MemoryError:", "std::bad_alloc", "bad allocation"))):
-                raise ProviderCapacityError(f"QMT 读取 {period} 资源不足，共 {len(symbols)} 只: {exc}") from exc
+                raise ProviderCapacityError(f"QMT 读取 {kwargs['period']} 资源不足，共 {len(symbols)} 只: {exc}") from exc
             raise ProviderUnavailable(f"XtQuant 历史行情请求失败: {exc}") from exc
         frame = self._market_payload(payload, symbols)
         if not frame.empty and "symbol" in frame.columns:
@@ -143,7 +172,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             # 在统一边界截断，避免单证券请求拿到另一证券的最后一根 K 线。
             allowed = set(symbols)
             frame = frame[frame["symbol"].astype(str).isin(allowed)].copy()
-        return DataResult(frame, self.name, kind, request.request_id, metadata={"provider_unit_contract": "xtquant-native-volume-amount"})
+        return frame
 
     def get_realtime(self, request: DataRequest) -> DataResult:
         api = self._api()
@@ -227,6 +256,8 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
 
     def get_extension(self, data_kind: DataKind, request: DataRequest) -> DataResult:
         api = self._api()
+        if data_kind == DataKind.SECTOR_LIST:
+            return self._get_sector_list(api, request)
         if data_kind == DataKind.INSTRUMENT:
             rows = []
             for symbol in request.symbols:
@@ -262,6 +293,33 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
                 rows.extend(_as_records(getter(self.ticker_mapper.to_xtquant(symbol, "instrument"))))
             return DataResult(pd.DataFrame(rows), self.name, data_kind, request.request_id)
         raise NotImplementedError(f"XtQuant 不支持扩展数据类型 {data_kind.value}")
+
+    def _get_sector_list(self, api: Any, request: DataRequest) -> DataResult:
+        getter = getattr(api, "get_sector_list", None)
+        if getter is None:
+            raise ProviderUnavailable("XtQuant 未提供板块列表查询")
+        try:
+            try:
+                parameters = inspect.signature(getter).parameters
+            except (TypeError, ValueError):
+                parameters = {}
+            accepts_fallback = "allow_fallback" in parameters or any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+            )
+            options = {"allow_fallback": bool(request.options.get("allow_fallback"))} if accepts_fallback else {}
+            values = getter(**options)
+        except (TimeoutError, ConnectionError) as exc:
+            raise DataSourceTimeout(f"XtQuant 板块列表读取失败: {exc}") from exc
+        except PermissionError as exc:
+            raise ProviderPermissionError(f"XtQuant 板块列表权限不足: {exc}") from exc
+        except Exception as exc:
+            raise ProviderUnavailable(f"XtQuant 板块列表读取失败: {exc}") from exc
+        if isinstance(values, dict):
+            values = values.get("sectors", values.get("data"))
+        if not isinstance(values, list):
+            raise ProviderUnavailable("XtQuant 板块列表返回格式错误")
+        frame = pd.DataFrame({"sector": sorted(str(value) for value in values if value)})
+        return DataResult(frame, self.name, DataKind.SECTOR_LIST, request.request_id)
 
     def get_local_data(self, **kwargs: Any) -> Any:
         """读取 QMT 本地缓存，不触发下载；仅暴露给 DataHub 迁移适配层。"""
@@ -382,7 +440,9 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             return frame
         if isinstance(value, dict) and value.get("__bigqmt_type__") == "DataFrame":
             return pd.DataFrame(value.get("records", []))
-        if isinstance(value, (list, tuple, dict)):
+        if isinstance(value, np.ndarray) and value.dtype.names:
+            return pd.DataFrame({name: list(value[name]) for name in value.dtype.names})
+        if isinstance(value, (list, tuple, dict, np.ndarray)):
             return pd.DataFrame(value)
         return pd.DataFrame()
 

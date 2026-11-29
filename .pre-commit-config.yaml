@@ -1,6 +1,15 @@
 default_stages: [ pre-commit ]
 
 repos:
+  - repo: local
+    hooks:
+      - id: architecture-check
+        name: Check architecture boundaries
+        entry: uv run --no-sync python -m pytest -q tests/architecture_test.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
   - repo: https://github.com/pycqa/isort
     rev: 6.0.1
     hooks:

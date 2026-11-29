@@ -1,5 +1,9 @@
+import hashlib
+import pickle
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 import pandas as pd
@@ -13,6 +17,8 @@ from src.strategy.sector_rotation_dual import (
 from src.strategy.sector_rotation_dual import allocation as alloc
 from src.strategy.sector_rotation_dual import factors as fct
 from src.strategy.sector_rotation_dual.dtw import dtw_distance_batch, dtw_score
+from src.datahub.exceptions import ProviderPermissionError
+from src.datahub.storage import MemoryCache
 from src.utils.datahub_client import DataHubClient
 
 
@@ -349,6 +355,87 @@ class RangeSplitTest(unittest.TestCase):
 			calls.clear()
 			L._call_range("foo", "20240101", today.strftime("%Y%m%d"), ts_code="x")
 			self.assertEqual(len(calls), 1)  # 历史段命中缓存，仅重取近期段
+
+	def test_recent_and_explicit_refresh_bypass_datahub_memory_cache(self):
+		class Provider:
+			def __init__(self):
+				self.calls = 0
+
+			def index_daily(self, ts_code, start_date, end_date):
+				self.calls += 1
+				return pd.DataFrame({"trade_date": [end_date], "close": [self.calls]})
+
+		with tempfile.TemporaryDirectory() as tmp:
+			provider = Provider()
+			client = DataHubClient(tushare_client=provider)
+			client.service.cache = MemoryCache()
+			loader = TushareSectorRotationLoader(client, cache_dir=tmp, sleep=0)
+			today = pd.Timestamp.today().strftime("%Y%m%d")
+			for date in (today, "20200102"):
+				options = {"ts_code": "000300.SH", "start_date": date, "end_date": date}
+				original = client.query("index_daily", **options)
+				for increment in (1, 2):
+					fresh = loader._call("index_daily", cache=date == today, **options)
+					self.assertEqual(fresh["close"].iloc[0], original["close"].iloc[0] + increment)
+				pd.testing.assert_frame_equal(client.query("index_daily", **options), original)
+			self.assertEqual(list(Path(tmp).iterdir()), [])
+
+	def test_historical_pickle_stays_readable_and_truncated_entry_is_republished(self):
+		options = {"trade_date": "20200102"}
+		key = hashlib.md5(f"index_daily{sorted(options.items())}".encode()).hexdigest()
+		legacy = pd.DataFrame({"close": [100]}, index=pd.Index(["旧记录"], name="标签"))
+		expected = pd.DataFrame({"close": [110]})
+
+		class Client:
+			calls = 0
+
+			def query(self, api_name, **kwargs):
+				self.calls += 1
+				return expected
+
+		with tempfile.TemporaryDirectory() as tmp:
+			path = Path(tmp) / f"index_daily_{key}.pkl"
+			path.write_bytes(pickle.dumps(legacy))
+			client = Client()
+			loader = TushareSectorRotationLoader(client, cache_dir=tmp, sleep=0)
+			pd.testing.assert_frame_equal(loader._call("index_daily", **options), legacy)
+			self.assertEqual(client.calls, 0)
+
+			path.write_bytes(b"")
+			pd.testing.assert_frame_equal(loader._call("index_daily", **options), expected)
+			pd.testing.assert_frame_equal(loader._call("index_daily", **options), expected)
+			self.assertEqual(list(Path(tmp).iterdir()), [path])
+			self.assertEqual(client.calls, 1)
+
+	def test_query_preserves_backoff_and_throttle_for_transient_provider_failures(self):
+		provider = Mock()
+		provider.index_daily.side_effect = [
+			ConnectionError("first interruption"),
+			TimeoutError("second interruption"),
+			pd.DataFrame({"trade_date": ["20200102"], "close": [110]}),
+		]
+		client = DataHubClient(tushare_client=provider)
+		loader = TushareSectorRotationLoader(client, sleep=0.12)
+
+		with patch("time.sleep") as sleep:
+			frame = loader._call("index_daily", cache=False, ts_code="000300.SH")
+
+		self.assertEqual(frame["close"].tolist(), [110])
+		self.assertEqual(provider.index_daily.call_count, 3)
+		self.assertEqual(sleep.call_args_list, [call(5), call(10), call(0.12)])
+
+	def test_query_does_not_retry_provider_permission_failure(self):
+		provider = Mock()
+		provider.index_daily.side_effect = RuntimeError("接口权限不足")
+		client = DataHubClient(tushare_client=provider)
+		loader = TushareSectorRotationLoader(client)
+
+		with patch("time.sleep") as sleep:
+			with self.assertRaises(ProviderPermissionError):
+				loader._call("index_daily", cache=False, ts_code="000300.SH")
+
+		provider.index_daily.assert_called_once()
+		sleep.assert_not_called()
 
 
 class FeeModelTest(unittest.TestCase):

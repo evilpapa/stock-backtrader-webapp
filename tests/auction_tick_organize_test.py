@@ -1,9 +1,11 @@
 """验证集合竞价原始行情整理的格式和日期校验。"""
 import io
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from scripts.organize_auction_ticks import FIELDS, convert_stream
+from unittest.mock import patch
+from scripts.organize_auction_ticks import FIELDS, convert_stream, main
 from src.datahub.duckdb_frames import read_frame_with_metadata
 
 
@@ -38,3 +40,40 @@ class AuctionTickOrganizeTest(unittest.TestCase):
         with TemporaryDirectory() as root, self.assertRaisesRegex(ValueError, '行情日期'):
             convert_stream(io.BytesIO(raw), Path(root) / '20260331.duckdb', '20260331',
                            {'archive':'a','member':'b','archive_sha256':'c'})
+
+    def test_archive_is_published_only_after_extractor_succeeds(self):
+        member = "202603/20260331.csv"
+        raw = (",".join(FIELDS) + "\n" +
+               "000001.SZ,20260331,91500000,9.89,12.09,10.99,10.99,0,0,0,0,10.99,0,53,0,10.99,0,53,15\n").encode()
+        with TemporaryDirectory() as root:
+            output = Path(root) / "output"
+            (Path(root) / "202603.rar").write_bytes(b"fake archive")
+            command = ["organize_auction_ticks", "--input-dir", root, "--output-dir", str(output)]
+            day_dir = output / "2026" / "03"
+            target = day_dir / "20260331.duckdb"
+            sidecar = target.with_suffix(".json")
+            with (
+                patch("sys.argv", command),
+                patch("scripts.organize_auction_ticks.members", return_value=[("20260331", member)]),
+                patch("scripts.organize_auction_ticks.subprocess.Popen") as start_process,
+            ):
+                process = start_process.return_value.__enter__.return_value
+                process.stdout = io.BytesIO(raw)
+                process.stderr = io.BytesIO(b"archive damaged")
+                process.wait.return_value = 1
+                with self.assertRaisesRegex(RuntimeError, "解压失败"):
+                    main()
+                self.assertEqual(list(day_dir.iterdir()), [])
+
+                process.stdout = io.BytesIO(raw)
+                process.stderr = io.BytesIO()
+                process.wait.return_value = 0
+                main()
+                self.assertEqual(set(day_dir.iterdir()), {target, sidecar})
+                self.assertEqual(json.loads(sidecar.read_text(encoding="utf-8"))["rows"], 1)
+                _, metadata = read_frame_with_metadata(target)
+                self.assertEqual(metadata["source_member"], member)
+
+                start_process.reset_mock()
+                main()
+                start_process.assert_not_called()

@@ -2,23 +2,78 @@
 
 from __future__ import annotations
 
+import os
 import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock, call, patch
 
+import numpy as np
 import pandas as pd
 
-from src.datahub.exceptions import DataValidationError, TickerMappingError
+from src.datahub import DataHubConfig, create_service
+from src.datahub.config import resolve_tushare_token
+from src.datahub.exceptions import DataValidationError, SubscriptionError, TickerMappingError
 from src.datahub.models import DataKind, DataRequest, DataResult
 from src.datahub.normalizer import Normalizer
 from src.datahub.providers.tushare import TushareProvider
 from src.datahub.providers.xtquant import XtQuantProvider
 from src.datahub.providers.local_cache import DuckDBCacheProvider
 from src.datahub.realtime import RealtimeDataService
-from src.datahub.router import DataRouter
+from src.datahub.router import DataRouter, RoutePolicy
 from src.datahub.service import MarketDataService
 from src.datahub.storage import DuckDBRepository, MemoryCache, SQLiteRepository
 from src.datahub.ticker import TickerMapper
 from src.datahub.mock import MockProvider
+from src.utils.datahub_client import DataHubClient
+
+
+class TushareCredentialTest(unittest.TestCase):
+    def test_token_resolution_uses_explicit_then_environment_then_opt_in_dotenv(self):
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"TUSHARE_TOKEN": " environment "}):
+            dotenv = Path(directory) / ".env"
+            dotenv.write_text("TUSHARE_TOKEN='local-file' # comment\n", encoding="utf-8")
+
+            self.assertEqual(resolve_tushare_token(" explicit ", dotenv_path=dotenv), "explicit")
+            self.assertEqual(resolve_tushare_token(dotenv_path=dotenv), "environment")
+            os.environ.pop("TUSHARE_TOKEN")
+            self.assertEqual(resolve_tushare_token(dotenv_path=dotenv), "local-file")
+            self.assertIsNone(resolve_tushare_token())
+            self.assertNotIn("TUSHARE_TOKEN", os.environ)
+
+    def test_service_override_does_not_mutate_configuration_or_other_services(self):
+        config = DataHubConfig(providers={"tushare": {"token": "configured", "timeout": 9}})
+        service = create_service(config, tushare_token="request-specific")
+        default_service = create_service(config)
+        try:
+            self.assertEqual(service.router.providers["tushare"].token, "request-specific")
+            self.assertEqual(default_service.router.providers["tushare"].token, "configured")
+            self.assertEqual(config.providers["tushare"], {"token": "configured", "timeout": 9})
+        finally:
+            default_service.close()
+            service.close()
+
+    def test_client_with_explicit_credentials_uses_configured_routes_and_cache(self):
+        daily = RoutePolicy(("tushare", "xtquant"), retries=3, fallback_on_empty=True)
+        financial = RoutePolicy(("tushare",), retries=2)
+        config = DataHubConfig(
+            providers={"tushare": {"token": "configured", "timeout": 9}, "xtquant": {}},
+            routing={DataKind.DAILY: daily, DataKind.FINANCIAL: financial},
+            cache={"enabled": True},
+        )
+        with patch("src.datahub.bootstrap.load_config", return_value=config):
+            client = DataHubClient(token="explicit", timeout=13, data_source="qmt")
+        try:
+            self.assertEqual(client.data_source, "qmt")
+            self.assertEqual(client.service.router.providers["tushare"].token, "explicit")
+            self.assertEqual(client.service.router.providers["tushare"].timeout, 13)
+            self.assertIsNotNone(client.service.cache)
+            self.assertEqual(client.service.router.policies[DataKind.DAILY],
+                             RoutePolicy(("xtquant", "tushare"), retries=3, fallback_on_empty=True))
+            self.assertEqual(client.service.router.policies[DataKind.FINANCIAL], financial)
+            self.assertEqual(config.routing[DataKind.DAILY], daily)
+        finally:
+            client.close()
 
 
 class TickerMapperTest(unittest.TestCase):
@@ -82,6 +137,70 @@ class NormalizerTest(unittest.TestCase):
 
 
 class ProviderTest(unittest.TestCase):
+    def test_xtquant_tick_retains_last_price_and_top_of_book(self):
+        ticks = np.array(
+            [(1704168600000, 10.1, [10.0, 9.9], [10.2, 10.3], [50, 25], [60, 30])],
+            dtype=[
+                ("time", "i8"), ("lastPrice", "f8"), ("bidPrice", "f8", (2,)),
+                ("askPrice", "f8", (2,)), ("bidVol", "i8", (2,)), ("askVol", "i8", (2,)),
+            ],
+        )
+
+        class FakeXt:
+            @staticmethod
+            def get_market_data(**kwargs):
+                if kwargs["period"] != "tick" or "time" not in kwargs["field_list"]:
+                    raise AssertionError(kwargs)
+                return {"600000.SH": ticks}
+
+        service = MarketDataService(DataRouter({"xtquant": XtQuantProvider(xtdata_client=FakeXt())}))
+        request = DataRequest(symbols=("600000.SH",), frequency="tick", options={"download": False})
+        frame = service.get(DataKind.TICK, request)
+        columns = ["close", "last", "bid", "ask", "bid_volume", "ask_volume"]
+        self.assertEqual(frame.loc[0, columns].tolist(), [10.1, 10.1, 10.0, 10.2, 50, 60])
+        self.assertEqual(frame.attrs["source"], "xtquant")
+        self.assertTrue(frame.attrs["data_version"])
+
+    def test_xtquant_download_missing_preserves_present_symbols(self):
+        calls = []
+        first_symbol = "600000.SH"
+        missing_symbol = "000001.SZ"
+
+        class FakeXt:
+            @staticmethod
+            def get_market_data_ex(*, stock_list, **kwargs):
+                calls.append(("read", stock_list))
+                if stock_list == [missing_symbol]:
+                    return {missing_symbol: [{"time": "20240103", "close": 8.5}]}
+                return {first_symbol: [{"time": "20240102", "close": 10.5}], missing_symbol: []}
+
+            @staticmethod
+            def download_history_data2(*, stock_list, period, start_time, end_time):
+                calls.append(("download", stock_list))
+
+        provider = XtQuantProvider(xtdata_client=FakeXt())
+        result = provider.get_daily(DataRequest(
+            symbols=(first_symbol, missing_symbol), options={"download_missing": True},
+        ))
+        self.assertEqual(calls, [
+            ("read", [first_symbol, missing_symbol]),
+            ("download", [missing_symbol]),
+            ("read", [missing_symbol]),
+        ])
+        self.assertEqual(result.data.set_index("symbol")["close"].to_dict(), {
+            first_symbol: 10.5, missing_symbol: 8.5,
+        })
+
+    def test_xtquant_sector_list_accepts_native_sdk_signature(self):
+        class FakeXt:
+            @staticmethod
+            def get_sector_list():
+                return ["沪深ETF", "", "沪深A股"]
+
+        service = MarketDataService(DataRouter({"xtquant": XtQuantProvider(xtdata_client=FakeXt())}))
+        frame = service.query(DataKind.SECTOR_LIST, DataRequest(options={"allow_fallback": True}))
+        self.assertEqual(frame["sector"].tolist(), ["沪深A股", "沪深ETF"])
+
     def test_tushare_minute_dates_units_and_adjustment(self):
         calls = []
 
@@ -224,10 +343,12 @@ class ProviderTest(unittest.TestCase):
                 )
             """)
             connection.execute(
-                "INSERT INTO daily_bars VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO daily_bars VALUES "
+                "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     "510300.SH", "2025-01-02", 4, 4.1, 3.9, 4.05, 100, 400, "none", "bigqmt",
                     "510300.SH", "2025-01-03", 4.05, 4.2, 4, 4.1, 120, 490, "none", "bigqmt",
+                    "510300.SH", "2025-01-02", 8, 8.2, 7.8, 8.1, 100, 400, "front", "tushare",
                 ],
             )
             connection.close()
@@ -241,10 +362,25 @@ class ProviderTest(unittest.TestCase):
             frame = service.get_daily(DataRequest(
                 symbols=("510300",), start="2025-01-01", end="2025-01-05", adjust="none",
             ))
-            service.close()
+            try:
+                with self.assertRaisesRegex(ValueError, "仅保存不复权"):
+                    service.get_daily(DataRequest(symbols=("510300",), adjust="front"))
+            finally:
+                service.close()
             self.assertEqual(len(frame), 2)
             self.assertEqual(frame["symbol"].tolist(), ["510300.SH", "510300.SH"])
             self.assertEqual(frame["source"].unique().tolist(), ["cache"])
+            self.assertEqual(frame.attrs["underlying_source"], ["bigqmt"])
+
+            client = DataHubClient(data_source="cache", cache_path=database)
+            try:
+                history = client.history_ohlcv("510300", "2025-01-01", "2025-01-05", dividend_type="none")
+            finally:
+                client.close()
+            self.assertEqual(history["close"].tolist(), [4.05, 4.1])
+            for key in ("source", "frequency", "adjust"):
+                self.assertEqual(history.attrs[key], frame.attrs[key])
+            self.assertRegex(history.attrs["data_version"], r"^[0-9a-f]{20}$")
 
 
 class RouterAndServiceTest(unittest.TestCase):
@@ -323,6 +459,110 @@ class RealtimeTest(unittest.TestCase):
         self.assertFalse(any(call[0] == "unsubscribe" for call in provider.calls))
         service.unsubscribe(second)
         self.assertTrue(any(call[0] == "unsubscribe" for call in provider.calls))
+
+    def test_partial_subscribe_releases_new_handles_without_removing_shared_handle(self):
+        provider = Mock()
+        provider.subscribe_quote.side_effect = ["shared", "acquired", SubscriptionError("failed"), "replacement"]
+        service = RealtimeDataService(provider)
+        active_callback = Mock()
+        first = service.subscribe_quote(["000001.SZ"], active_callback)
+        failed_callback = Mock()
+        with self.assertRaisesRegex(SubscriptionError, "failed"):
+            service.subscribe_quote(["000001.SZ", "000002.SZ", "000003.SZ"], failed_callback)
+
+        self.assertEqual(provider.unsubscribe_quote.call_args_list, [call("acquired")])
+        callback = provider.subscribe_quote.call_args_list[0].args[1]
+        callback({"000001.SZ": {"lastPrice": 10.0}})
+        active_callback.assert_called_once()
+        failed_callback.assert_not_called()
+
+        replacement = service.subscribe_quote(["000002.SZ"], Mock())
+        self.assertEqual(provider.subscribe_quote.call_args.args[0], ["000002.SZ"])
+        service.unsubscribe(replacement)
+        service.unsubscribe(first)
+        self.assertEqual(provider.unsubscribe_quote.call_args_list, [
+            call("acquired"), call("replacement"), call("shared"),
+        ])
+
+    def test_immediate_callback_can_unsubscribe_while_opening_a_handle(self):
+        provider = Mock()
+
+        def subscribe(symbols, callback):
+            callback({symbols[0]: {"lastPrice": 10.0}})
+            return "immediate"
+
+        provider.subscribe_quote.side_effect = subscribe
+        service = RealtimeDataService(provider)
+        observer = Mock(side_effect=lambda event: service.unsubscribe(event.subscription_id))
+
+        service.subscribe_quote(["000001.SZ", "000002.SZ"], observer)
+
+        observer.assert_called_once()
+        provider.subscribe_quote.assert_called_once()
+        provider.unsubscribe_quote.assert_called_once_with("immediate")
+
+    def test_reconnect_retry_rebuilds_all_still_requested_symbols(self):
+        provider = Mock()
+        provider.subscribe_quote.side_effect = [
+            "original-a", "original-b", "partial-a", SubscriptionError("disconnected"),
+            "new-a", "new-b",
+        ]
+        service = RealtimeDataService(provider)
+        first = service.subscribe_quote(["000001.SZ", "000002.SZ"], Mock())
+        second = service.subscribe_quote(["000001.SZ"], Mock())
+
+        with self.assertRaisesRegex(SubscriptionError, "disconnected"):
+            service.reconnect()
+        service.reconnect()
+
+        self.assertEqual(
+            [request.args[0] for request in provider.subscribe_quote.call_args_list],
+            [["000001.SZ"], ["000002.SZ"]] * 3,
+        )
+        service.unsubscribe(first)
+        service.unsubscribe(second)
+        self.assertEqual(provider.unsubscribe_quote.call_args_list, [
+            call("original-a"), call("original-b"), call("partial-a"), call("new-b"), call("new-a"),
+        ])
+
+    def test_unsubscribe_after_failed_reconnect_does_not_recreate_removed_subscription(self):
+        provider = Mock()
+        provider.subscribe_tick.side_effect = ["original", SubscriptionError("disconnected")]
+        service = RealtimeDataService(provider)
+        subscription = service.subscribe_tick(["000001.SZ"], Mock())
+
+        with self.assertRaises(SubscriptionError):
+            service.reconnect()
+        service.unsubscribe(subscription)
+        service.reconnect()
+        self.assertEqual(provider.subscribe_tick.call_count, 2)
+        provider.unsubscribe_tick.assert_called_once_with("original")
+
+    def test_reconnect_can_replace_a_handle_lost_by_disconnected_provider(self):
+        provider = Mock()
+        provider.subscribe_quote.side_effect = ["old", "replacement"]
+        provider.unsubscribe_quote.side_effect = [SubscriptionError("handle lost"), None]
+        service = RealtimeDataService(provider)
+        subscription = service.subscribe_quote(["000001.SZ"], Mock())
+
+        service.reconnect()
+        service.unsubscribe(subscription)
+
+        self.assertEqual(provider.unsubscribe_quote.call_args_list, [call("old"), call("replacement")])
+
+    def test_close_attempts_all_handles_and_closes_provider_when_a_cancel_fails(self):
+        provider = Mock()
+        provider.subscribe_quote.side_effect = ["first", "second"]
+        provider.unsubscribe_quote.side_effect = [SubscriptionError("cancel failed"), None]
+        service = RealtimeDataService(provider)
+        service.subscribe_quote(["000001.SZ", "000002.SZ"], Mock())
+
+        with self.assertRaisesRegex(SubscriptionError, "cancel failed"):
+            service.close()
+        self.assertEqual(provider.unsubscribe_quote.call_args_list, [call("first"), call("second")])
+        provider.close.assert_called_once()
+        with self.assertRaises(SubscriptionError):
+            service.subscribe_quote(["000003.SZ"], Mock())
 
 
 if __name__ == "__main__":

@@ -30,9 +30,16 @@ finally:
 `symbol, datetime, open, high, low, close, volume, amount, pre_close,
 adj_factor, source, frequency, adjust`。
 
+标准 Tick 另含 `last`、`bid`、`ask`、`bid_volume`、`ask_volume`。
+盘口数组取第一档，缺失盘口保留空值，`close` 仍可由 XtQuant 的 `lastPrice` 填充。
+`DataHubClient.market_bars(period="tick")` 保留同步脚本使用的列名及空 OHLC 口径。
+行情同步按 `DataFrame.attrs["source"]` 写入实际响应的 Provider，备用源同样保留自身标识。
+调用方若传入不含来源属性的旧格式行情，同步记录为 `unknown`。
+
 `datetime` 带 `Asia/Shanghai` 时区，默认语义是 K 线开始时间；结果的
 `DataFrame.attrs["timestamp_semantics"]` 会显式记录这个语义，
 `DataFrame.attrs["data_version"]` 是由请求口径、数据源和数据内容计算的版本指纹。
+标准行情及兼容 OHLCV 也通过 `DataFrame.attrs` 保留 `source`、`frequency` 和 `adjust`。
 无时区的 datetime 和 `YYYYMMDDhhmmss` 字符串按上海本地时间解析；Unix epoch
 按 UTC 解析后转换到上海时间。时间语义应针对具体数据源和桥接环境核验。
 
@@ -62,6 +69,10 @@ index_daily = client.query(
 错误不会被静默切换。每次尝试都记录在 `DataRouter.traces`，并包含 request_id、
 provider、duration、record_count、status 和 error。
 
+长时研究任务可以使用 `src.datahub.retry.retry_provider_query` 在路由返回
+`ProviderUnavailable` 或 `DataSourceTimeout` 时等待后重发当前查询。等待间隔由任务传入。
+查询耗尽重试时传播最后一次异常，权限、参数和数据校验错误立即传播。
+
 Token 通过环境变量设置：
 
 ```bash
@@ -69,9 +80,19 @@ export TUSHARE_TOKEN=...
 export QMT_PATH=/path/to/userdata_mini
 ```
 
+指数择时和双轮行业 ETF 的研究入口按显式参数、`TUSHARE_TOKEN`、指定 `.env` 文件的顺序取值。
+入口将凭证传给本次创建的 Provider，不写入进程环境。通用 `create_service()` 支持
+`tushare_token=` 覆盖当前服务的凭证，仍从原来的配置读取 Provider 启停、路由和缓存。
+`DataHubClient` 提供显式 Token 或超时时仍使用这套配置。`qmt` 模式将已列入对应路由的
+XtQuant 提到首位，继续采用该路由的备用源和重试规则。
+
 XtQuant Adapter 依次尝试 `bigqmt_signal_trader.xtquant_compat.xtdata` 和官方
 `xtquant.xtdata`。桥接服务、MiniQmt、市场权限必须由部署环境提供；没有这些环境时，
 Mock Provider 和 Tushare/SQLite 离线测试仍可运行。
+
+`DataKind.SECTOR_LIST` 按 XtQuant 路由返回排序后的 `sector` 列。桥接端支持
+`allow_fallback` 时由 Adapter 传入，官方 SDK 使用无参数签名。`DataHubClient.sector_list()`
+在 QMT 模式下使用该查询，Tushare 同步入口继续列出已有的四个合成分组。
 
 ## 实时订阅
 
@@ -89,13 +110,16 @@ realtime.close()
 ```
 
 服务会按 `(data_kind, symbol)` 共享底层订阅，多个策略订阅同一证券不会重复建立
-XtQuant 订阅。断线后调用 `reconnect()` 重建仍有引用的底层订阅。
+XtQuant 订阅。断线后调用 `reconnect()` 根据仍有效的逻辑订阅重建底层连接。
+重建过程如果失败，可以在连接恢复后再次调用 `reconnect()`。
 
 ## 存储和复现
 
 - `SQLiteRepository`：默认无额外驱动，保存 payload、source、version、request_key，适合测试和轻量研究。
 - `DuckDBRepository`：按 `data_kind/provider/symbol` 分区，以 `data.duckdb` 保存行和版本。
 - `MemoryCache`：历史请求缓存 Key 包含数据类型、symbol、时间范围、周期、复权和 Provider 口径；实时数据可设置短 TTL。
+- 扩展接口 `DataHubClient.query(..., use_cache=False)` 跳过服务内存缓存的读写，仍通过既有路由获取并标准化数据。双轮行业 ETF 加载器对近期数据和指定刷新请求使用此选项。
+- ETF 回测的 `cache` 模式只查询同步库中的 `dividend_type=none` 日线。同库的其他复权行不参与回测。
 
 策略生成的分区和产物使用 `.duckdb` 文件，数据表为 `data`，附带信息存于 `artifact_metadata`。
 仓库内若只有同名旧 Parquet，首次访问会原子生成 DuckDB，并保留旧文件与原始 SHA-256。
@@ -186,6 +210,11 @@ CSV SHA-256 和按解析规则生成的 `data_version`。证券代码、盘口�
 XtQuant 历史行情读取会在 `get_market_data_ex` 显式支持 `subscribe` 参数时传入
 `subscribe=False`，避免桥接版本在批量读取时积累常驻订阅。未提供此参数的官方 SDK
 保持原有调用签名。历史数据不存在时仍会返回空结果，关闭订阅不会自动下载数据。
+
+`DataHubClient.market_bars(download_missing=True)` 跳过服务内存缓存，先检查 XtQuant
+读取结果，只下载未返回记录的证券，然后重新读取这些证券。直接调用
+`MarketDataService.get(..., use_cache=False)` 时可通过 `options["download_missing"]` 选择同一行为。
+该模式检查证券是否有记录。交易日缺口仍由收盘后归档流程校验。
 
 本地历史分钟 Parquet 可通过 `LocalMinuteRepository` 的只读 DataHub 请求访问：
 支持按日和证券过滤逐年/逐日文件，记录源文件 SHA-256，并显式标注分钟末、

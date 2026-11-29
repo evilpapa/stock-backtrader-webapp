@@ -16,8 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
 from pathlib import Path
 
@@ -28,21 +26,11 @@ sys.path.insert(0, str(ROOT))
 
 from src.strategy.sector_rotation_dual import SectorRotationDualStrategy, TushareSectorRotationLoader  # noqa: E402
 from src.constants import INITIAL_CASH  # noqa: E402
+from src.datahub.config import resolve_tushare_token  # noqa: E402
 from src.utils.datahub_client import DataHubClient  # noqa: E402
 
 LIVE = ROOT / "examples" / "sector_rotation_dual" / "live"
 POOL_REFRESH_DAYS = 45  # 池文件超过该天数时提示刷新
-
-
-def _ensure_token() -> None:
-	"""未设置环境变量时，从项目 .env 读取 TUSHARE_TOKEN（不打印）。"""
-	if os.getenv("TUSHARE_TOKEN"):
-		return
-	env = ROOT / ".env"
-	if env.exists():
-		m = re.search(r"^TUSHARE_TOKEN\s*=\s*[\"']?([^\"'\s#]+)", env.read_text(), re.M)
-		if m:
-			os.environ["TUSHARE_TOKEN"] = m.group(1)
 
 
 def load_state() -> dict:
@@ -76,9 +64,9 @@ def main() -> int:
 	ap.add_argument("--commit", action="store_true", help="写入 state.json，作为下周比较的“当前持仓”")
 	args = ap.parse_args()
 
-	_ensure_token()
 	LIVE.mkdir(parents=True, exist_ok=True)
-	loader = TushareSectorRotationLoader(DataHubClient())
+	token = resolve_tushare_token(dotenv_path=ROOT / ".env")
+	loader = TushareSectorRotationLoader(DataHubClient(token=token))
 	asof = pd.Timestamp(args.asof) if args.asof else loader.last_completed_week_end()
 	end = asof.strftime("%Y%m%d")
 	print(f"信号日：{asof.date()}（{['周一','周二','周三','周四','周五','周六','周日'][asof.weekday()]}）")

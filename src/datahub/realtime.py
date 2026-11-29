@@ -3,22 +3,29 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
 
-from .exceptions import SubscriptionError
+from .exceptions import DataHubError, SubscriptionError
 from .models import DataKind, RealtimeEvent
 from .provider import Callback, RealtimeProvider
 from .ticker import TickerMapper
 
 
-@dataclass
+_SubscriptionKey = tuple[DataKind, str]
+
+
+@dataclass(frozen=True)
 class _LogicalSubscription:
     kind: DataKind
     symbols: tuple[str, ...]
     callback: Callback
+
+    def keys(self) -> tuple[_SubscriptionKey, ...]:
+        return tuple((self.kind, symbol) for symbol in self.symbols)
 
 
 class RealtimeDataService:
@@ -28,7 +35,7 @@ class RealtimeDataService:
         self.provider = provider
         self.ticker_mapper = ticker_mapper or TickerMapper()
         self._logical: dict[str, _LogicalSubscription] = {}
-        self._underlying: dict[tuple[DataKind, str], tuple[str, int]] = {}
+        self._underlying: dict[_SubscriptionKey, str] = {}
         self._closed = False
 
     def subscribe_quote(self, symbols: list[str] | tuple[str, ...], callback: Callback) -> str:
@@ -46,30 +53,53 @@ class RealtimeDataService:
         if not normalized:
             raise SubscriptionError("订阅列表不能为空")
         logical_id = uuid.uuid4().hex
-        self._logical[logical_id] = _LogicalSubscription(kind, normalized, callback)
-        for symbol in normalized:
-            key = (kind, symbol)
-            if key in self._underlying:
-                self._underlying[key] = (self._underlying[key][0], self._underlying[key][1] + 1)
-                continue
-            subscribe = self.provider.subscribe_quote if kind == DataKind.REALTIME else self.provider.subscribe_tick
-            provider_id = subscribe([symbol], self._on_provider_event)
-            self._underlying[key] = (provider_id, 1)
+        subscription = _LogicalSubscription(kind, normalized, callback)
+        self._logical[logical_id] = subscription
+        keys = subscription.keys()
+        try:
+            for key in keys:
+                if logical_id not in self._logical:
+                    break
+                if key not in self._underlying:
+                    self._open_provider_subscription(key)
+        except BaseException as exc:
+            self._logical.pop(logical_id, None)
+            try:
+                self._release_unreferenced(keys)
+            except Exception as cleanup_error:
+                exc.add_note(f"释放部分订阅失败: {cleanup_error}")
+            raise
+        if logical_id not in self._logical:
+            self._release_unreferenced(keys)
         return logical_id
 
     def unsubscribe(self, subscription_id: str) -> None:
         subscription = self._logical.pop(subscription_id, None)
-        if subscription is None:
-            return
-        for symbol in subscription.symbols:
-            key = (subscription.kind, symbol)
-            provider_id, count = self._underlying[key]
-            if count > 1:
-                self._underlying[key] = (provider_id, count - 1)
-                continue
-            cancel = self.provider.unsubscribe_quote if subscription.kind == DataKind.REALTIME else self.provider.unsubscribe_tick
-            cancel(provider_id)
-            self._underlying.pop(key, None)
+        if subscription is not None:
+            self._release_unreferenced(subscription.keys())
+
+    def _desired_keys(self) -> dict[_SubscriptionKey, None]:
+        return dict.fromkeys(
+            key for subscription in self._logical.values() for key in subscription.keys()
+        )
+
+    def _open_provider_subscription(self, key: _SubscriptionKey) -> None:
+        kind, symbol = key
+        subscribe = self.provider.subscribe_quote if kind == DataKind.REALTIME else self.provider.subscribe_tick
+        self._underlying[key] = subscribe([symbol], self._on_provider_event)
+
+    def _close_provider_subscription(self, key: _SubscriptionKey) -> None:
+        kind, _ = key
+        cancel = self.provider.unsubscribe_quote if kind == DataKind.REALTIME else self.provider.unsubscribe_tick
+        cancel(self._underlying[key])
+        del self._underlying[key]
+
+    def _release_unreferenced(self, keys: tuple[_SubscriptionKey, ...]) -> None:
+        desired = self._desired_keys()
+        with ExitStack() as cleanup:
+            for key in reversed(keys):
+                if key in self._underlying and key not in desired:
+                    cleanup.callback(self._close_provider_subscription, key)
 
     def _on_provider_event(self, payload: Any) -> None:
         for event in self._events(payload):
@@ -100,21 +130,21 @@ class RealtimeDataService:
     def reconnect(self) -> None:
         """连接断开后的安全重建：只重建当前仍被引用的底层订阅。"""
 
-        active = [(key, count) for key, (_, count) in self._underlying.items()]
-        for key, _ in active:
-            provider_id, _ = self._underlying.pop(key)
+        if self._closed:
+            return
+        for key in tuple(self._underlying):
             try:
-                (self.provider.unsubscribe_quote if key[0] == DataKind.REALTIME else self.provider.unsubscribe_tick)(provider_id)
-            except Exception:
-                pass
-        for key, count in active:
-            kind, symbol = key
-            subscribe = self.provider.subscribe_quote if kind == DataKind.REALTIME else self.provider.subscribe_tick
-            self._underlying[key] = (subscribe([symbol], self._on_provider_event), count)
+                self._close_provider_subscription(key)
+            except DataHubError:
+                self._underlying.pop(key, None)
+        for key in self._desired_keys():
+            self._open_provider_subscription(key)
 
     def close(self) -> None:
-        for subscription_id in tuple(self._logical):
-            self.unsubscribe(subscription_id)
-        self.provider.close()
         self._closed = True
-
+        self._logical.clear()
+        try:
+            self._release_unreferenced(tuple(self._underlying))
+        finally:
+            self.provider.close()
+            self._underlying.clear()

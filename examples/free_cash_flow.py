@@ -17,12 +17,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.datahub.duckdb_frames import frame_exists, frame_paths, read_frame, write_frame
+from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 from src.strategy.free_cash_flow import (
     FACTORS,
     FreeCashFlowParams,
     backtest_weights,
-    build_fundamentals,
     candidate_pool,
     performance,
     quantile_groups,
@@ -30,94 +29,19 @@ from src.strategy.free_cash_flow import (
     select,
     selection_cutoff,
 )
+from src.strategy_evaluation import drawdown_from_nav
+from src.utils.free_cash_flow_data import (
+    BENCHMARKS,
+    DATA_DIR,
+    industry_asof,
+    load_financials,
+    load_index,
+    load_panels,
+    load_stock_basic,
+    market_snapshot,
+)
 
-DATA_DIR = Path("data") / "free_cash_flow"
-DAILY_DIR = Path("data") / "micro_cap_timing_plus" / "raw"
 OUTPUT_DIR = Path("examples") / "free_cash_flow"
-BENCHMARKS = {
-    "中证现金流全收益": "932365CNY010.CSI",
-    "中证现金流": "932365.CSI",
-    "300现金流": "932366.CSI",
-    "500现金流": "932367.CSI",
-    "中证红利全收益": "H00922.CSI",
-    "上证50全收益": "H00016.CSI",
-    "沪深300全收益": "H00300.CSI",
-    "中证500全收益": "H00905.CSI",
-    "创业板指全收益": "399606.SZ",
-}
-
-
-# ---------------------------------------------------------------------------
-# 数据装配
-# ---------------------------------------------------------------------------
-
-
-def _load_daily(api: str, columns: list[str], start: str) -> pd.DataFrame:
-    files = [path for path in frame_paths(DAILY_DIR / api) if path.stem >= start.replace("-", "")]
-    frames = [read_frame(path, columns=columns) for path in files]
-    frame = pd.concat([f for f in frames if not f.empty], ignore_index=True)
-    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
-    return frame
-
-
-def load_panels(start: str) -> dict[str, pd.DataFrame]:
-    daily = _load_daily("daily", ["ts_code", "trade_date", "pct_chg", "amount"], start)
-    basic = _load_daily("daily_basic", ["ts_code", "trade_date", "total_mv", "pb"], start)
-    st = _load_daily("stock_st", ["ts_code", "trade_date"], start)
-
-    def pivot(frame: pd.DataFrame, column: str) -> pd.DataFrame:
-        return frame.pivot_table(index="trade_date", columns="ts_code", values=column, aggfunc="last").sort_index()
-
-    returns = pivot(daily, "pct_chg") / 100
-    amount = pivot(daily, "amount").reindex(returns.index)
-    st["flag"] = 1.0
-    return {
-        "returns": returns,
-        # 日均成交额：停牌日视为 0，窗口一年；成交额单位千元（仅用于排序）
-        "avg_amount": amount.fillna(0.0).rolling(252, min_periods=20).mean(),
-        "total_mv": pivot(basic, "total_mv").reindex(returns.index) * 1e4,  # 万元 → 元
-        "pb": pivot(basic, "pb").reindex(returns.index),
-        "is_st": pivot(st, "flag").reindex(index=returns.index).notna(),
-    }
-
-
-def load_financials() -> tuple[pd.DataFrame, pd.DataFrame]:
-    tables = {}
-    for table in ("income", "cashflow", "balancesheet"):
-        files = frame_paths(DATA_DIR / "financial" / table)
-        tables[table] = pd.concat([read_frame(path) for path in files], ignore_index=True)
-    return build_fundamentals(tables["income"], tables["cashflow"], tables["balancesheet"])
-
-
-def industry_asof(members: pd.DataFrame, date: pd.Timestamp) -> pd.Series:
-    """中信一级行业 point-in-time：in_date <= date < out_date；历史缺失时回退到最新分类。"""
-    m = members.copy()
-    m["in_date"] = pd.to_datetime(m["in_date"], errors="coerce").fillna(pd.Timestamp("1990-01-01"))
-    m["out_date"] = pd.to_datetime(m["out_date"], errors="coerce").fillna(pd.Timestamp("2099-12-31"))
-    active = m[(m["in_date"] <= date) & (m["out_date"] > date)].sort_values("in_date").drop_duplicates("ts_code", keep="last")
-    latest = m.sort_values("in_date").drop_duplicates("ts_code", keep="last")
-    return active.set_index("ts_code")["l1_name"].combine_first(latest.set_index("ts_code")["l1_name"])
-
-
-def market_snapshot(panels: dict[str, pd.DataFrame], basic: pd.DataFrame, members: pd.DataFrame,
-                    date: pd.Timestamp) -> pd.DataFrame:
-    codes = panels["total_mv"].columns
-    frame = pd.DataFrame({
-        "total_mv": panels["total_mv"].loc[date],
-        "pb": panels["pb"].loc[date],
-        "avg_amount": panels["avg_amount"].loc[date].reindex(codes),
-        "is_st": panels["is_st"].loc[date].reindex(codes, fill_value=False).astype(bool),
-    })
-    frame = frame[frame["total_mv"].notna()]
-    frame["list_date"] = basic.reindex(frame.index)["list_date"]
-    frame["industry"] = industry_asof(members, date).reindex(frame.index)
-    return frame
-
-
-def load_index(code: str) -> pd.Series:
-    frame = read_frame(DATA_DIR / "reference" / f"index_{code}.duckdb")
-    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
-    return frame.set_index("trade_date")["close"].sort_index()
 
 
 def index_members(code: str) -> pd.DataFrame:
@@ -149,8 +73,7 @@ def main() -> None:
 
     panels = load_panels(args.data_start)
     fundamentals, annual = load_financials()
-    basic = read_frame(DATA_DIR / "reference" / "stock_basic.duckdb").drop_duplicates("ts_code").set_index("ts_code")
-    basic["list_date"] = pd.to_datetime(basic["list_date"], errors="coerce")
+    basic = load_stock_basic()
     members = read_frame(DATA_DIR / "reference" / "citic_member.duckdb")
 
     trading_days = panels["returns"].index
@@ -161,7 +84,8 @@ def main() -> None:
     for day in dates:
         # 用上月末数据定样，第二个周五收盘按目标权重调仓（下一交易日起计收益）。
         cutoff = selection_cutoff(trading_days, day)
-        pool = candidate_pool(cutoff, market_snapshot(panels, basic, members, cutoff), fundamentals, annual, params)
+        market = market_snapshot(panels, basic, cutoff, industry_asof(members, cutoff))
+        pool = candidate_pool(cutoff, market, fundamentals, annual, params)
         pool_sizes[day] = len(pool)
         targets["复现指数"][day] = select(pool, "fcf_yield", size=params.size, weighting="fcf", cap=params.weight_cap)
         enhanced = select(pool, "composite", size=params.size, weighting="fcf", cap=params.weight_cap)
@@ -254,7 +178,7 @@ def _plot(daily: pd.DataFrame, out: Path) -> None:
     ax1.legend(loc="upper left")
     ax1.grid(alpha=0.3)
     main = nav["增强-FCF加权"]
-    ax2.fill_between(main.index, main / main.cummax() - 1, 0, color="tab:red", alpha=0.4)
+    ax2.fill_between(main.index, drawdown_from_nav(main), 0, color="tab:red", alpha=0.4)
     ax2.set_title("增强策略回撤")
     ax2.grid(alpha=0.3)
     fig.tight_layout()

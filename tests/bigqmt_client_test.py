@@ -36,13 +36,13 @@ class BigQmtClientTest(unittest.TestCase):
                     "low": 9.5, "close": 10.8, "volume": 1000,
                 }])}
 
-        frame = DataHubClient().history_ohlcv(
+        client = DataHubClient(timeout=3.0, xtdata_client=FakeXtdata())
+        self.addCleanup(client.close)
+        frame = client.history_ohlcv(
             "000001",
             pd.Timestamp("2024-01-02"),
             "2024-01-03",
             dividend_type="qfq",
-            timeout=3.0,
-            xtdata_client=FakeXtdata(),
         )
 
         params = calls[0]

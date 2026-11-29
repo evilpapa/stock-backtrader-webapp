@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from importlib import import_module
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from streamlit.testing.v1 import AppTest
 
 import app
 from src.charts.results import draw_multi_line
@@ -19,6 +22,7 @@ from src.frames.summary import (
 	_max_drawdown_from_row,
 	_ratio_from_row,
 )
+from src.strategy_evaluation import evaluate_returns
 from src.utils.datahub_universe import StockUniverseSnapshot
 from src.utils.load import load_strategy
 from src.utils.mysterious_spiral_backtest import (
@@ -36,6 +40,7 @@ from src.utils.research_strategy_backtest import (
 	load_turnover_stability_results,
 	run_index_timing_backtest,
 )
+from src.utils.schemas import DataSourceParams
 from src.utils.small_cap_backtest import (
 	load_small_cap_results,
 	run_small_cap_page_backtest,
@@ -75,6 +80,61 @@ def _make_small_cap_bar(base: float, daily_ret: float, periods: int = 80) -> pd.
 
 class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 	"""验证 strategy.yaml、app.py 策略分发以及新增策略服务层。"""
+
+	def test_single_symbol_page_caches_data_and_backtest_by_input(self):
+		prices = _make_small_cap_bar(100.0, 0.01)
+		app._cached_stock_df.clear()
+		app._cached_backtrader.clear()
+		self.addCleanup(app._cached_stock_df.clear)
+		self.addCleanup(app._cached_backtrader.clear)
+		with (
+			patch("src.utils.processing.DataHubClient.history_ohlcv", return_value=prices) as fetch,
+			patch("src.utils.processing.evaluate_returns", wraps=evaluate_returns) as evaluate,
+		):
+			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
+			self.assertFalse(page.exception)
+			self.assertEqual(len(page.get("echarts_chart")), 1)
+			next(control for control in page.number_input if control.label == "max maperiod").set_value(12)
+			page.button[0].click().run()
+			self.assertFalse(page.exception)
+			self.assertEqual(len(page.get("echarts_chart")), 2)
+			self.assertEqual(len(page.dataframe[0].value), 2)
+			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 2))
+
+			page.button[0].click().run()
+			self.assertFalse(page.exception)
+			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 2))
+
+			next(control for control in page.sidebar.number_input if control.label == "stake").set_value(110)
+			page.button[0].click().run()
+			self.assertFalse(page.exception)
+			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 4))
+
+	def test_backtest_result_renderers_preserve_native_chart_options(self):
+		def render_results():
+			import pandas as pd
+
+			from app import render_strategy_result_frames
+			from src.frames.strategy_pages import _render_nav_and_drawdown
+			from src.utils.etf_momentum_backtest import EtfMomentumFrames
+
+			dates = ["2024-01-02", "2024-01-03"]
+			cumulative = pd.DataFrame({"Date": dates, "模拟策略": [1.0, 0.9]})
+			drawdown = pd.DataFrame({"Date": dates, "模拟策略": [0.0, -0.1]})
+			weights = pd.DataFrame({"Date": dates, "模拟标的": [0.5, 0.8], "权重合计": [0.5, 0.8]})
+			render_strategy_result_frames(
+				EtfMomentumFrames(pd.DataFrame(), pd.DataFrame(), cumulative, drawdown, weights),
+			)
+			_render_nav_and_drawdown(cumulative, drawdown, nav_title="研究净值", dd_title="研究回撤")
+
+		rendered = AppTest.from_function(render_results).run()
+
+		self.assertFalse(rendered.exception)
+		specs = {chart.proto.alt: json.loads(chart.proto.spec) for chart in rendered.get("echarts_chart")}
+		self.assertCountEqual(specs, ["累计净值", "回撤", "每日持仓权重", "研究净值", "研究回撤"])
+		self.assertEqual(specs["每日持仓权重"]["series"][0]["stack"], "weights")
+		self.assertEqual([item["type"] for item in specs["累计净值"]["dataZoom"]], ["inside", "slider"])
+		self.assertEqual(specs["研究回撤"]["series"][0]["data"][-1], ["2024-01-03", -0.1])
 
 	def test_all_yaml_strategies_have_valid_dispatch_and_labels(self):
 		"""每个配置在 strategy.yaml 的策略都必须有对应自定义页面或有效单标的策略类。"""
@@ -340,6 +400,40 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 			loaded_idx = load_index_timing_results(idx_dir)
 			self.assertIsNotNone(loaded_idx)
 			self.assertIn("sample", loaded_idx.periods)
+
+
+def test_index_timing_passes_token_without_changing_process_environment(tmp_path, monkeypatch):
+	research = import_module("src.utils.research_strategy_backtest")
+	dates = pd.bdate_range("2023-01-02", periods=60)
+	close = np.linspace(3000.0, 3200.0, len(dates))
+	bars = pd.DataFrame({
+		"trade_date": dates, "open": close, "high": close * 1.01, "low": close * 0.99, "close": close,
+	})
+	request_tokens = []
+
+	class IndexDataService:
+		def get_cached(self, *args, **kwargs):
+			return bars.copy()
+
+		def close(self):
+			pass
+
+	def create_service(*, repository, tushare_token):
+		request_tokens.append(tushare_token)
+		repository.close()
+		return IndexDataService()
+
+	monkeypatch.setenv("TUSHARE_TOKEN", "process-default")
+	monkeypatch.setattr(research, "create_service", create_service)
+	for token in ("session-a", "session-b"):
+		result = run_index_timing_backtest(
+			start_date="2023-01-02", end_date="2023-03-24", output_dir=tmp_path,
+			data_source_params=DataSourceParams(tushare_token=token),
+		)
+		assert result.metadata["bars"] == len(bars)
+
+	assert request_tokens == ["session-a", "session-b"]
+	assert os.environ["TUSHARE_TOKEN"] == "process-default"
 
 
 if __name__ == "__main__":

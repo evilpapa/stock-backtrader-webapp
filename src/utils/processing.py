@@ -1,10 +1,8 @@
-import logging
 from importlib import import_module
 
 import backtrader as bt
 import backtrader.analyzers as btanalyzers
 import pandas as pd
-import streamlit as st
 
 from src.strategy_evaluation import SCORE_COLUMNS, SCORE_VERSION, evaluate_returns
 
@@ -12,11 +10,6 @@ from .logs import logger
 from .datahub_client import DataHubClient, to_chinese_ohlcv
 from .schemas import BacktraderParams, MarketDataParams, StrategyBase
 
-logging.getLogger("streamlit.runtime.scriptrunner_utils").setLevel(logging.ERROR)
-
-
-# 为 Streamlit 缓存提供 Pydantic 模型的稳定哈希输入。
-model_hash_func = lambda x: x.model_dump()
 BACKTRADER_METRIC_COLUMNS = ("return", "total_return", "dd", "sharpe", "calmar", "annual_volatility")
 BACKTRADER_PERIODS = {
     "1d": (bt.TimeFrame.Days, 252),
@@ -25,7 +18,6 @@ BACKTRADER_PERIODS = {
 }
 
 
-@st.cache_data(hash_funcs={MarketDataParams: model_hash_func})
 def gen_stock_df(market_data_params: MarketDataParams) -> pd.DataFrame:
     """根据行情参数通过 DataHub 拉取并转换股票历史数据。
 
@@ -54,13 +46,6 @@ def run_backtrader(
     stock_df: pd.DataFrame, strategy: StrategyBase, bt_params: BacktraderParams, *, period: str = "1d"
 ) -> pd.DataFrame:
     """运行参数寻优并为每组回测参数生成评分。"""
-    return _run_backtrader(stock_df, strategy, bt_params, period, SCORE_VERSION)
-
-
-@st.cache_data(hash_funcs={StrategyBase: model_hash_func, BacktraderParams: model_hash_func})
-def _run_backtrader(
-    stock_df: pd.DataFrame, strategy: StrategyBase, bt_params: BacktraderParams, period: str, score_version: str
-) -> pd.DataFrame:
     timeframe, periods_per_year = BACKTRADER_PERIODS[period]
     # Backtrader 需要以日期作为数据源索引。
     stock_df = stock_df.set_index(pd.to_datetime(stock_df["date"]))
@@ -107,6 +92,6 @@ def _run_backtrader(
                 "annual_volatility": metrics["annual_volatility"],
             }
             | evaluation.scoring
-            | {"score_version": score_version}
+            | {"score_version": SCORE_VERSION}
         )
     return pd.DataFrame(rows, columns=[*strategy.params, *BACKTRADER_METRIC_COLUMNS, *SCORE_COLUMNS])

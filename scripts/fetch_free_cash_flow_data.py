@@ -11,15 +11,15 @@ from __future__ import annotations
 
 import argparse
 import os
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
 
+from scripts.fetch_micro_cap_data import BULK_QUERY_RETRY_DELAYS, fetch_daily_dates, fetch_one
 from scripts.fetch_micro_cap_data import RAW_DIR as DAILY_RAW_DIR
-from scripts.fetch_micro_cap_data import fetch_one
 from src.datahub.duckdb_frames import frame_exists, promote_frame, read_frame, write_frame
+from src.datahub.retry import retry_provider_query
 from src.utils.datahub_client import DataHubClient
 
 DATA_DIR = Path("data") / "free_cash_flow"
@@ -43,16 +43,6 @@ INDEX_CODES = [
 ]
 
 
-def _retry(func, *args, **kwargs):
-    for attempt in range(6):
-        try:
-            return func(*args, **kwargs)
-        except Exception as exc:  # noqa: BLE001 - 限流/网络抖动，退避重试
-            last = exc
-            time.sleep(2 + attempt * 3)
-    raise RuntimeError(f"多次重试失败: {last}")
-
-
 def fetch_financials(client: DataHubClient, first_period: str, last_period: str) -> None:
     periods = pd.date_range(first_period, last_period, freq="QE").strftime("%Y%m%d")
     for table, fields in FIN_FIELDS.items():
@@ -63,7 +53,9 @@ def fetch_financials(client: DataHubClient, first_period: str, last_period: str)
             if frame_exists(path):
                 promote_frame(path)
                 continue
-            frame = _retry(client.financial_period, table, period, fields=fields)
+            frame = retry_provider_query(
+                lambda: client.financial_period(table, period, fields=fields), BULK_QUERY_RETRY_DELAYS,
+            )
             write_frame(path, frame)
             print(table, period, len(frame), flush=True)
 
@@ -71,7 +63,9 @@ def fetch_financials(client: DataHubClient, first_period: str, last_period: str)
 def _paged(client: DataHubClient, api: str, **kwargs) -> pd.DataFrame:
     pages, offset = [], 0
     while True:
-        page = _retry(client.query, api, offset=offset, limit=3000, **kwargs)
+        page = retry_provider_query(
+            lambda: client.query(api, offset=offset, limit=3000, **kwargs), BULK_QUERY_RETRY_DELAYS,
+        )
         pages.append(page)
         offset += len(page)
         if len(page) < 3000:
@@ -91,7 +85,12 @@ def fetch_reference(client: DataHubClient, start: str, end: str) -> None:
         write_frame(basic_path, pd.concat(basics))
     write_frame(ref / "stock_basic.duckdb", read_frame(basic_path))
     for code in INDEX_CODES:
-        frame = _retry(client.query, "index_daily", ts_code=code, start_date=start.replace("-", ""), end_date=end.replace("-", ""))
+        frame = retry_provider_query(
+            lambda: client.query(
+                "index_daily", ts_code=code, start_date=start.replace("-", ""), end_date=end.replace("-", ""),
+            ),
+            BULK_QUERY_RETRY_DELAYS,
+        )
         write_frame(ref / f"index_{code}.duckdb", frame)
 
 
@@ -106,10 +105,7 @@ def main() -> None:
     client = DataHubClient(token=os.environ["TUSHARE_TOKEN"])
     fetch_reference(client, args.start, args.end)
     fetch_financials(client, args.first_period, args.last_period)
-    cal = client.query("trade_cal", exchange="SSE", start_date=args.start.replace("-", ""),
-                       end_date=args.end.replace("-", ""), is_open="1")
-    column = "cal_date" if "cal_date" in cal else "trade_date"
-    dates = sorted(pd.to_datetime(cal[column]).dt.strftime("%Y%m%d").unique())
+    dates = fetch_daily_dates(client, args.start, args.end)
     jobs = [(api, d) for d in dates for api in DAILY_APIS if not frame_exists(DAILY_RAW_DIR / api / f"{d}.duckdb")]
     print("daily jobs", len(jobs), flush=True)
     with ThreadPoolExecutor(args.workers) as pool:

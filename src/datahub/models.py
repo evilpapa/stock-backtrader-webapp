@@ -39,6 +39,7 @@ class DataKind(StrEnum):
     ST = "st"
     HOT_RANK = "hot_rank"
     BOARD_MEMBER = "board_member"
+    SECTOR_LIST = "sector_list"
     SECTOR_MEMBER = "sector_member"
     DAILY_BULK = "daily_bulk"
     INSTRUMENT = "instrument"  # Unabridged instrument/price-limit metadata for execution.

@@ -122,3 +122,23 @@ def build_factors(panels: dict[str, pd.DataFrame], active: pd.DataFrame, *, ma_w
     return pd.DataFrame(
         {"diffusion": diffusion, "flow_breadth": flow_breadth, "main_net_ratio": main_net_ratio}
     )
+
+
+def load_index_close(code: str, data_dir: Path = DATA_DIR) -> pd.Series:
+    frame = read_frame(data_dir / "reference" / f"index_{code}.duckdb")
+    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
+    return frame.set_index("trade_date")["close"].sort_index()
+
+
+def build_timing_dataset(
+    *, size: int, min_listed_days: int, large_code: str, small_code: str | None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.DataFrame]:
+    """重建微盘指数、因子与大小盘风格差；small_code 为空时以重建的微盘指数作“小盘”。"""
+    panels = load_raw_panels()
+    members = select_constituents(panels, size=size, min_listed_days=min_listed_days)
+    index, active = build_micro_index(panels, members)
+    factors = build_factors(panels, active).reindex(index.index)
+    large = load_index_close(large_code).reindex(index.index)
+    small = load_index_close(small_code).reindex(index.index) if small_code else index["close"]
+    style_gap = large.pct_change(20, fill_method=None) - small.pct_change(20, fill_method=None)
+    return index, factors, style_gap, members

@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
+from empyrical import sortino_ratio as sortino_ratio
 
 
 SCORE_VERSION = "v1"
@@ -22,6 +24,32 @@ class BacktestEvaluation:
     scoring: dict[str, float | str | None]
 
 
+def drawdown_from_nav(nav: pd.Series, *, initial_peak: float | None = None) -> pd.Series:
+    """按历史峰值计算逐期回撤。可提供首个观测值之前的峰值，保留净值序列中的缺失值及索引。"""
+    peak = nav.cummax()
+    if initial_peak is not None:
+        peak = peak.clip(lower=initial_peak)
+    return nav / peak - 1.0
+
+
+def drawdown_from_returns(returns: pd.Series) -> pd.Series:
+    """以首期收益前净值 1 为峰值下限，计算逐期回撤。"""
+    return drawdown_from_nav((1 + returns).cumprod(), initial_peak=1.0)
+
+
+def win_rate(returns: pd.Series) -> float:
+    """正收益占全部观测期的比例，缺失收益不计入分子。"""
+    return (returns > 0).sum() / len(returns)
+
+
+def supplementary_return_metrics(returns: pd.Series) -> dict[str, float | None]:
+    """返回历史回测表使用的索提诺比率和胜率。"""
+    return {
+        "索提诺比率": sortino_ratio(returns),
+        "胜率": win_rate(returns) if len(returns) else None,
+    }
+
+
 def evaluate_returns(returns, periods_per_year: int = 252) -> BacktestEvaluation:
     """以按时间排序的小数收益序列计算指标与百分制评分。"""
     if periods_per_year < 1:
@@ -39,7 +67,7 @@ def evaluate_returns(returns, periods_per_year: int = 252) -> BacktestEvaluation
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         nav = np.r_[1.0, np.cumprod(1.0 + values)]
         annual = float(nav[-1] ** (periods_per_year / count) - 1)
-        drawdown = float((nav / np.maximum.accumulate(nav) - 1).min())
+        drawdown = float(drawdown_from_nav(pd.Series(nav)).min(skipna=False))
         volatility = float(values.std(ddof=1) * np.sqrt(periods_per_year)) if count > 1 else None
         if count > 1 and values.min() == values.max():
             volatility = 0.0

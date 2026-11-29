@@ -4,14 +4,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-import uuid
-from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -19,6 +16,7 @@ import pyarrow.csv as csv
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.atomic_file import atomic_file
 from src.datahub.duckdb_frames import frame_exists, inspect_frame, promote_frame, read_frame, write_frame
 
 FIELDS = ['security_id', 'md_date', 'md_time', 'min', 'max', 'pre_close', 'last', 'open',
@@ -40,9 +38,8 @@ def digest(path: Path) -> str:
 
 
 def atomic_json(path: Path, data: dict) -> None:
-    temp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.partial')
-    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
-    os.replace(temp, path)
+    with atomic_file(path) as staged:
+        staged.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def members(archive: Path) -> list[tuple[str, str]]:
@@ -149,8 +146,7 @@ def main() -> None:
                         n_skip += 1
                         continue
                 raise RuntimeError(f'已存在不匹配或不完整的输出，请检查: {target} {info_path}')
-            with TemporaryDirectory(dir=dest_dir) as staging:
-                tmp = Path(staging) / target.name
+            with atomic_file(target) as tmp:
                 with subprocess.Popen(['unrar', 'p', '-inul', '-c-', str(archive), member],
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                     try:
@@ -163,7 +159,6 @@ def main() -> None:
                     except BaseException:
                         proc.kill()
                         raise
-                os.replace(tmp, target)
             info = {'date': date, 'version': VERSION, **source, **result, 'duckdb_bytes': target.stat().st_size}
             atomic_json(info_path, info)
             n_new += 1

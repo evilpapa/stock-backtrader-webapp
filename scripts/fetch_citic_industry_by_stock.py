@@ -11,7 +11,6 @@ import argparse
 import json
 import re
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +19,7 @@ import pandas as pd
 
 from src.utils.datahub_client import DataHubClient
 from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
+from src.datahub.retry import retry_provider_query
 
 REF = Path('data/free_cash_flow/reference')
 SOURCE = REF / 'stock_basic.duckdb'
@@ -34,11 +34,15 @@ def stock_codes(basic: pd.DataFrame) -> list[str]:
                    if re.fullmatch(r'\d{6}\.(SH|SZ|BJ)', str(s))})
 
 
-def fetch_stock(client, symbol: str, status: str) -> pd.DataFrame:
+def fetch_stock(client, symbol: str, status: str, *, retries: int = 1) -> pd.DataFrame:
     pages = []
     offset = 0
+    delays = range(2, 2 * retries, 2)
     while True:
-        page = client.query('ci_index_member', ts_code=symbol, is_new=status, offset=offset, limit=PAGE_SIZE)
+        page = retry_provider_query(
+            lambda: client.query('ci_index_member', ts_code=symbol, is_new=status, offset=offset, limit=PAGE_SIZE),
+            delays,
+        )
         if not page.empty and ('ts_code' not in page or not page['ts_code'].eq(symbol).all()):
             raise ValueError(f'{symbol}/{status} 查询返回其他证券')
         if pages and len(page) and page.reset_index(drop=True).equals(pages[-1].reset_index(drop=True)):
@@ -71,15 +75,8 @@ def fetch_all(codes: list[str], client_factory=DataHubClient, batch_dir: Path = 
         if frame_exists(path):
             frame = read_frame(path)
         else:
-            for attempt in range(retries):
-                try:
-                    frame = fetch_stock(get_client(), code, status)
-                    write_frame(path, frame)
-                    break
-                except Exception:
-                    if attempt + 1 == retries:
-                        raise
-                    time.sleep(2 * (attempt + 1))
+            frame = fetch_stock(get_client(), code, status, retries=retries)
+            write_frame(path, frame)
         if not frame.empty and ('ts_code' not in frame or not frame.ts_code.eq(code).all()):
             raise ValueError(f'{path} 含其他证券')
         return frame, {'ts_code': code, 'is_new': status, 'rows': len(frame), 'path': str(path)}

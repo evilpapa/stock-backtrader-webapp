@@ -16,18 +16,24 @@ from datetime import date
 from pathlib import Path
 
 from src.datahub.ticker import TickerMapper
-from src.trading.models import BrokerEvent, OrderRequest, TERMINAL, iso_day, positive
+from src.broker_contracts import BrokerEvent, OrderRequest, TERMINAL
+from src.execution_targets import iso_day
+from src.trading.models import positive
 from src.utils.commission import ChinaStockCommission
 
 
 class PortfolioLedger:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, read_only: bool = False):
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
+        if not read_only:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        target = f"{path.resolve().as_uri()}?mode=ro" if read_only else str(path)
+        self.db = sqlite3.connect(target, uri=read_only, timeout=30, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         self.commission = ChinaStockCommission()
+        if read_only:
+            return
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS wallets(
@@ -88,6 +94,10 @@ class PortfolioLedger:
             raise ValueError("portfolio not initialized")
         return dict(row)
 
+    def wallets(self) -> list[dict]:
+        return [dict(row) for row in self.db.execute(
+            "SELECT * FROM wallets ORDER BY day DESC, account, strategy")]
+
     def positions(self, account, strategy):
         return {r["symbol"]: dict(r) for r in self.db.execute(
             "SELECT * FROM positions WHERE account=? AND strategy=? AND quantity>0", (account, strategy))}
@@ -95,6 +105,18 @@ class PortfolioLedger:
     def orders(self, account, strategy):
         return [dict(r) for r in self.db.execute(
             "SELECT * FROM orders WHERE account=? AND strategy=? ORDER BY rowid", (account, strategy))]
+
+    def rebalance_history(self, account: str, strategy: str) -> list[dict]:
+        return [dict(row) for row in self.db.execute("""
+            SELECT id, signal_date, trade_date
+            FROM batches WHERE account=? AND strategy=? ORDER BY trade_date DESC
+        """, (account, strategy))]
+
+    def latest_rebalance_payload(self, account: str, strategy: str) -> dict:
+        row = self.db.execute("""
+            SELECT payload FROM batches WHERE account=? AND strategy=? ORDER BY trade_date DESC LIMIT 1
+        """, (account, strategy)).fetchone()
+        return json.loads(row["payload"]) if row else {}
 
     @staticmethod
     def pending(row):

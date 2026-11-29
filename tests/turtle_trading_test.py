@@ -208,10 +208,13 @@ class TurtleTradingStrategyTest(unittest.TestCase):
 			lot_size=1,
 		)
 
-		self.assertEqual(strategy._params.entry_period, 25)
-		self.assertEqual(strategy._params.exit_period, 15)
-		self.assertEqual(strategy._params.atr_period, 10)
-		self.assertEqual(strategy._params.max_units, 2)
+		self.assertEqual(strategy.p.entry_period, 25)
+		self.assertEqual(strategy.p.exit_period, 15)
+		self.assertEqual(strategy.p.atr_period, 10)
+		self.assertEqual(strategy.p.max_units, 2)
+		self.assertEqual(strategy.entry_high.p.period, 25)
+		self.assertEqual(strategy.exit_low.p.period, 15)
+		self.assertEqual(strategy.atr.p.period, 10)
 
 
 if __name__ == "__main__":

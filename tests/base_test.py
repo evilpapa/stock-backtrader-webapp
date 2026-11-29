@@ -1,58 +1,38 @@
 import unittest
-from datetime import datetime
-from typing import Type
 
 import backtrader as bt
 import backtrader.analyzers as btanalyzers
+import numpy as np
 import pandas as pd
 
 from src.strategy._base import BaseStrategy
-from src.utils.load import load_strategy
-from src.utils.datahub_client import DataHubClient
+from src.utils.commission import ChinaStockCommission
 
 
 class StrategyTest(unittest.TestCase):
 	"""策略测试基类"""
 
 	def setUp(self):
-		"""测试前准备工作，加载数据和设置回测环境"""
-
-		# 加载股票历史数据
-		start_date = datetime(2024, 1, 1)
-		end_date = datetime(2025, 1, 1)
-		stock_hfq_df = DataHubClient().history_ohlcv(
-			"600070",
-			start_date,
-			end_date,
-			dividend_type="back",
+		"""用包含多轮涨跌的模拟日线设置回测环境。"""
+		dates = pd.bdate_range("2024-01-02", periods=120)
+		close = 100.0 + 10.0 * np.sin(np.arange(len(dates)) * 2.0 * np.pi / 30)
+		bars = pd.DataFrame(
+			{"open": close, "high": close + 1.0, "low": close - 1.0, "close": close, "volume": 10_000},
+			index=dates,
 		)
-		stock_hfq_df = stock_hfq_df[["date", "open", "high", "low", "close", "volume"]]
-		stock_hfq_df.index = pd.to_datetime(stock_hfq_df["date"])
-		data = bt.feeds.PandasData(dataname=stock_hfq_df, fromdate=start_date, todate=end_date)
 
-		# 设置回测引擎
 		self.cerebro = cerebro = bt.Cerebro()
-		cerebro.adddata(data)
+		cerebro.adddata(bt.feeds.PandasData(dataname=bars))
 		cerebro.broker.setcash(1000000)
-		cerebro.broker.setcommission(commission=0.001)
+		cerebro.broker.addcommissioninfo(ChinaStockCommission())
 		cerebro.addsizer(bt.sizers.FixedSize, stake=100)
 
-		# 添加分析器
 		cerebro.addanalyzer(btanalyzers.SharpeRatio, _name="sharpe")
 		cerebro.addanalyzer(btanalyzers.DrawDown, _name="drawdown")
 		cerebro.addanalyzer(btanalyzers.Returns, _name="returns")
 
-		# 加载策略配置
-		self.strategys = load_strategy("./config/strategy.yaml")
-		self.result = None
 
-	def tearDown(self):
-		"""测试后验证结果"""
-		self.assertIsInstance(self.result, pd.DataFrame)
-		print(f"测试结果:\n{self.result}")
-
-
-def run_back_trader(cerebro: bt.Cerebro, strategy: Type[BaseStrategy], **kwargs) -> pd.DataFrame:
+def run_back_trader(cerebro: bt.Cerebro, strategy: type[BaseStrategy], **kwargs) -> pd.DataFrame:
 	"""运行回测
 
 	参数:

@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections.abc import Mapping, Sequence
-from contextlib import suppress
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 import duckdb
 import pandas as pd
 import pyarrow.parquet as pq
+
+from src.atomic_file import atomic_file
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,7 +43,6 @@ def write_frame(
     path = Path(path)
     if path.suffix != ".duckdb":
         raise ValueError(f"DuckDB 文件必须使用 .duckdb 扩展名: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
     details = dict(metadata or {})
     if isinstance(frame, pd.DataFrame):
         if frame.columns.name is not None:
@@ -56,19 +54,13 @@ def write_frame(
         if frame.columns.empty:
             details["no_columns"] = True
             frame = pd.DataFrame({"__empty": range(len(frame))})
-    with TemporaryDirectory(prefix=f".{path.stem}-", dir=path.parent) as directory:
-        temporary = Path(directory) / "artifact.duckdb"
+    with atomic_file(path, replace=replace) as temporary:
         with duckdb.connect(str(temporary), config={"threads": 1, "default_block_size": 16384}) as connection:
             connection.register("incoming", frame)
             connection.execute("CREATE TABLE data AS SELECT * FROM incoming")
             connection.execute("CREATE TABLE artifact_metadata (content JSON)")
             connection.execute("INSERT INTO artifact_metadata VALUES (?)", [json.dumps(details, default=str)])
             connection.execute("CHECKPOINT")
-        if replace:
-            os.replace(temporary, path)
-        else:
-            with suppress(FileExistsError):
-                os.link(temporary, path)
 
 
 def promote_frame(path: str | Path) -> Path:

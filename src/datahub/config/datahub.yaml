@@ -15,6 +15,7 @@ routing:
   minute:
     providers: [xtquant, tushare]
     retries: 1
+  # 标准 Tick 附带 last 及买卖一档字段。
   tick:
     providers: [xtquant]
   realtime:
@@ -43,6 +44,7 @@ routing:
   st: {providers: [tushare, xtquant]}
   hot_rank: {providers: [tushare]}
   board_member: {providers: [tushare]}
+  sector_list: {providers: [xtquant], retries: 0}
   sector_member: {providers: [xtquant]}
   daily_bulk: {providers: [tushare]}
   # 保留涨跌停价、最小价位等原始合约字段，独立于精简的stock_basic。

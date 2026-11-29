@@ -1,11 +1,14 @@
 """微盘择时增强策略状态机与回测的模拟数据测试（不访问网络）。"""
 
+import sys
 import unittest
 
 import numpy as np
 import pandas as pd
 
+from examples import micro_cap_timing_plus as micro_cap_cli
 from src.strategy.micro_cap_timing_plus import MicroCapTimingParams, backtest, build_positions, performance
+from src.utils import research_strategy_backtest
 
 
 def _signals(n: int, **flags: dict[int, bool]) -> pd.DataFrame:
@@ -42,6 +45,39 @@ class MicroCapTimingPlusTest(unittest.TestCase):
     def test_performance_max_drawdown(self) -> None:
         metrics = performance(pd.Series([0.1, -0.5, 0.1]))
         self.assertAlmostEqual(metrics["最大回撤"], 0.5)
+
+
+def test_micro_cap_cli_and_service_preserve_csv_encoding_and_content(tmp_path, monkeypatch):
+    dates = pd.bdate_range("2020-01-01", periods=45, name="trade_date")
+    close = pd.Series(np.linspace(100.0, 110.0, len(dates)), index=dates)
+    index = pd.DataFrame({"open": close, "high": close + 1.0, "low": close - 1.0, "close": close})
+    factors = pd.DataFrame({"flow_breadth": 0.5, "main_net_ratio": 0.1, "diffusion": 0.6}, index=dates)
+    gap = pd.Series(0.0, index=dates)
+    cli_dir = tmp_path / "cli"
+    service_dir = tmp_path / "service"
+    start_date, end_date = "2020-01-01", "2020-03-03"
+    monkeypatch.setattr(
+        research_strategy_backtest, "build_timing_dataset",
+        lambda **kwargs: (index, factors, gap, pd.DataFrame()),
+    )
+    monkeypatch.setattr(sys, "argv", [
+        "micro_cap_timing_plus", "--start", start_date, "--end", end_date, "--output-dir", str(cli_dir),
+    ])
+
+    micro_cap_cli.main()
+    frames = research_strategy_backtest.run_micro_cap_timing_backtest(
+        start_date=start_date, end_date=end_date, output_dir=service_dir,
+    )
+
+    filenames = {"micro_cap_index.csv", "signals.csv", "performance_metrics.csv", "cumulative_returns.csv"}
+    assert {path.name for path in cli_dir.iterdir()} == filenames
+    assert {path.name for path in service_dir.iterdir()} == filenames
+    for filename in filenames:
+        cli_bytes = (cli_dir / filename).read_bytes()
+        assert not cli_bytes.startswith(b"\xef\xbb\xbf")
+        assert (service_dir / filename).read_bytes() == b"\xef\xbb\xbf" + cli_bytes
+    assert len(frames.metrics) == 5
+    assert frames.signals["Date"].tolist() == dates.strftime("%Y-%m-%d").tolist()
 
 
 if __name__ == "__main__":

@@ -5,17 +5,14 @@
 from __future__ import annotations
 
 import json
-import os
-import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from src.datahub import DataKind, DataRequest, DuckDBRepository, create_service
+from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, read_frame
 from src.strategy.free_cash_flow import (
 	FACTORS as FCF_FACTORS,
@@ -31,31 +28,48 @@ from src.strategy.free_cash_flow import (
 from src.strategy.micro_cap_timing_plus import (
 	MicroCapTimingParams,
 	compute_signals as micro_compute_signals,
+	summarize_timing_variants,
 )
 from src.strategy.sector_rotation_dual import (
 	SectorRotationDualStrategy,
 	TushareSectorRotationLoader,
 	summarize as dual_summarize,
 )
-from src.strategy.turnover_stability import (
-	ALL_FACTOR_NAMES as TURNOVER_ALL_FACTORS,
-	TurnoverStabilityParams,
-	backtest_weights as turnover_backtest_weights,
-	evaluate_factor_monthly as turnover_evaluate_factor_monthly,
-	month_end_dates as turnover_month_end_dates,
-	performance as turnover_performance,
-	select_equal_weight as turnover_select_equal_weight,
-	yearly_factor_table as turnover_yearly_factor_table,
-)
-from src.strategy_evaluation import SCORE_COLUMNS, evaluate_returns, summarize_research_returns
+from src.strategy.turnover_stability import TurnoverStabilityParams
+from src.strategy_evaluation import SCORE_COLUMNS, drawdown_from_nav, evaluate_returns, summarize_research_returns
 from src.utils.datahub_client import DataHubClient
+from src.utils.free_cash_flow_data import (
+	BENCHMARKS as FCF_BENCHMARKS,
+	DATA_DIR as FCF_DATA_DIR,
+	industry_asof,
+	load_financials,
+	load_index,
+	load_panels,
+	load_stock_basic,
+	market_snapshot,
+)
+from src.utils.intraday_all_factor_backtest import (
+	DEFAULT_AUCTION_DIR,
+	DEFAULT_COVERAGE_PATH,
+	DEFAULT_FACTOR_DIR,
+	DEFAULT_HISTORY_PATH,
+	DEFAULT_OUTPUT_DIR as DEFAULT_INTRADAY_BACKTEST_DIR,
+	DEFAULT_REFERENCE_DIR,
+	DEFAULT_SNAPSHOTS_PATH,
+	execute_intraday_backtest,
+)
+from src.utils.micro_cap_data import build_timing_dataset
 from src.utils.schemas import DataSourceParams
+from src.utils.turnover_stability_backtest import (
+	OUTPUT_DIR as DEFAULT_TURNOVER_STABILITY_DIR,
+	calculate_turnover_stability,
+	write_turnover_stability_results,
+)
 
 
 DEFAULT_SECTOR_ROTATION_DUAL_DIR = Path("examples") / "sector_rotation_dual"
 DEFAULT_FREE_CASH_FLOW_DIR = Path("examples") / "free_cash_flow"
 DEFAULT_MICRO_CAP_TIMING_DIR = Path("examples") / "micro_cap_timing_plus"
-DEFAULT_TURNOVER_STABILITY_DIR = Path("examples") / "turnover_stability"
 DEFAULT_INTRADAY_ROOT = Path("examples") / "intraday_factors"
 DEFAULT_INDEX_TIMING_DIR = Path("data") / "index_timing_replication"
 
@@ -63,19 +77,6 @@ DEFAULT_INDEX_TIMING_DIR = Path("data") / "index_timing_replication"
 # ---------------------------------------------------------------------------
 # 通用工具
 # ---------------------------------------------------------------------------
-
-
-def _ensure_tushare_token(token: str = "") -> str | None:
-	"""优先使用传入 token，其次环境变量，最后回退到项目 .env。"""
-	cleaned = token.strip() or os.getenv("TUSHARE_TOKEN", "").strip()
-	if cleaned:
-		return cleaned
-	env = Path(".env")
-	if env.exists():
-		match = re.search(r"^TUSHARE_TOKEN\s*=\s*[\"']?([^\"'\s#]+)", env.read_text(encoding="utf-8"), re.M)
-		if match:
-			return match.group(1)
-	return None
 
 
 def _normalize_date_frame(df: pd.DataFrame, candidate_cols: tuple[str, ...] = ("Date", "date", "trade_date", "Unnamed: 0")) -> pd.DataFrame:
@@ -103,8 +104,7 @@ def _drawdown_frame_from_nav(nav_df: pd.DataFrame) -> pd.DataFrame:
 		if col == "Date":
 			continue
 		series = pd.to_numeric(nav_df[col], errors="coerce")
-		peak = series.cummax()
-		result[col] = series / peak - 1.0
+		result[col] = drawdown_from_nav(series)
 	return result
 
 
@@ -219,7 +219,7 @@ def run_sector_rotation_dual_backtest(
 ) -> SectorRotationDualFrames:
 	"""通过 DataHub 拉取行业 ETF 数据并运行双轮配置回测。"""
 	end_str = end_date or pd.Timestamp.today().strftime("%Y-%m-%d")
-	token = _ensure_tushare_token(data_source_params.tushare_token if data_source_params else "")
+	token = resolve_tushare_token(data_source_params.tushare_token if data_source_params else "", dotenv_path=Path(".env"))
 	timeout = float(data_source_params.tushare_timeout) if data_source_params else 30.0
 
 	output_dir.mkdir(parents=True, exist_ok=True)
@@ -413,15 +413,6 @@ def run_free_cash_flow_backtest(
 	output_dir: Path = DEFAULT_FREE_CASH_FLOW_DIR,
 ) -> FreeCashFlowFrames:
 	"""基于本地缓存行情与财报重跑增强型自由现金流策略。"""
-	from examples.free_cash_flow import (
-		BENCHMARKS,
-		DATA_DIR,
-		load_financials,
-		load_index,
-		load_panels,
-		market_snapshot,
-	)
-
 	params = FreeCashFlowParams(
 		size=int(size),
 		weight_cap=float(weight_cap),
@@ -432,9 +423,8 @@ def run_free_cash_flow_backtest(
 	)
 	panels = load_panels(data_start)
 	fundamentals, annual = load_financials()
-	basic = read_frame(DATA_DIR / "reference" / "stock_basic.duckdb").drop_duplicates("ts_code").set_index("ts_code")
-	basic["list_date"] = pd.to_datetime(basic["list_date"], errors="coerce")
-	members = read_frame(DATA_DIR / "reference" / "citic_member.duckdb")
+	basic = load_stock_basic()
+	members = read_frame(FCF_DATA_DIR / "reference" / "citic_member.duckdb")
 
 	trading_days = panels["returns"].index
 	rebalance_start = (pd.Timestamp(start_date) - pd.DateOffset(months=15)).strftime("%Y-%m-%d")
@@ -444,7 +434,8 @@ def run_free_cash_flow_backtest(
 	holdings_log, pool_sizes = [], {}
 	for day in dates:
 		cutoff = fcf_selection_cutoff(trading_days, day)
-		pool = fcf_candidate_pool(cutoff, market_snapshot(panels, basic, members, cutoff), fundamentals, annual, params)
+		market = market_snapshot(panels, basic, cutoff, industry_asof(members, cutoff))
+		pool = fcf_candidate_pool(cutoff, market, fundamentals, annual, params)
 		pool_sizes[day] = len(pool)
 		targets["复现指数"][day] = fcf_select(pool, "fcf_yield", size=params.size, weighting="fcf", cap=params.weight_cap)
 		enhanced = fcf_select(pool, "composite", size=params.size, weighting="fcf", cap=params.weight_cap)
@@ -471,8 +462,8 @@ def run_free_cash_flow_backtest(
 	strat = {name: fcf_backtest_weights(returns, t, params.commission) for name, t in targets.items()}
 	daily = pd.DataFrame({name: r["return"] for name, r in strat.items()}).loc[period]
 	bench_cols = {}
-	for name, code in BENCHMARKS.items():
-		idx_path = DATA_DIR / "reference" / f"index_{code}.duckdb"
+	for name, code in FCF_BENCHMARKS.items():
+		idx_path = FCF_DATA_DIR / "reference" / f"index_{code}.duckdb"
 		if frame_exists(idx_path):
 			bench_cols[name] = load_index(code)
 	if bench_cols:
@@ -551,6 +542,33 @@ def load_micro_cap_timing_results(
 	)
 
 
+def export_micro_cap_timing_backtest(
+	*,
+	start_date: str,
+	end_date: str,
+	size: int,
+	min_listed_days: int,
+	large_code: str,
+	small_code: str | None,
+	params: MicroCapTimingParams,
+	output_dir: Path,
+	encoding: str = "utf-8-sig",
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+	"""运行微盘股择时对照回测并保存结果，返回原始指标和信号。"""
+	index, factors, style_gap, _ = build_timing_dataset(
+		size=size, min_listed_days=min_listed_days, large_code=large_code, small_code=small_code,
+	)
+	signals = micro_compute_signals(index, factors, style_gap, params)
+	metrics, returns, variants = summarize_timing_variants(index, signals, params, start_date, end_date)
+
+	output_dir.mkdir(parents=True, exist_ok=True)
+	index.to_csv(output_dir / "micro_cap_index.csv", encoding=encoding)
+	signals.assign(position=variants["MA15+底部+顶部"]).to_csv(output_dir / "signals.csv", encoding=encoding)
+	metrics.to_csv(output_dir / "performance_metrics.csv", encoding=encoding)
+	(1.0 + returns).cumprod().to_csv(output_dir / "cumulative_returns.csv", encoding=encoding)
+	return metrics, signals
+
+
 def run_micro_cap_timing_backtest(
 	*,
 	start_date: str = "2016-01-04",
@@ -566,29 +584,22 @@ def run_micro_cap_timing_backtest(
 	output_dir: Path = DEFAULT_MICRO_CAP_TIMING_DIR,
 ) -> MicroCapTimingFrames:
 	"""基于本地全市场缓存重跑微盘股择时增强策略。"""
-	from examples.micro_cap_timing_plus import build_dataset, summarize
-
 	params = MicroCapTimingParams(
 		ma_window=int(ma_window),
 		bottom_hold_days=int(bottom_hold_days),
 		top_lock_days=int(top_lock_days),
 		cost=float(cost),
 	)
-	index, factors, style_gap, _ = build_dataset(
+	export_micro_cap_timing_backtest(
+		start_date=start_date,
+		end_date=end_date,
 		size=int(size),
 		min_listed_days=int(min_listed_days),
 		large_code=large_code.strip(),
 		small_code=small_code.strip() if small_code and small_code.strip() else None,
+		params=params,
+		output_dir=output_dir,
 	)
-	signals = micro_compute_signals(index, factors, style_gap, params)
-	metrics_raw, returns_df, variants = summarize(index, signals, params, start_date, end_date)
-	cumulative_raw = (1.0 + returns_df).cumprod()
-
-	output_dir.mkdir(parents=True, exist_ok=True)
-	index.to_csv(output_dir / "micro_cap_index.csv", encoding="utf-8-sig")
-	signals.assign(position=variants["MA15+底部+顶部"]).to_csv(output_dir / "signals.csv", encoding="utf-8-sig")
-	metrics_raw.to_csv(output_dir / "performance_metrics.csv", encoding="utf-8-sig")
-	cumulative_raw.to_csv(output_dir / "cumulative_returns.csv", encoding="utf-8-sig")
 
 	reloaded = load_micro_cap_timing_results(output_dir)
 	assert reloaded is not None
@@ -688,21 +699,6 @@ def run_turnover_stability_backtest(
 	output_dir: Path = DEFAULT_TURNOVER_STABILITY_DIR,
 ) -> TurnoverStabilityFrames:
 	"""基于本地缓存重跑量稳换手率选股策略（STR / SCR）。"""
-	from examples.turnover_stability import (
-		IN_SAMPLE_END,
-		IN_SAMPLE_START,
-		OOS_END,
-		OOS_START,
-		index_constituents_asof,
-		load_benchmark_returns,
-		load_index_weights,
-		load_market_panels,
-		load_reference,
-		run_param_sensitivity,
-		run_universe_factors,
-		slice_factor_summary,
-	)
-
 	params = TurnoverStabilityParams(
 		k_window=int(k_window),
 		x_window=int(x_window),
@@ -710,149 +706,21 @@ def run_turnover_stability_backtest(
 		top_fraction=float(top_fraction),
 		top_n=int(top_n),
 	)
-	output_dir.mkdir(parents=True, exist_ok=True)
-	panels = load_market_panels(data_start)
-	list_date, members = load_reference()
-	trading_days = panels["returns"].index
-	bench_ret = load_benchmark_returns(trading_days)
-
-	signal_start = (pd.Timestamp(start_date) - pd.DateOffset(months=1)).strftime("%Y-%m-01")
-	rebalance_days = turnover_month_end_dates(trading_days, signal_start, end_date)
-	all_a_factors = run_universe_factors(
-		rebalance_days,
-		panels,
-		list_date,
-		members,
-		params,
-		include_pure_scr=True,
+	result = calculate_turnover_stability(
+		data_start=data_start,
+		start_date=start_date,
+		end_date=end_date,
+		params=params,
+		full_period_label=f"全区间({start_date[:4]}-{end_date[:4]})",
+		include_index_universes=include_index_universes,
+		include_param_grid=include_param_grid,
 	)
-
-	periods = (
-		(f"全区间({start_date[:4]}-{end_date[:4]})", start_date, end_date),
-		("研报重叠(2013-2021.10)", IN_SAMPLE_START, IN_SAMPLE_END),
-		("发表后样本外(2021.11-2026.10)", OOS_START, OOS_END),
+	write_turnover_stability_results(
+		result,
+		output_dir,
+		encoding="utf-8-sig",
+		summary_fields={"k_window": params.k_window, "x_window": params.x_window},
 	)
-	all_a_evals: dict[str, dict[str, object]] = {}
-	factor_rows: list[dict[str, object]] = []
-	decile_ann_rows: dict[str, dict[str, float]] = {}
-	dispersion_rows: dict[str, pd.Series] = {}
-
-	for name in TURNOVER_ALL_FACTORS:
-		ev = turnover_evaluate_factor_monthly(all_a_factors[name], panels["returns"], deciles=params.deciles, commission=0.0)
-		all_a_evals[name] = ev
-		for period_name, p_start, p_end in periods:
-			factor_rows.append({"因子": name, "区间": period_name, **slice_factor_summary(ev, p_start, p_end)})
-		dm_full = ev["decile_monthly"].loc[start_date:end_date]
-		decile_ann_rows[name] = {
-			f"G{g}": turnover_performance(dm_full[f"G{g}"].dropna(), periods=12)["年化收益"]
-			for g in range(1, params.deciles + 1)
-		}
-		dispersion_rows[name] = ev["group_dispersion"]
-
-	long_targets: dict[str, dict[pd.Timestamp, pd.Series]] = {
-		"全A_Turn20_Top10%": {},
-		"全A_STR_Top10%": {},
-		"全A_SCR_Top10%": {},
-		"全A_PureSCR_Top10%": {},
-		"全A_STR_Top50": {},
-		"全A_SCR_Top50": {},
-		"全A_PureSCR_Top50": {},
-	}
-	for day in rebalance_days:
-		for fac, label in (
-			("turn20", "全A_Turn20_Top10%"),
-			("str", "全A_STR_Top10%"),
-			("scr", "全A_SCR_Top10%"),
-			("pure_scr", "全A_PureSCR_Top10%"),
-		):
-			if day in all_a_factors[fac]:
-				long_targets[label][day] = turnover_select_equal_weight(all_a_factors[fac][day], top_fraction=params.top_fraction)
-		for fac, label in (
-			("str", "全A_STR_Top50"),
-			("scr", "全A_SCR_Top50"),
-			("pure_scr", "全A_PureSCR_Top50"),
-		):
-			if day in all_a_factors[fac]:
-				long_targets[label][day] = turnover_select_equal_weight(all_a_factors[fac][day], top_n=params.top_n)
-
-	long_bt = {
-		name: turnover_backtest_weights(panels["returns"], tgt, commission=params.commission)
-		for name, tgt in long_targets.items()
-	}
-	long_daily = pd.DataFrame({name: r["return"] for name, r in long_bt.items()}).loc[start_date:end_date]
-	long_daily = long_daily.join(bench_ret.reindex(long_daily.index))
-
-	perf_rows: list[dict[str, object]] = []
-	for period_name, p_start, p_end in periods:
-		sub = long_daily.loc[p_start:p_end]
-		for col in sub.columns:
-			metrics_row = summarize_research_returns(sub[col].dropna())
-			turn = np.nan
-			if col in long_bt:
-				t_s = long_bt[col]["turnover"].loc[p_start:p_end]
-				pos = t_s[t_s > 0]
-				turn = float(pos.mean() / 2.0) if not pos.empty else 0.0
-			perf_rows.append({"组合": col, "区间": period_name, **metrics_row, "月均单边换手": turn})
-
-	index_summary_rows: list[dict[str, object]] = []
-	if include_index_universes:
-		for idx_label, idx_code in (("沪深300", "000300.SH"), ("中证500", "000905.SH")):
-			w_df = load_index_weights(idx_code)
-			u_factors = run_universe_factors(
-				rebalance_days,
-				panels,
-				list_date,
-				members,
-				params,
-				universe_fn=lambda d, w=w_df: index_constituents_asof(w, d),
-				include_pure_scr=False,
-			)
-			for fac in ("turn20", "str", "scr"):
-				ev = turnover_evaluate_factor_monthly(u_factors[fac], panels["returns"], deciles=params.deciles, commission=0.0)
-				for period_name, p_start, p_end in periods:
-					index_summary_rows.append(
-						{"样本空间": idx_label, "因子": fac, "区间": period_name, **slice_factor_summary(ev, p_start, p_end)}
-					)
-
-	param_is_df, param_oos_df = (
-		run_param_sensitivity(rebalance_days, panels, list_date, params)
-		if include_param_grid
-		else (pd.DataFrame(), pd.DataFrame())
-	)
-
-	pd.DataFrame(factor_rows).to_csv(output_dir / "factor_summary.csv", index=False, encoding="utf-8-sig")
-	pd.DataFrame(perf_rows).to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
-	pd.DataFrame(decile_ann_rows).T.to_csv(output_dir / "decile_annual_returns.csv", encoding="utf-8-sig")
-	pd.DataFrame(dispersion_rows).T.to_csv(output_dir / "group_dispersion.csv", encoding="utf-8-sig")
-	turnover_yearly_factor_table(all_a_evals["str"]["decile_monthly"].loc[start_date:end_date]).to_csv(
-		output_dir / "yearly_str.csv", encoding="utf-8-sig"
-	)
-	turnover_yearly_factor_table(all_a_evals["scr"]["decile_monthly"].loc[start_date:end_date]).to_csv(
-		output_dir / "yearly_scr.csv", encoding="utf-8-sig"
-	)
-	turnover_yearly_factor_table(all_a_evals["pure_scr"]["decile_monthly"].loc[start_date:end_date]).to_csv(
-		output_dir / "yearly_pure_scr.csv", encoding="utf-8-sig"
-	)
-	(1.0 + long_daily.fillna(0.0)).cumprod().to_csv(output_dir / "cumulative_returns.csv", encoding="utf-8-sig")
-	if index_summary_rows:
-		pd.DataFrame(index_summary_rows).to_csv(output_dir / "index_universe_summary.csv", index=False, encoding="utf-8-sig")
-	if not param_is_df.empty:
-		param_is_df.to_csv(output_dir / "param_sensitivity_is.csv", encoding="utf-8-sig")
-		param_oos_df.to_csv(output_dir / "param_sensitivity_oos.csv", encoding="utf-8-sig")
-
-	latest_day = max(all_a_factors["scr"])
-	latest_scr = all_a_factors["scr"][latest_day].sort_values(ascending=True).head(params.top_n)
-	latest_scr.rename("scr_zscore").to_csv(output_dir / "latest_scr_top50.csv", encoding="utf-8-sig")
-
-	summary_payload = {
-		"data_range": {"start": str(trading_days[0].date()), "end": str(trading_days[-1].date())},
-		"rebalance_months": len(rebalance_days),
-		"commission": params.commission,
-		"k_window": params.k_window,
-		"x_window": params.x_window,
-		"latest_signal_date": str(latest_day.date()),
-	}
-	(output_dir / "summary.json").write_text(json.dumps(summary_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 	reloaded = load_turnover_stability_results(output_dir)
 	assert reloaded is not None
@@ -962,29 +830,19 @@ def load_intraday_all_factor_results(output_dir: Path | None = None) -> Intraday
 
 def run_intraday_all_factor_backtest(
 	*,
-	output_dir: Path = DEFAULT_INTRADAY_ROOT / "all_factor_backtest",
-	factor_dir: Path = Path("data/intraday_factors/local_minute_factors"),
-	auction_dir: Path = Path("data/intraday_factors/auction_history/daily"),
-	coverage: Path = DEFAULT_INTRADAY_ROOT / "auction_history/coverage.duckdb",
-	history: Path = DEFAULT_INTRADAY_ROOT / "local_minute_research/weekly_research.csv",
-	snapshots: Path = Path("data/intraday_factors/csi500/snapshots.duckdb"),
-	reference_dir: Path = Path("data/micro_cap_timing_plus"),
+	output_dir: Path = DEFAULT_INTRADAY_BACKTEST_DIR,
+	factor_dir: Path = DEFAULT_FACTOR_DIR,
+	auction_dir: Path = DEFAULT_AUCTION_DIR,
+	coverage: Path = DEFAULT_COVERAGE_PATH,
+	history: Path = DEFAULT_HISTORY_PATH,
+	snapshots: Path = DEFAULT_SNAPSHOTS_PATH,
+	reference_dir: Path = DEFAULT_REFERENCE_DIR,
 ) -> IntradayAllFactorFrames:
-	"""调用 46 因子周频研究回测脚本重新生成结果。"""
-	from examples import intraday_all_factor_backtest
-
-	argv = [
-		"intraday_all_factor_backtest",
-		"--factor-dir", str(factor_dir),
-		"--auction-dir", str(auction_dir),
-		"--coverage", str(coverage),
-		"--history", str(history),
-		"--output-dir", str(output_dir),
-		"--snapshots", str(snapshots),
-		"--reference-dir", str(reference_dir),
-	]
-	with patch.object(sys, "argv", argv):
-		intraday_all_factor_backtest.main()
+	"""运行 46 因子周频研究回测并加载结果。"""
+	execute_intraday_backtest(
+		factor_dir=factor_dir, auction_dir=auction_dir, coverage=coverage, history=history,
+		output_dir=output_dir, snapshots=snapshots, reference_dir=reference_dir,
+	)
 	reloaded = load_intraday_all_factor_results(output_dir)
 	if reloaded is None:
 		raise RuntimeError(f"回测完成后未在 {output_dir} 找到 nav.csv")
@@ -1134,10 +992,10 @@ def run_index_timing_backtest(
 			adjust="none",
 			fields=("ts_code", "trade_date", "open", "high", "low", "close"),
 		)
-		token = _ensure_tushare_token(data_source_params.tushare_token if data_source_params else "")
-		if token:
-			os.environ.setdefault("TUSHARE_TOKEN", token)
-		service = create_service(repository=DuckDBRepository(output_dir / "cache"))
+		token = resolve_tushare_token(
+			data_source_params.tushare_token if data_source_params else "", dotenv_path=Path(".env"),
+		)
+		service = create_service(repository=DuckDBRepository(output_dir / "cache"), tushare_token=token)
 		try:
 			raw = service.get_cached(DataKind.INDEX_DAILY, request, source="tushare")
 			if raw is None or raw.empty:

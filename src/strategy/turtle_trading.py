@@ -28,7 +28,6 @@ class TurtleTradingStrategy(BaseStrategy):
 		"""初始化海龟通道、ATR 指标、加仓状态和交易记录。"""
 		super().__init__()
 		self.data_closes = self.datas[0].close
-		self.order = None
 		self.pending_order_meta: dict[str, float | int | str] | None = None
 		self.unit_count = 0
 		self.last_entry_price: float | None = None

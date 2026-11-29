@@ -7,10 +7,29 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
-from src.datahub.account_assets import SHANGHAI, AccountAssets, load_account_assets, save_account_assets
+from src.datahub.account_assets import (
+    SHANGHAI,
+    AccountAssets,
+    HoldingProtection,
+    load_account_assets,
+    load_holding_protections,
+    save_account_assets,
+)
+from src.datahub.holding_risk import GRADE_ORDER, PRESETS, account_drawdown, evaluate_holding
 from src.datahub.providers.qmt_trading import read_test_account_assets
 from src.datahub.providers.tonghuashun_ledger import fetch_live_accounts
+from src.trading.liquidation import liquidation_statuses, reconcile_qmt_liquidations
 from src.trading.qmt_paper import SIMULATED_ACCOUNT_ID
+
+from .holding_actions import ACTION_KEY, FLASH_KEY, configure_stop, confirm_liquidation, select_holding_action
+
+RISK_COLORS = {
+    "已触发": "background-color: #fee2e2; color: #991b1b",
+    "复核信号": "background-color: #ffedd5; color: #9a3412",
+    "高风险": "background-color: #fce7f3; color: #9d174d",
+    "预警": "background-color: #fef3c7; color: #92400e",
+    "正常": "background-color: #dcfce7; color: #166534",
+}
 
 
 def _amount(value):
@@ -35,6 +54,13 @@ def _render_overview(account: AccountAssets):
     }
     for column, (label, value) in zip(st.columns(len(metrics)), metrics.items()):
         column.metric(label, _amount(value))
+    risk = account_drawdown(account.history)
+    if risk is None:
+        st.caption("账户回撤分级需要至少两个有效历史净值点。")
+    else:
+        drawdown, label, guidance, basis = risk
+        display = st.info if label == "正常" else st.warning
+        display(f"账户回撤 {drawdown:.2%} · {label} · {guidance}。计算口径为已同步的{basis}。")
     if account.period_start and account.period_end:
         st.caption(f"收益统计区间 {account.period_start:%Y-%m-%d} 至 {account.period_end:%Y-%m-%d}")
         profit, returns = st.columns(2)
@@ -60,16 +86,27 @@ def _render_history(account: AccountAssets):
     ]
     frame = pd.DataFrame(values)
     if len(frame) == 1:
-        st.dataframe(frame, hide_index=True, use_container_width=True)
+        st.dataframe(frame, hide_index=True, width="stretch")
         return
     st.line_chart(frame, x="日期", y=metric, height=280)
 
 
 def _render_holdings(account: AccountAssets):
-    st.subheader(f"持仓（{len(account.holdings)}）")
-    if not account.holdings:
+    holdings = [holding for holding in account.holdings if holding.quantity > 0]
+    st.subheader(f"持仓（{len(holdings)}）")
+    if not holdings:
         st.info("当前账户空仓。")
         return
+    try:
+        protections = load_holding_protections(account)
+        liquidations = liquidation_statuses(account)
+    except (sqlite3.Error, ValueError, OSError):
+        st.error("无法读取持仓风控记录。")
+        return
+    feedback = st.session_state.pop(FLASH_KEY, None)
+    if feedback:
+        level, message = feedback
+        (st.success if level == "success" else st.info)(message)
     fields = {
         "持仓数量": "quantity",
         "可卖数量": "sellable",
@@ -80,22 +117,60 @@ def _render_holdings(account: AccountAssets):
         "持仓收益率": "return_rate",
     }
     rows = []
-    for holding in account.holdings:
-        row = {"证券代码": holding.symbol, "证券名称": holding.name}
+    for holding in holdings:
+        state = protections.get(holding.symbol, HoldingProtection())
+        high = state.high if state.high is not None else holding.price
+        risk = evaluate_holding(holding, account.total_asset, state.rule, high, state.stop_price)
+        row = {
+            "证券代码": holding.symbol,
+            "证券名称": holding.name,
+            "风险等级": risk.grade,
+            "设置止损": "设置止损",
+            "清仓": "清仓",
+            "风险说明": risk.reason,
+            "品种": PRESETS[state.rule.holding_type].label if state.rule else None,
+            "止损线": float(risk.stop_price) if risk.stop_price is not None else None,
+            "观测高点回撤": float(risk.drawdown) if risk.drawdown is not None else None,
+            "预计亏损占总资产": float(risk.loss_share) if risk.loss_share is not None else None,
+            "最近清仓操作": liquidations.get(holding.symbol),
+        }
         for label, field in fields.items():
             value = getattr(holding, field)
             row[label] = float(value) if value is not None else None
         if account.net_asset and holding.market_value is not None:
             row["占净值比例"] = float(holding.market_value / account.net_asset)
         rows.append(row)
-    frame = pd.DataFrame(rows).dropna(axis="columns", how="all")
-    if "市值" in frame:
-        frame = frame.sort_values("市值", ascending=False)
+    frame = pd.DataFrame(rows)
+    priority = {grade: rank for rank, grade in enumerate(GRADE_ORDER)}
+    frame = (frame.assign(priority=frame["风险等级"].map(priority))
+             .sort_values(["priority", "市值"], ascending=[True, False])
+             .drop(columns="priority"))
+    ordered_holdings = tuple(holdings[index] for index in frame.index)
+    frame = frame.reset_index(drop=True)
+    scope = f"{account.source}:{account.account_key}"
+    stop_key, close_key = f"holding_stop:{scope}", f"holding_close:{scope}"
     st.dataframe(
-        frame,
+        frame.style.map(lambda grade: RISK_COLORS.get(grade, ""), subset=["风险等级"]),
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
+        alt="持仓风险分级及逐仓止损、清仓操作",
+        column_order=(
+            "风险等级", "证券代码", "证券名称", "设置止损", "清仓", "持仓数量", "现价", "止损线",
+            "观测高点回撤", "预计亏损占总资产", "风险说明", "最近清仓操作", "品种",
+            "可卖数量", "成本价", "市值", "持仓盈亏", "持仓收益率",
+            *(["占净值比例"] if "占净值比例" in frame else []),
+        ),
         column_config={
+            "风险等级": st.column_config.TextColumn(pinned=True),
+            "设置止损": st.column_config.ButtonColumn(
+                key=stop_key, on_click=select_holding_action, args=(stop_key, scope, ordered_holdings, "stop"),
+            ),
+            "清仓": st.column_config.ButtonColumn(
+                key=close_key, on_click=select_holding_action, args=(close_key, scope, ordered_holdings, "close"),
+            ),
+            "止损线": st.column_config.NumberColumn(format="%.6f"),
+            "观测高点回撤": st.column_config.NumberColumn(format="percent"),
+            "预计亏损占总资产": st.column_config.NumberColumn(format="percent"),
             "成本价": st.column_config.NumberColumn(format="%.4f"),
             "现价": st.column_config.NumberColumn(format="%.4f"),
             "市值": st.column_config.NumberColumn(format="%.2f"),
@@ -104,6 +179,17 @@ def _render_holdings(account: AccountAssets):
             "占净值比例": st.column_config.NumberColumn(format="percent"),
         },
     )
+    st.caption("高点来自已保存的持仓快照。止损等级随账户数据刷新更新，委托由清仓操作单独确认。")
+    action = st.session_state.pop(ACTION_KEY, None)
+    if action and action[0] == scope:
+        holding = action[1]
+        if holding not in holdings:
+            st.info("持仓已更新，请重新选择。")
+            return
+        if action[2] == "stop":
+            configure_stop(account, holding, protections.get(holding.symbol, HoldingProtection()))
+        else:
+            confirm_liquidation(account, holding)
 
 
 def render_asset_management():
@@ -126,6 +212,11 @@ def render_asset_management():
                     save_account_assets(snapshots)
                 if snapshots:
                     st.success("资产和持仓已更新。")
+                    if source == "test":
+                        try:
+                            reconcile_qmt_liquidations(snapshots[0])
+                        except Exception:
+                            st.warning("QMT 清仓委托状态暂未更新，请在交易端核对。")
                 else:
                     st.info("同花顺投资账本未返回股票账户。")
             except TimeoutError:

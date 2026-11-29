@@ -19,6 +19,7 @@ from typing import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from src.strategy_evaluation import drawdown_from_nav
 from src.utils.commission import ChinaStockCommission
 
 DEFAULT_COMMISSION: float = float(ChinaStockCommission.params.commission)
@@ -657,8 +658,7 @@ def yearly_factor_table(decile_monthly: pd.DataFrame, deciles: int = 10) -> pd.D
         ls_ann = (1.0 + ls_cum) ** scale - 1.0 if n > 0 else np.nan
         ls_vol = float(ls.std(ddof=1) * np.sqrt(12.0)) if len(ls) >= 2 else np.nan
         nav = (1.0 + ls).cumprod()
-        peak = pd.concat([pd.Series([1.0]), nav]).cummax().iloc[1:]
-        mdd = float(-(nav.to_numpy() / peak.to_numpy() - 1.0).min()) if len(nav) else np.nan
+        mdd = float(-drawdown_from_nav(nav, initial_peak=1.0).min(skipna=False))
         rows.append(
             {
                 "年份": int(year),
@@ -695,7 +695,7 @@ def performance(returns: pd.Series, periods: int = 252) -> dict[str, float]:
     vol = float(clean.std(ddof=1) * np.sqrt(periods)) if len(clean) >= 2 else np.nan
     # 从初始净值 1.0 起算回撤，防止首期下跌被忽略。
     nav_with_base = pd.concat([pd.Series([1.0]), nav.reset_index(drop=True)], ignore_index=True)
-    max_dd = float(-(nav_with_base / nav_with_base.cummax() - 1.0).min())
+    max_dd = float(-drawdown_from_nav(nav_with_base).min())
     return {
         "累计收益": total_return,
         "年化收益": annual,

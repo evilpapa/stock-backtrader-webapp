@@ -11,9 +11,9 @@ from typing import Any
 import backtrader as bt
 import pandas as pd
 
-from examples.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
+from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
 from src.strategy.small_cap import SmallCapPandasData, SmallCapStrategy
-from src.strategy_evaluation import evaluate_returns
+from src.strategy_evaluation import drawdown_from_nav, evaluate_returns
 from src.utils.commission import ChinaStockCommission
 from src.utils.schemas import DataSourceParams
 
@@ -241,7 +241,7 @@ def run_small_cap_page_backtest(
 
     daily_returns = strategy.daily_returns.dropna()
     nav = (1.0 + daily_returns).cumprod()
-    drawdown = nav / nav.cummax() - 1.0
+    drawdown = drawdown_from_nav(nav)
 
     metrics = pd.DataFrame(
         [

@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from examples.turtle_trading import main as run_turtle_cli
+from src.utils import turtle_backtest
 from src.utils.rotation_backtest import ROTATION_SPECS, load_rotation_results, run_rotation_backtest
 from src.utils.turtle_backtest import run_turtle_backtest
 
@@ -139,6 +141,33 @@ class RotationAndTurtleBacktestServiceTest(unittest.TestCase):
 			self.assertTrue((output_dir / "equity_curve.csv").exists())
 			self.assertTrue((output_dir / "trade_log.csv").exists())
 			self.assertTrue((output_dir / "performance_metrics.csv").exists())
+
+
+def test_turtle_cli_and_service_publish_the_same_artifacts(tmp_path, monkeypatch):
+	price_data = {"AAA": make_price_frame([100.0 + index * 1.5 for index in range(35)] + [150.0] * 5)}
+	cli_dir = tmp_path / "cli"
+	service_dir = tmp_path / "service"
+	monkeypatch.setattr(turtle_backtest, "prepare_price_data", lambda *args: price_data)
+
+	run_turtle_cli([
+		"--symbol", "AAA", "--start-date", "2024-01-01", "--end-date", "2024-02-09",
+		"--no-allow-short", "--output-dir", str(cli_dir),
+	])
+	run_turtle_backtest(
+		symbol="AAA", start_date="2024-01-01", end_date="2024-02-09",
+		entry_period=20, exit_period=10, atr_period=20, max_units=4,
+		risk_pct=0.01, lot_size=1, initial_cash=100000.0, allow_short=False,
+		output_dir=service_dir, price_data=price_data,
+	)
+
+	filenames = {
+		"equity_curve.csv", "trade_log.csv", "performance_metrics.csv",
+		"price_with_signals.png", "equity_curve.png", "position_state.png",
+	}
+	assert {path.name for path in cli_dir.iterdir()} == filenames
+	assert {path.name for path in service_dir.iterdir()} == filenames
+	for filename in filenames:
+		assert (cli_dir / filename).read_bytes() == (service_dir / filename).read_bytes()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from .exceptions import DataSourceTimeout, ProviderPermissionError, ProviderUnavailable, UnsupportedDataKind
+from .exceptions import RETRYABLE_PROVIDER_ERRORS, ProviderPermissionError, ProviderUnavailable, UnsupportedDataKind
 from .models import DataKind, DataRequest, DataResult
 from .provider import MarketDataProvider
 
@@ -68,6 +68,7 @@ class DataRouter:
         DataKind.ST: RoutePolicy(("tushare", "xtquant")),
         DataKind.HOT_RANK: RoutePolicy(("tushare",)),
         DataKind.BOARD_MEMBER: RoutePolicy(("tushare",)),
+        DataKind.SECTOR_LIST: RoutePolicy(("xtquant",)),
         DataKind.SECTOR_MEMBER: RoutePolicy(("xtquant", "tushare")),
         DataKind.DAILY_BULK: RoutePolicy(("tushare",)),
         DataKind.INSTRUMENT: RoutePolicy(("xtquant",)),
@@ -119,7 +120,7 @@ class DataRouter:
                         break
                     self._trace(request_id, kind, provider_name, started, len(result.data), "success")
                     return result
-                except (ProviderUnavailable, DataSourceTimeout) as exc:
+                except RETRYABLE_PROVIDER_ERRORS as exc:
                     last_retryable = exc
                     self._trace(request_id, kind, provider_name, started, 0, "retryable_error", str(exc))
                     if attempt >= policy.retries:
@@ -139,4 +140,3 @@ class DataRouter:
             "datahub request_id=%s data_kind=%s provider=%s duration=%.4f record_count=%d status=%s error=%s",
             trace.request_id, trace.data_kind, trace.provider, trace.duration, trace.record_count, trace.status, trace.error,
         )
-

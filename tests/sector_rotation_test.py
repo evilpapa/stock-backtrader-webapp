@@ -78,10 +78,12 @@ class SectorRotationStrategyTest(unittest.TestCase):
 			min_trade_value_pct=0.02,
 		)
 
-		self.assertEqual(strategy._params.momentum_window, 10)
-		self.assertEqual(strategy._params.rebalance_days, 3)
-		self.assertEqual(strategy._params.top_l, 1)
-		self.assertEqual(strategy._params.min_trade_value_pct, 0.02)
+		self.assertEqual(strategy.p.momentum_window, 10)
+		self.assertEqual(strategy.p.rebalance_days, 3)
+		self.assertEqual(strategy.p.top_l, 1)
+		self.assertEqual(strategy.p.min_trade_value_pct, 0.02)
+		self.assertEqual(strategy.momentum[0].p.period, 10)
+		self.assertEqual(strategy.volatility[0].p.period, 10)
 
 
 if __name__ == "__main__":

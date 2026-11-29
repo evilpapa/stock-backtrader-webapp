@@ -5,10 +5,17 @@ import argparse
 from pathlib import Path
 import pandas as pd
 
-from examples.free_cash_flow import DATA_DIR, load_panels, market_snapshot
-from src.datahub.duckdb_frames import frame_paths, read_frame
-from src.strategy.free_cash_flow import FreeCashFlowParams, build_fundamentals, candidate_pool
+from src.datahub.duckdb_frames import read_frame
+from src.strategy.free_cash_flow import FreeCashFlowParams, candidate_pool
 from src.strategy.free_cash_flow_execution import constrained_weights, select_with_buffer
+from src.utils.free_cash_flow_data import (
+    DATA_DIR,
+    financials_as_of,
+    load_financial_report_history,
+    load_panels,
+    load_stock_basic,
+    market_snapshot,
+)
 from src.utils.industry_history import build_industry_matrix
 
 
@@ -22,22 +29,11 @@ def main():
     if eligible.empty:
         raise ValueError('指定截止日前无行情')
     cutoff = eligible[-1]
-    basic = read_frame(DATA_DIR / 'reference/stock_basic.duckdb').drop_duplicates('ts_code').set_index('ts_code')
-    basic['list_date'] = pd.to_datetime(basic['list_date'], errors='coerce')
+    basic = load_stock_basic()
     members = read_frame(DATA_DIR / 'reference/citic_member_by_stock.duckdb')
-    raw = {}
-    for table in ('income', 'cashflow', 'balancesheet'):
-        files = frame_paths(DATA_DIR / 'financial' / table)
-        frame = pd.concat([read_frame(path) for path in files], ignore_index=True)
-        for col in ('ann_date', 'f_ann_date', 'end_date'):
-            value = pd.to_datetime(frame[col], errors='coerce')
-            frame[col] = value.dt.tz_localize(None) if value.dt.tz is not None else value
-        announcement = frame['ann_date'].fillna(frame['f_ann_date'])
-        raw[table] = frame[announcement.notna() & (announcement <= cutoff) & frame.f_ann_date.notna() & (frame.f_ann_date <= cutoff)]
-    fundamentals, annual = build_fundamentals(raw['income'], raw['cashflow'], raw['balancesheet'])
-    market = market_snapshot(panels, basic, members, cutoff)
+    fundamentals, annual = financials_as_of(load_financial_report_history(), cutoff)
     matrix = build_industry_matrix(members, pd.DatetimeIndex([cutoff]))
-    market['industry'] = matrix.loc[cutoff].reindex(market.index)
+    market = market_snapshot(panels, basic, cutoff, matrix.loc[cutoff])
     pool = candidate_pool(cutoff, market, fundamentals, annual, FreeCashFlowParams())
     chosen = select_with_buffer(pool, 30, set(), 30)
     weights = constrained_weights(chosen, .10)

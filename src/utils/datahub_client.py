@@ -21,13 +21,13 @@ from src.datahub import (
 )
 from src.datahub.exceptions import DataHubError
 from src.datahub.providers.tushare import TushareProvider
-from src.datahub.providers.xtquant import XtQuantProvider
+from src.datahub.providers.xtquant import TICK_FIELDS, XtQuantProvider
 from src.datahub.providers.local_cache import DuckDBCacheProvider
 from src.datahub.router import RoutePolicy
 
 DEFAULT_OHLCV_FIELDS = ["open", "high", "low", "close", "volume"]
 DAILY_FIELDS = ["open", "high", "low", "close", "volume", "amount"]
-TICK_FIELDS = ["lastPrice", "volume", "amount", "bidPrice", "askPrice", "bidVol", "askVol"]
+LEGACY_BAR_COLUMNS = ["bar_time", *DAILY_FIELDS, "last", "bid", "ask", "bid_volume", "ask_volume"]
 INTRADAY_PERIODS = {"1m", "5m", "15m", "30m", "60m"}
 
 _KIND_BY_API = {
@@ -62,7 +62,7 @@ class DataHubClient:
         self,
         *,
         token: str | None = None,
-        timeout: float = 30.0,
+        timeout: float | None = None,
         service: MarketDataService | None = None,
         tushare_client: Any | None = None,
         xtdata_client: Any | None = None,
@@ -89,49 +89,37 @@ class DataHubClient:
             self.service = service
             self.data_source = selected_source
             return
-        prefer_xtquant = prefer_xtquant or selected_source == "qmt"
-        if token is None and tushare_client is None and xtdata_client is None:
-            # 生产路径使用 YAML 中的启停、路由、缓存、单位和代码格式配置。
-            self.service = create_service()
+        prefer_xtquant = (
+            prefer_xtquant or selected_source == "qmt"
+            or (xtdata_client is not None and tushare_client is None and not token)
+        )
+        self.data_source = "qmt" if prefer_xtquant else selected_source
+        if tushare_client is None and xtdata_client is None and ticker_mapper is None:
+            self.service = create_service(tushare_token=token, tushare_timeout=timeout)
             if prefer_xtquant:
                 self._prefer_xtquant()
-            self.data_source = "qmt" if prefer_xtquant else "auto"
             return
         mapper = ticker_mapper or TickerMapper()
-        tushare = TushareProvider(token=token, timeout=timeout, pro_client=tushare_client, ticker_mapper=mapper)
+        tushare = TushareProvider(
+            token=token, timeout=30.0 if timeout is None else timeout,
+            pro_client=tushare_client, ticker_mapper=mapper,
+        )
         xtquant = XtQuantProvider(xtdata_client=xtdata_client, ticker_mapper=mapper)
         providers = {"tushare": tushare, "xtquant": xtquant}
-        # 采用与默认 YAML 相同的优先级；测试注入的 fake Provider 也经过同一 Router。
-        policies = dict(DataRouter.DEFAULT_POLICIES)
-        # 显式注入 xtdata 表示调用方选择 QMT/桥接口径（也是旧 QmtDataClient
-        # 的兼容场景），不能因为进程环境恰好有 TUSHARE_TOKEN 就被 Tushare
-        # 抢先路由。生产 YAML/ProviderFactory 路径仍遵循 Tushare 日线优先。
-        if (xtdata_client is not None and tushare_client is None and not token) or prefer_xtquant:
-            for kind, policy in tuple(policies.items()):
-                if "xtquant" in policy.providers:
-                    policies[kind] = RoutePolicy(
-                        tuple(["xtquant"] + [name for name in policy.providers if name != "xtquant"]),
-                        policy.retries,
-                        policy.fallback_on_empty,
-                    )
-                elif kind in {DataKind.FINANCIAL, DataKind.ST, DataKind.SECTOR_MEMBER}:
-                    policies[kind] = RoutePolicy(("xtquant", *policy.providers), policy.retries, policy.fallback_on_empty)
-        self.service = MarketDataService(
-            DataRouter(providers, policies),
-            ticker_mapper=mapper,
-        )
-        self.data_source = "qmt" if prefer_xtquant else ("tushare" if selected_source == "tushare" else "auto")
+        self.service = MarketDataService(DataRouter(providers), ticker_mapper=mapper)
+        if prefer_xtquant:
+            self._prefer_xtquant((DataKind.FINANCIAL, DataKind.ST, DataKind.SECTOR_MEMBER))
 
-    def _prefer_xtquant(self) -> None:
+    def _prefer_xtquant(self, extra_kinds: tuple[DataKind, ...] = ()) -> None:
         for kind, policy in tuple(self.service.router.policies.items()):
-            if "xtquant" in policy.providers:
+            if "xtquant" in policy.providers or kind in extra_kinds:
                 self.service.router.policies[kind] = RoutePolicy(
-                    ("xtquant", *[name for name in policy.providers if name != "xtquant"]),
+                    ("xtquant", *(name for name in policy.providers if name != "xtquant")),
                     policy.retries,
                     policy.fallback_on_empty,
                 )
 
-    def query(self, api_name: str, **kwargs: Any) -> pd.DataFrame:
+    def query(self, api_name: str, *, use_cache: bool = True, **kwargs: Any) -> pd.DataFrame:
         """通过 DataHub 查询一个扩展接口，兼容旧的 ``_call(name, **kw)`` 语义。"""
 
         kind = _KIND_BY_API.get(api_name)
@@ -146,7 +134,7 @@ class DataHubClient:
         return self.service.query(
             kind,
             DataRequest(start=start, end=end, fields=tuple(fields), options=options),
-            use_cache=True,
+            use_cache=use_cache,
         )
 
     def history_ohlcv(
@@ -169,7 +157,7 @@ class DataHubClient:
         )
         frame = self.service.get(DataKind.DAILY if period in {"1d", "1w", "1mon"} else DataKind.MINUTE, request)
         if frame.empty:
-            return pd.DataFrame(columns=["date", *(fields or DEFAULT_OHLCV_FIELDS)])
+            return frame.reindex(columns=["date", *(fields or DEFAULT_OHLCV_FIELDS)])
         result = frame.rename(columns={"datetime": "date"}).copy()
         result["date"] = _legacy_datetime(result["date"])
         requested = fields or DEFAULT_OHLCV_FIELDS
@@ -194,35 +182,26 @@ class DataHubClient:
         download_missing: bool = False,
     ) -> dict[str, pd.DataFrame]:
         result: dict[str, pd.DataFrame] = {}
-        fields = TICK_FIELDS if period == "tick" else DAILY_FIELDS
         kind = DataKind.TICK if period == "tick" else DataKind.DAILY if period == "1d" else DataKind.MINUTE
+        options = {"download": False}
+        if download_missing:
+            options["download_missing"] = True
         for symbol in symbols:
-            try:
-                normalized = normalize_dividend_type(dividend_type)
-                request = DataRequest(
-                    symbols=(symbol,), start=start_date, end=end_date, frequency=period,
-                    adjust={"none": "none", "front": "qfq", "back": "hfq"}[normalized],
-                    fields=tuple(fields), options={"download": download_missing},
-                )
-                frame = self.service.get(kind, request)
-            except DataHubError:
-                raise
+            normalized = normalize_dividend_type(dividend_type)
+            request = DataRequest(
+                symbols=(symbol,), start=start_date, end=end_date, frequency=period,
+                adjust={"none": "none", "front": "qfq", "back": "hfq"}[normalized],
+                fields=() if kind == DataKind.TICK else tuple(DAILY_FIELDS), options=options,
+            )
+            frame = self.service.get(kind, request, use_cache=not download_missing)
             if frame.empty:
-                result[symbol] = _empty_legacy_bars()
+                result[symbol] = pd.DataFrame(columns=LEGACY_BAR_COLUMNS)
                 continue
-            frame = frame.rename(columns={"datetime": "bar_time", "pre_close": "preClose"}).copy()
+            frame = frame.rename(columns={"datetime": "bar_time"})
             frame["bar_time"] = _legacy_datetime(frame["bar_time"])
-            frame = frame.rename(columns={
-                "lastPrice": "last", "bidPrice": "bid", "askPrice": "ask",
-                "bidVol": "bid_volume", "askVol": "ask_volume",
-            })
-            for column in ["last", "bid", "ask", "bid_volume", "ask_volume"]:
-                if column not in frame:
-                    frame[column] = float("nan")
-            for column in ["open", "high", "low", "close", "last", "volume", "amount", "bid", "ask", "bid_volume", "ask_volume"]:
-                if column not in frame:
-                    frame[column] = float("nan")
-            result[symbol] = frame[["bar_time", "open", "high", "low", "close", "volume", "amount", "last", "bid", "ask", "bid_volume", "ask_volume"]]
+            if kind == DataKind.TICK:
+                frame = frame.drop(columns=["open", "high", "low", "close"], errors="ignore")
+            result[symbol] = frame.reindex(columns=LEGACY_BAR_COLUMNS)
         return result
 
     def daily_bars(self, symbols: list[str], start_date: Any, end_date: Any, **kwargs: Any) -> dict[str, pd.DataFrame]:
@@ -274,9 +253,11 @@ class DataHubClient:
             values = values[~values.str.endswith(".BJ")]
         return values.tolist()
 
-    @staticmethod
-    def sector_list(*, allow_fallback: bool = False) -> list[str]:
-        return ["沪深A股", "北证A股", "沪深ETF", "沪深指数"]
+    def sector_list(self, *, allow_fallback: bool = False) -> list[str]:
+        if self.data_source != "qmt":
+            return ["沪深A股", "北证A股", "沪深ETF", "沪深指数"]
+        request = DataRequest(options={"allow_fallback": allow_fallback})
+        return self.service.query(DataKind.SECTOR_LIST, request)["sector"].tolist()
 
     def instrument_detail(self, symbol: str, *, is_detail: bool = True) -> dict[str, Any] | None:
         frame = self.service.get_stock_basic(DataRequest(symbols=(symbol,)))
@@ -468,10 +449,6 @@ def _legacy_datetime(values: pd.Series) -> pd.Series:
     if getattr(result.dt, "tz", None) is not None:
         result = result.dt.tz_localize(None)
     return result
-
-
-def _empty_legacy_bars() -> pd.DataFrame:
-    return pd.DataFrame(columns=["bar_time", "open", "high", "low", "close", "volume", "amount", "last", "bid", "ask", "bid_volume", "ask_volume"])
 
 
 def to_upper_ohlcv(data_frame: pd.DataFrame) -> pd.DataFrame:

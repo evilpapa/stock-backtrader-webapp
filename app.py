@@ -1,10 +1,10 @@
 import datetime
+import logging
 from functools import partial
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from streamlit_echarts import st_pyecharts
 
 from src.charts import draw_multi_line, draw_pro_kline, draw_result_bar, draw_weight_area
 from src.frames import (
@@ -27,6 +27,7 @@ from src.frames import (
 	risk_control_ui,
 )
 from src.frames.asset_management import render_asset_management
+from src.frames.strategy_management import render_strategy_management
 from src.utils.etf_momentum_backtest import (
 	BENCHMARK_NAME as ETF_BENCHMARK_NAME,
 	DEFAULT_ASSETS as ETF_DEFAULT_ASSETS,
@@ -47,7 +48,8 @@ from src.utils.rotation_backtest import (
 	run_rotation_backtest,
 )
 from src.strategy import QbEtfMomentumStrategy
-from src.utils.schemas import StrategyBase
+from src.strategy_evaluation import SCORE_VERSION
+from src.utils.schemas import BacktraderParams, MarketDataParams, StrategyBase
 from src.utils.turtle_backtest import (
 	DEFAULT_ALLOW_SHORT,
 	DEFAULT_ATR_PERIOD,
@@ -66,6 +68,13 @@ from src.utils.turtle_backtest import (
 )
 
 st.set_page_config(page_title="backtrader", page_icon=":chart_with_upwards_trend:", layout="wide")
+logging.getLogger("streamlit.runtime.scriptrunner_utils").setLevel(logging.ERROR)
+
+_cached_stock_df = st.cache_data(hash_funcs={MarketDataParams: MarketDataParams.model_dump})(gen_stock_df)
+_cached_backtrader = st.cache_data(hash_funcs={
+	StrategyBase: lambda strategy: (strategy.model_dump(), SCORE_VERSION),
+	BacktraderParams: BacktraderParams.model_dump,
+})(run_backtrader)
 
 STRATEGY_LABELS = {
 	"Ma": "Ma · 单均线",
@@ -94,16 +103,16 @@ def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) ->
 		render_summary_from_metric_row(strategy_row, cumulative_return_from_frame(frames.cumulative, strategy_name))
 
 	st.subheader("绩效指标")
-	st.dataframe(frames.metrics, use_container_width=True)
+	st.dataframe(frames.metrics, width="stretch")
 
 	left, right = st.columns(2)
 	with left:
-		st_pyecharts(draw_multi_line(frames.cumulative, "累计净值"), height="420px")
+		st.echarts_chart(draw_multi_line(frames.cumulative, "累计净值"), height=420, alt="累计净值")
 	with right:
-		st_pyecharts(draw_multi_line(frames.drawdown, "回撤"), height="420px")
+		st.echarts_chart(draw_multi_line(frames.drawdown, "回撤"), height=420, alt="回撤")
 
 	if not frames.weights.empty:
-		st_pyecharts(draw_weight_area(frames.weights), height="460px")
+		st.echarts_chart(draw_weight_area(frames.weights), height=460, alt="每日持仓权重")
 
 	tab_names = ["每日收益", "累计收益", "回撤明细", "每日权重"]
 	optional_frames = []
@@ -121,16 +130,16 @@ def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) ->
 	# 基础结果固定展示四个标签页，扩展结果按数据对象能力追加。
 	tabs = st.tabs(tab_names + [name for name, _ in optional_frames])
 	with tabs[0]:
-		st.dataframe(frames.returns, use_container_width=True)
+		st.dataframe(frames.returns, width="stretch")
 	with tabs[1]:
-		st.dataframe(frames.cumulative, use_container_width=True)
+		st.dataframe(frames.cumulative, width="stretch")
 	with tabs[2]:
-		st.dataframe(frames.drawdown, use_container_width=True)
+		st.dataframe(frames.drawdown, width="stretch")
 	with tabs[3]:
-		st.dataframe(frames.weights, use_container_width=True)
+		st.dataframe(frames.weights, width="stretch")
 	for tab, (_, frame) in zip(tabs[4:], optional_frames):
 		with tab:
-			st.dataframe(frame, use_container_width=True)
+			st.dataframe(frame, width="stretch")
 
 
 def render_etf_momentum_page(qb_strategy: bool = False) -> None:
@@ -158,7 +167,7 @@ def render_etf_momentum_page(qb_strategy: bool = False) -> None:
 		pd.DataFrame(ETF_DEFAULT_ASSETS),
 		column_order=["symbol", "name"],
 		num_rows="dynamic",
-		use_container_width=True,
+		width="stretch",
 		key="qb_etf_momentum_assets" if qb_strategy else "etf_momentum_assets",
 	)
 	assets = normalize_assets(assets_df)
@@ -236,7 +245,7 @@ def render_rotation_page(spec: RotationSpec) -> None:
 		pd.DataFrame(spec.assets),
 		column_order=["symbol", "name"],
 		num_rows="dynamic",
-		use_container_width=True,
+		width="stretch",
 		key=f"{spec.key}_assets",
 	)
 	assets = normalize_assets(assets_df)
@@ -290,16 +299,16 @@ def render_turtle_frames(frames: TurtleFrames) -> None:
 	position = equity.rename(columns={"date": "Date", "position": "Position"})[["Date", "Position"]]
 	left, right = st.columns(2)
 	with left:
-		st_pyecharts(draw_multi_line(price_value, "价格与权益"), height="420px")
+		st.echarts_chart(draw_multi_line(price_value, "价格与权益"), height=420, alt="价格与权益")
 	with right:
-		st_pyecharts(draw_multi_line(drawdown, "回撤"), height="420px")
-	st_pyecharts(draw_multi_line(position, "持仓状态"), height="360px")
+		st.echarts_chart(draw_multi_line(drawdown, "回撤"), height=420, alt="回撤")
+	st.echarts_chart(draw_multi_line(position, "持仓状态"), height=360, alt="持仓状态")
 
 	tabs = st.tabs(["权益曲线", "交易日志"])
 	with tabs[0]:
-		st.dataframe(frames.equity, use_container_width=True)
+		st.dataframe(frames.equity, width="stretch")
 	with tabs[1]:
-		st.dataframe(frames.trades, use_container_width=True)
+		st.dataframe(frames.trades, width="stretch")
 
 
 def render_turtle_page() -> None:
@@ -358,14 +367,14 @@ def render_single_symbol_strategy(name: str) -> None:
 	if not market_data_params.symbol:
 		return
 
-	stock_df = gen_stock_df(market_data_params)
+	stock_df = _cached_stock_df(market_data_params)
 	if stock_df.empty:
 		st.error("Get stock data failed!")
 		return
 
 	st.subheader("K线")
 	kline = draw_pro_kline(stock_df)
-	st_pyecharts(kline, height="500px")
+	st.echarts_chart(kline, height=500, alt="K线、均线与成交量")
 
 	st.subheader("策略")
 	submitted, params = params_selector_ui(strategy_dict[name])
@@ -386,7 +395,7 @@ def render_single_symbol_strategy(name: str) -> None:
 		}
 	)
 	strategy = StrategyBase(name=name, params=params)
-	par_df = run_backtrader(stock_df, strategy, bt_params, period=market_data_params.period)
+	par_df = _cached_backtrader(stock_df, strategy, bt_params, period=market_data_params.period)
 	if par_df.empty:
 		st.info("没有可展示的回测结果")
 		return
@@ -395,7 +404,7 @@ def render_single_symbol_strategy(name: str) -> None:
 	st.dataframe(ranked)
 	chart_metrics = ["score", *BACKTRADER_METRIC_COLUMNS]
 	bar = draw_result_bar(ranked[[*strategy.params, *chart_metrics]], n_scors=len(chart_metrics))
-	st_pyecharts(bar, height="500px")
+	st.echarts_chart(bar, height=500, alt="各参数组合的回测评分与绩效")
 
 
 CUSTOM_STRATEGY_RENDERERS = {
@@ -415,9 +424,13 @@ CUSTOM_STRATEGY_RENDERERS = {
 
 
 def main():
-	"""根据侧边栏选择分发到资产管理或策略回测。"""
-	if st.sidebar.radio("页面", ("策略回测", "资产管理")) == "资产管理":
+	"""根据侧边栏选择分发页面。"""
+	page = st.sidebar.radio("页面", ("策略回测", "资产管理", "策略管理"), key="app_page")
+	if page == "资产管理":
 		render_asset_management()
+		return
+	if page == "策略管理":
+		render_strategy_management({key: STRATEGY_LABELS.get(key, key) for key in strategy_dict})
 		return
 	name = st.sidebar.selectbox(
 		"strategy",
@@ -431,8 +444,7 @@ def main():
 	render_single_symbol_strategy(name)
 
 
-strategy_dict = load_strategy("src/config/strategy.yaml")
+strategy_dict = load_strategy(Path(__file__).resolve().parent / "src" / "config" / "strategy.yaml")
 
 if __name__ == "__main__":
 	main()
-

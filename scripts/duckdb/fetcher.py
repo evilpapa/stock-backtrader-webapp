@@ -1,4 +1,4 @@
-"""Batch Tushare daily-bar fetching and normalisation."""
+"""Prepare batches of DataHub bars for the configured storage targets."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def fetch_batches(
         for symbol in symbols:
             frame = payloads.get(symbol, pd.DataFrame())
             if frame.empty:
-                errors.append({"symbol": symbol, "error_type": "empty_data", "error": "Tushare 未返回行情数据"})
+                errors.append({"symbol": symbol, "error_type": "empty_data", "error": "DataHub 未返回行情数据"})
                 continue
             item = metadata[symbol]
             frame = frame.copy()
@@ -70,7 +70,7 @@ def fetch_batches(
             frame["asset_type"] = item.asset_type
             frame["period"] = period
             frame["dividend_type"] = dividend_type
-            frame["source"] = "tushare"
+            frame["source"] = frame.attrs.get("source") or "unknown"
             frame["ingested_at"] = ingested_at
             frame = frame.dropna(subset=["bar_time"])
             frames.append(frame[

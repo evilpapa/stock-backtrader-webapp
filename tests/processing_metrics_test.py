@@ -1,4 +1,6 @@
 import datetime
+import subprocess
+import sys
 import unittest
 
 import pandas as pd
@@ -11,6 +13,15 @@ from src.utils.schemas import BacktraderParams, StrategyBase
 
 class ProcessingMetricsTest(unittest.TestCase):
     """回测处理层输出指标的单元测试。"""
+
+    def test_processing_imports_without_loading_streamlit(self):
+        subprocess.run(
+            [sys.executable, "-c", (
+                "import sys; from src.utils import gen_stock_df, run_backtrader; "
+                "assert 'streamlit' not in sys.modules"
+            )],
+            check=True,
+        )
 
     def test_run_backtrader_includes_summary_metric_columns(self):
         """验证回测结果包含累计收益和卡玛比率等汇总列。"""

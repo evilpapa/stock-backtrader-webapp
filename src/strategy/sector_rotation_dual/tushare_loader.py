@@ -17,6 +17,8 @@ from typing import Protocol
 
 import pandas as pd
 
+from src.atomic_file import atomic_file
+from src.datahub.retry import retry_provider_query
 from src.utils.datahub_client import DataHubClient
 
 from .data import SectorRotationData
@@ -59,6 +61,8 @@ class TushareSectorRotationLoader:
 		sleep: float = 0.12,
 		retries: int = 10,
 	):
+		if retries < 1:
+			raise ValueError("retries 必须为正")
 		self.client = client or DataHubClient()
 		self.cache_dir = Path(cache_dir)
 		self.sleep = sleep
@@ -70,24 +74,22 @@ class TushareSectorRotationLoader:
 		path = self.cache_dir / f"{name}_{key}.pkl"
 		# 查询触及近期（单日 trade_date 或区间 end_date）不走缓存：
 		# 热榜 22:30 才终版、份额次日 8:30 才入库、行情区间末端可能尚未入库，缓存会固化半成品
-		fresh = self._recent(kw)
-		if cache and not fresh and path.exists():
-			return pickle.loads(path.read_bytes())
-		for i in range(self.retries):
+		use_cache = cache and not self._recent(kw)
+		if use_cache:
 			try:
-				# DataHubClient 和迁移期兼容客户端都提供统一 query；
-				# Loader 不再感知第三方 Pro 对象。
-				df = self.client.query(name, **kw)
-				break
-			except Exception:
-				if i == self.retries - 1:
-					raise
-				time.sleep(min(5 * 2**i, 60))  # 网络断开/限流时指数退避
+				return pickle.loads(path.read_bytes())
+			except (FileNotFoundError, EOFError, pickle.UnpicklingError):
+				pass
+		query_options = kw
+		if isinstance(self.client, DataHubClient) and not use_cache:
+			query_options = {**kw, "use_cache": False}
+		delays = (min(5 * 2**attempt, 60) for attempt in range(self.retries - 1))
+		df = retry_provider_query(lambda: self.client.query(name, **query_options), delays)
 		time.sleep(self.sleep)
 		df = pd.DataFrame() if df is None else df
-		if cache and not fresh:
-			self.cache_dir.mkdir(parents=True, exist_ok=True)
-			path.write_bytes(pickle.dumps(df))
+		if use_cache:
+			with atomic_file(path) as temporary:
+				temporary.write_bytes(pickle.dumps(df))
 		return df
 
 	def _call_range(self, name: str, start: str, end: str, **kw) -> pd.DataFrame:

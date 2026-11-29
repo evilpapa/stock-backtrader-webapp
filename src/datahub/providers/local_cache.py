@@ -57,8 +57,8 @@ class DuckDBCacheProvider(MarketDataProvider):
             return DataResult(pd.DataFrame(), self.name, DataKind.DAILY, request.request_id)
 
         placeholders = ", ".join("?" for _ in symbols)
-        clauses = [f"symbol IN ({placeholders})"]
-        params: list[Any] = list(symbols)
+        clauses = [f"symbol IN ({placeholders})", "lower(trim(dividend_type)) = ?"]
+        params: list[Any] = [*symbols, request.adjust.value]
         if request.start is not None:
             clauses.append("trade_date >= CAST(? AS DATE)")
             params.append(_date_value(request.start))

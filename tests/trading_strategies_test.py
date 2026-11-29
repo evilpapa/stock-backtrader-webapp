@@ -14,14 +14,14 @@ import numpy as np
 import pandas as pd
 
 from examples.strategy_execution import main, read_weights
-from src.strategy import BaseStrategy
+from src.strategy import BaseStrategy, MaStrategy
 from src.strategy.sector_rotation_dual import SectorRotationDualStrategy, make_mock_data
 from src.trading import ExecutionEngine, PaperBroker, PortfolioLedger, Quote
 from src.trading.strategies import (
     STRATEGIES, backtrader_targets, dual_rotation_latest_target, dual_rotation_targets, next_trade_date,
     run_backtrader_signals, timing_targets, to_backtrader_ohlcv, weight_targets, write_native_weights,
 )
-from src.trading.targets import target_weights
+from src.trading.targets import target_weights, validate_targets
 from src.utils.datahub_universe import StockUniverseSnapshot
 
 
@@ -98,20 +98,66 @@ class StrategyAdapterTest(unittest.TestCase):
             weight_targets("ma", {self.days[0]: {"000001.SZ": 1.2}}, self.days)
 
     def test_order_intents_include_risk_liquidation_without_future_fill(self):
-        class ForcedExit(BaseStrategy):
+        class ForcedExit(MaStrategy):
             def next(self):
                 if len(self) == 1:
-                    self._track_order(self.buy(size=100))
+                    order = self.buy(size=100)
+                    self._track_order(order)
+                    self._track_order(order)
                 elif len(self) == 3:
                     self._track_order(self.close())
         cerebro = bt.Cerebro(stdstats=False)
         cerebro.broker.setcash(10_000.)
         cerebro.adddata(bt.feeds.PandasData(dataname=self.prices["000001.SZ"].iloc[:3]), name="000001.SZ")
-        cerebro.addstrategy(ForcedExit)
+        cerebro.addstrategy(ForcedExit, maperiod=1)
         strategy = cerebro.run()[0]
         # Last exit has no future bar/fill, but must still be captured as cash.
         self.assertEqual(strategy.execution_order_history[str(self.days[2].date())]["sizes"]["000001.SZ"], 0)
         self.assertEqual(strategy.getposition().size, 100)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "targets.csv"
+            frame = strategy.export_execution_targets(self.days, path)
+            self.assertAlmostEqual(frame.iloc[0]["target_weight"], .1)
+            self.assertEqual(frame.iloc[0]["signal_date"], str(self.days[0].date()))
+            self.assertEqual(frame.iloc[0]["trade_date"], str(self.days[1].date()))
+            self.assertEqual(frame.iloc[1]["signal_date"], str(self.days[2].date()))
+            self.assertEqual(frame.iloc[1]["trade_date"], str(self.days[3].date()))
+            self.assertEqual(frame.iloc[1]["symbol"], "")
+            self.assertEqual(frame.iloc[1]["target_weight"], 0)
+            self.assertEqual(frame.iloc[1]["strategy_id"], "ma")
+            pd.testing.assert_frame_equal(pd.read_csv(path, keep_default_na=False), frame)
+
+    def test_completion_clears_only_the_matching_tracked_order(self):
+        class TwoFeedOrders(BaseStrategy):
+            def __init__(self):
+                super().__init__()
+                self.submitted = []
+                self.completions = []
+
+            def next(self):
+                if len(self) == 1:
+                    self.submitted = [self._track_order(self.buy(data=data, size=1)) for data in self.datas]
+
+            def notify_order(self, order):
+                super().notify_order(order)
+                if order.status == order.Completed:
+                    latest_ref = self.order.ref if self.order else None
+                    self.completions.append((order, latest_ref, tuple(self.pending_orders)))
+
+        cerebro = bt.Cerebro(stdstats=False)
+        for symbol, bars in self.prices.items():
+            cerebro.adddata(bt.feeds.PandasData(dataname=bars.iloc[:2]), name=symbol)
+        cerebro.addstrategy(TwoFeedOrders)
+
+        strategy = cerebro.run()[0]
+
+        latest_ref = strategy.submitted[-1].ref
+        self.assertEqual(len(strategy.completions), 2)
+        for (notification, _, _), submitted in zip(strategy.completions, strategy.submitted, strict=True):
+            self.assertIsNot(notification, submitted)
+            self.assertEqual(notification.ref, submitted.ref)
+        self.assertEqual(strategy.completions[0][1:], (latest_ref, (latest_ref,)))
+        self.assertEqual(strategy.completions[1][1:], (None, ()))
 
     def test_dual_native_overlap_is_added(self):
         day = self.days[0]
@@ -306,9 +352,10 @@ class StrategyAdapterTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 main(["generate", "--strategy", "ma", "--input", str(root / "manifest.json"),
                       "--calendar", str(root / "calendar.csv"), "--output", str(root / "targets.csv")])
-            frame = pd.read_csv(root / "targets.csv")
-            self.assertTrue(frame.symbol.eq("000001.SZ").all())
-            self.assertTrue(frame.signal_date.lt(frame.trade_date).all())
+            frame = validate_targets(pd.read_csv(root / "targets.csv"))
+            self.assertEqual(frame.symbol.iloc[0], "000001.SZ")
+            self.assertEqual(set(frame.symbol), {"000001.SZ", ""})
+            self.assertTrue(frame.loc[frame.symbol.eq("000001.SZ"), "target_weight"].gt(0).all())
 
 
 if __name__ == "__main__":

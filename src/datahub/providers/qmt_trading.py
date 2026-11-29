@@ -11,9 +11,9 @@ from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+from src.broker_contracts import BrokerEvent, OrderDisabled, OrderRequest
 from src.datahub.account_assets import AccountAssets, AssetPoint, Holding, holding_symbol
 from src.datahub.ticker import TickerMapper
-from src.trading.models import BrokerEvent, OrderDisabled, OrderRequest
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 STATUSES = {48: "submitted", 49: "submitted", 50: "submitted", 51: "cancel_pending",
@@ -167,11 +167,17 @@ class QmtTradingProvider:
             raise RuntimeError("QMT did not acknowledge cancellation")
 
     def poll(self):
-        orders = self.trader.query_stock_orders(self.account, cancelable_only=False, strategy_name="")
+        orders = self.read_orders()
         trades = self.trader.query_stock_trades(self.account, strategy_name="")
-        if orders is None or trades is None:
+        if trades is None:
             raise RuntimeError("incomplete broker query")
-        return [self.normalize("order", o) for o in orders] + [self.normalize("trade", t) for t in trades]
+        return orders + [self.normalize("trade", t) for t in trades]
+
+    def read_orders(self):
+        orders = self.trader.query_stock_orders(self.account, cancelable_only=False, strategy_name="")
+        if orders is None:
+            raise RuntimeError("incomplete broker order query")
+        return [self.normalize("order", order) for order in orders]
 
     def snapshot(self):
         asset = self.trader.query_stock_asset(self.account)
@@ -200,16 +206,22 @@ class QmtTradingProvider:
         self.started = False
 
 
+def create_test_account_trader(account_id: str, vk_url: str | None):
+    if not account_id:
+        raise ValueError("请指定 QMT 测试盘账户")
+    from bigqmt_signal_trader.xtquant_compat import BigQmtXtTrader
+
+    config = {"account_cache_fallback": False}
+    if vk_url:
+        config["url"] = vk_url
+    return BigQmtXtTrader(account_id=account_id, timeout_seconds=6, vk_config=config)
+
+
 def read_test_account_assets(account_id: str, *, vk_url: str | None = None, trader=None) -> AccountAssets:
     if not account_id:
         raise ValueError("请指定 QMT 测试盘账户")
     if trader is None:
-        from bigqmt_signal_trader.xtquant_compat import BigQmtXtTrader
-
-        config = {"account_cache_fallback": False}
-        if vk_url:
-            config["url"] = vk_url
-        trader = BigQmtXtTrader(account_id=account_id, timeout_seconds=6, vk_config=config)
+        trader = create_test_account_trader(account_id, vk_url)
     try:
         provider = QmtTradingProvider(account_id, trader=trader)
         provider.health()
