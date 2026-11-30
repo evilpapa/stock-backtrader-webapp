@@ -52,14 +52,16 @@ def atomic_file_batch(directory: Path) -> Iterator[StagedFiles]:
 
 
 @contextmanager
-def atomic_file(path: Path, *, replace: bool = True) -> Iterator[Path]:
-    """Yield a staging path and publish it, optionally keeping the first writer."""
+def atomic_file(path: Path, *, replace: bool = True, exist_ok: bool = True) -> Iterator[Path]:
+    """Yield a staging path and publish it, optionally keeping the first writer or raising if present."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{path.stem}-", dir=path.parent) as directory:
         staged = Path(directory) / f"artifact{path.suffix}"
         yield staged
         if replace:
             staged.replace(path)
-        else:
+        elif exist_ok:
             with suppress(FileExistsError):
                 os.link(staged, path)
+        else:
+            os.link(staged, path)

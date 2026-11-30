@@ -497,3 +497,13 @@
 
 - 在 `38000f2` 上修复全库扫描检出的两处剩余 SQLite 连接泄漏：`src/datahub/storage.py::SQLiteRepository.__init__()` 接入 `close_on_error((self.connection,))`，`src/trading/qmt_paper.py::submit_plan()` 改用 `with closing(sqlite3.connect(journal)) as db, db:`。
 - 新增 `tests/datahub_test.py`、`tests/qmt_paper_test.py` 专项释放回归及 `tests/architecture_test.py::test_sqlite_with_blocks_in_src_close_connections` AST 约束；定向回归通过 282 项及 28 项子测试，5 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-12-01 独立复审收尾与全量验证
+
+- 独立只读复审覆盖 `0a5b3ad..d09d690` 全部变更，无阻断问题（APPROVE），并吸收 5 项非阻断加固建议：
+  - `src/atomic_file.py::atomic_file()` 增加 `exist_ok: bool = True`，`scripts/preview_free_cash_flow_selection.py` 传入 `replace=False, exist_ok=False` 消除并发竞态静默丢弃；
+  - `src/strategy/_weights.py` 空目标保留原 `DatetimeIndex`；
+  - `src/trading/replay.py` 显式指定 JSON `encoding="utf-8"`；
+  - `tests/architecture_test.py::test_risk_package_is_independent_of_application_layers` 补充拦截 `..` 相对父包导入；
+  - `tests/free_cash_flow_test.py` 与 `tests/staged_archive_publish_test.py` 补充默认佣金差异、空索引类型与 `exist_ok=False` 回归。
+- 最终验证在隔离分支 `refactor/architecture-governance-v2` 完成：Python 3.13 全量离线测试套件、全量变更生产/脚本/示例文件 Pyrefly `basic` 检查、`git diff --check` 及干净 `git archive` 构建的 wheel 逐字节核验；主工作目录 `/data1/stock-backtrader-webapp` 未被修改，真实 QMT/Tushare/KDB-X 外部联调与待决策事项保持原边界。

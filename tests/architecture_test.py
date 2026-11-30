@@ -447,7 +447,7 @@ def test_risk_package_is_independent_of_application_layers():
         (module.relative_to(SOURCE_ROOT.parent).as_posix(), name)
         for module in (SOURCE_ROOT / "risk").rglob("*.py")
         for name in _imports(module)
-        if name.split(".")[0] not in allowed
+        if name.startswith("..") or name.split(".")[0] not in allowed
     }
     assert not violations
 

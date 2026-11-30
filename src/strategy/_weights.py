@@ -20,7 +20,7 @@ def backtest_weights(
     """
     dates = sorted(targets)
     if not dates:
-        return pd.DataFrame(columns=["return", "turnover"], dtype=float)
+        return pd.DataFrame(index=returns.index[:0], columns=["return", "turnover"], dtype=float)
 
     out_ret = pd.Series(np.nan, index=returns.index, dtype=float)
     turnover = pd.Series(0.0, index=returns.index, dtype=float)

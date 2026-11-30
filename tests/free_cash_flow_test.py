@@ -206,15 +206,21 @@ class WeightAndBacktestTest(unittest.TestCase):
         np.testing.assert_allclose(result["return"].to_numpy(), [0.1, 0.1, 0.1, 0, 0])
         self.assertEqual(result["turnover"].loc[idx[3]], 2.0)
 
-        from src.strategy.turnover_stability import backtest_weights as ts_backtest_weights
+        from src.strategy.turnover_stability import DEFAULT_COMMISSION, backtest_weights as ts_backtest_weights
 
         pd.testing.assert_frame_equal(
             backtest_weights(returns, targets, commission=0.001),
             ts_backtest_weights(returns, targets, commission=0.001),
         )
+        pd.testing.assert_frame_equal(
+            backtest_weights(returns, targets, commission=DEFAULT_COMMISSION),
+            ts_backtest_weights(returns, targets),
+        )
+        self.assertGreater(result["return"].iloc[0], ts_backtest_weights(returns, targets)["return"].iloc[0])
         empty = backtest_weights(returns, {})
         self.assertTrue(empty.empty)
         self.assertEqual(list(empty.columns), ["return", "turnover"])
+        self.assertIsInstance(empty.index, pd.DatetimeIndex)
 
     def test_load_daily_table_raises_file_not_found_for_missing_cache(self):
         from tempfile import TemporaryDirectory

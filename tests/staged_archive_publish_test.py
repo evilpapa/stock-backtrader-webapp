@@ -314,3 +314,15 @@ def test_write_targets_and_native_weights_preserve_existing_file_on_write_failur
     with pytest.raises(OSError, match="disk full"):
         write_native_weights({"2026-11-20": {"000001.SZ": 1.0}}, native_file)
     assert native_file.read_text(encoding="utf-8") == "original_native\n"
+
+
+def test_atomic_file_exist_ok_false_raises_without_overwriting(tmp_path):
+    from src.atomic_file import atomic_file
+
+    target = tmp_path / "selection.csv"
+    target.write_text("existing\n", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        with atomic_file(target, replace=False, exist_ok=False) as staged:
+            staged.write_text("new\n", encoding="utf-8")
+    assert target.read_text(encoding="utf-8") == "existing\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["selection.csv"]

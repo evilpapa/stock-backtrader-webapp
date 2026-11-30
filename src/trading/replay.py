@@ -163,6 +163,10 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
             pd.DataFrame(final["positions"]).to_csv(batch.path("latest_holdings.csv"), index=False)
             pd.DataFrame(batches).to_csv(batch.path("rebalances.csv"), index=False)
             frame.to_csv(batch.path("nav.csv"), index=False)
-            batch.path("data_versions.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n")
-            batch.path("metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
+            batch.path("data_versions.json").write_text(
+                json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+            )
+            batch.path("metrics.json").write_text(
+                json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+            )
         return metrics

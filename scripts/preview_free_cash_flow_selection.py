@@ -45,7 +45,7 @@ def main():
     output.index.name = 'symbol'
     if args.output.exists():
         raise FileExistsError(f'为避免覆盖已有数据，请指定新输出文件: {args.output}')
-    with atomic_file(args.output, replace=False) as staged:
+    with atomic_file(args.output, replace=False, exist_ok=False) as staged:
         output.to_csv(staged)
     print(f'仅研究用途，行情及财务可见截止日 {cutoff.date()}，候选池 {len(pool)}，选中 {len(output)}；未生成订单')
     print(output.to_string())
