@@ -9,10 +9,13 @@ def split_data(df: pd.DataFrame) -> tuple[list[str], list[list[float]], pd.Serie
 	y_data = df[["开盘", "收盘", "最低", "最高"]].values.tolist()
 	df_close = df["收盘"]
 
-	df["index"] = df.index
 	# 成交量柱使用涨跌标记区分颜色，pyecharts 需要把该标记放在数据维度中。
-	df["rise"] = df[["开盘", "收盘"]].apply(lambda x: 1 if x.iloc[0] > x.iloc[1] else -1, axis=1)
-	y_vol = df[["index", "成交量", "rise"]].values.tolist()
+	volume = pd.DataFrame({
+		"index": df.index,
+		"成交量": df["成交量"],
+		"rise": df["开盘"].gt(df_close).map({True: 1, False: -1}),
+	})
+	y_vol = volume.values.tolist()
 	return x_data, y_data, df_close, y_vol
 
 

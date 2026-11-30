@@ -22,6 +22,7 @@ from src.frames.summary import (
 	_max_drawdown_from_row,
 	_ratio_from_row,
 )
+from src.strategy_catalog import APP_STRATEGIES, STRATEGIES
 from src.strategy_evaluation import evaluate_returns
 from src.utils.datahub_universe import StockUniverseSnapshot
 from src.utils.load import load_strategy
@@ -83,12 +84,14 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 
 	def test_single_symbol_page_caches_data_and_backtest_by_input(self):
 		prices = _make_small_cap_bar(100.0, 0.01)
+		prices["date"] += pd.Timedelta(hours=15)
 		app._cached_stock_df.clear()
 		app._cached_backtrader.clear()
 		self.addCleanup(app._cached_stock_df.clear)
 		self.addCleanup(app._cached_backtrader.clear)
 		with (
 			patch("src.utils.processing.DataHubClient.history_ohlcv", return_value=prices) as fetch,
+			patch("src.utils.processing.DataHubClient.close") as close,
 			patch("src.utils.processing.evaluate_returns", wraps=evaluate_returns) as evaluate,
 		):
 			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
@@ -109,6 +112,7 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 			page.button[0].click().run()
 			self.assertFalse(page.exception)
 			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 4))
+			close.assert_called_once_with()
 
 	def test_backtest_result_renderers_preserve_native_chart_options(self):
 		def render_results():
@@ -139,32 +143,32 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 	def test_all_yaml_strategies_have_valid_dispatch_and_labels(self):
 		"""每个配置在 strategy.yaml 的策略都必须有对应自定义页面或有效单标的策略类。"""
 		yaml_strategies = load_strategy("src/config/strategy.yaml")
-		expected_strategies = {
-			"Ma",
-			"MaCross",
-			"EtfMomentum",
-			"QbEtfMomentum",
-			"LeadingRotation",
-			"SectorRotation",
-			"Small2",
-			"MysteriousSpiral",
-			"TurtleTrading",
-			"SectorRotationDual",
-			"FreeCashFlow",
-			"MicroCapTimingPlus",
-			"TurnoverStability",
-			"IntradayAllFactor",
-			"IndexTiming",
-		}
-		self.assertTrue(expected_strategies.issubset(yaml_strategies.keys()))
+		self.assertEqual(set(yaml_strategies), set(APP_STRATEGIES))
+		self.assertEqual(set(yaml_strategies), set(app.STRATEGY_LABELS))
+		self.assertLessEqual(set(app.CUSTOM_STRATEGY_RENDERERS), set(yaml_strategies))
 		strategy_module = import_module("src.strategy")
-		for key in yaml_strategies:
-			self.assertIn(key, app.STRATEGY_LABELS)
+		for key, definition in APP_STRATEGIES.items():
+			self.assertEqual(definition.strategy_id in STRATEGIES, definition.kind is not None)
 			if key not in app.CUSTOM_STRATEGY_RENDERERS:
-				self.assertTrue(
-					hasattr(strategy_module, f"{key}Strategy"),
-					f"{key} 既未注册自定义页面，也未在 src.strategy 中找到 {key}Strategy",
-				)
+				self.assertEqual(definition.class_name, f"{key}Strategy")
+				self.assertTrue(hasattr(strategy_module, f"{key}Strategy"))
+
+	def test_strategy_pages_show_the_preserved_profile_identity_and_labels(self):
+		with (
+			patch("src.utils.processing.DataHubClient.history_ohlcv", return_value=_make_small_cap_bar(100.0, 0.01)),
+			patch("src.frames.strategy_management.load_profiles", side_effect=lambda defaults, path: defaults),
+			patch("src.frames.strategy_management.portfolio_accounts", return_value={}),
+		):
+			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
+			self.assertFalse(page.exception)
+			self.assertIn("Small2 · 全市场小市值选股", page.sidebar.selectbox[0].options)
+			page.sidebar.radio(key="app_page").set_value("策略管理").run()
+			self.assertFalse(page.exception)
+			profiles = page.selectbox(key="managed_strategy")
+			self.assertIn("量稳换手率(STR/SCR) · turnover_stability", profiles.options)
+			profiles.set_value("small_cap").run()
+			self.assertFalse(page.exception)
+			self.assertEqual(page.subheader[0].value, "全市场小市值选股")
 
 	def test_summary_metric_parsers_handle_research_and_backtrader_schemas(self):
 		"""摘要卡片字段解析需兼容研究脚本（中文简称）与 Backtrader 输出。"""

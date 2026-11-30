@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import backtrader as bt
 import numpy as np
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.strategy import CustomAnalyzer
 from src.strategy import EqualWeightStrategy
 from src.strategy import JustBuyHoldStrategy
@@ -463,21 +463,21 @@ def save_results(
 	risk_summary_df: pd.DataFrame | None = None,
 ) -> None:
 	"""保存回测结果、收益、回撤、权重、调仓明细和风控结果文件。"""
-	# 将绩效、收益、回撤、权重和调仓明细统一导出为 UTF-8 BOM CSV，方便 Excel 打开。
-	os.makedirs(output_dir, exist_ok=True)
-	metrics_df.to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
-	returns_df.to_csv(output_dir / "daily_returns.csv", index=False, encoding="utf-8-sig")
-	cumulative_df.to_csv(output_dir / "cumulative_returns.csv", index=False, encoding="utf-8-sig")
-	drawdown_df.to_csv(output_dir / "drawdowns.csv", index=False, encoding="utf-8-sig")
-	weights_df.to_csv(output_dir / "daily_weights.csv", index=False, encoding="utf-8-sig")
-	if selection_frequency_df is not None:
-		selection_frequency_df.to_csv(output_dir / "selection_frequency.csv", index=False, encoding="utf-8-sig")
-	if rebalance_detail_df is not None:
-		rebalance_detail_df.to_csv(output_dir / "rebalance_details.csv", index=False, encoding="utf-8-sig")
-	if risk_events_df is not None:
-		risk_events_df.to_csv(output_dir / "risk_events.csv", index=False, encoding="utf-8-sig")
-	if risk_summary_df is not None:
-		risk_summary_df.to_csv(output_dir / "risk_summary.csv", index=False, encoding="utf-8-sig")
+	# 所有文件在同一暂存目录写完后再按次序原子替换，绩效表最后发布。
+	with atomic_file_batch(Path(output_dir)) as batch:
+		if selection_frequency_df is not None:
+			selection_frequency_df.to_csv(batch.path("selection_frequency.csv"), index=False, encoding="utf-8-sig")
+		if rebalance_detail_df is not None:
+			rebalance_detail_df.to_csv(batch.path("rebalance_details.csv"), index=False, encoding="utf-8-sig")
+		if risk_events_df is not None:
+			risk_events_df.to_csv(batch.path("risk_events.csv"), index=False, encoding="utf-8-sig")
+		if risk_summary_df is not None:
+			risk_summary_df.to_csv(batch.path("risk_summary.csv"), index=False, encoding="utf-8-sig")
+		weights_df.to_csv(batch.path("daily_weights.csv"), index=False, encoding="utf-8-sig")
+		drawdown_df.to_csv(batch.path("drawdowns.csv"), index=False, encoding="utf-8-sig")
+		returns_df.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+		cumulative_df.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+		metrics_df.to_csv(batch.path("performance_metrics.csv"), index=False, encoding="utf-8-sig")
 
 
 def build_risk_frames(strategy_result) -> tuple[pd.DataFrame, pd.DataFrame]:

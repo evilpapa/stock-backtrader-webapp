@@ -73,18 +73,18 @@ def load_etf_momentum_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> EtfMomen
 	risk_summary_path = output_dir / "risk_summary.csv"
 	returns = pd.read_csv(output_dir / RESULT_FILES["returns"], encoding="utf-8-sig")
 	metrics = pd.read_csv(output_dir / RESULT_FILES["metrics"], encoding="utf-8-sig")
+	cumulative = pd.read_csv(output_dir / RESULT_FILES["cumulative"], encoding="utf-8-sig")
+	drawdown = pd.read_csv(output_dir / RESULT_FILES["drawdown"], encoding="utf-8-sig")
+	if metrics.empty and returns.empty and cumulative.empty:
+		raise ValueError(f"ETF 动量结果归档为空: {output_dir}")
 	return EtfMomentumFrames(
-		metrics=restore_metric_scores(metrics, returns),
+		metrics=restore_metric_scores(metrics, returns) if not returns.empty else metrics,
 		returns=returns,
-		cumulative=pd.read_csv(output_dir / RESULT_FILES["cumulative"], encoding="utf-8-sig"),
-		drawdown=pd.read_csv(output_dir / RESULT_FILES["drawdown"], encoding="utf-8-sig"),
+		cumulative=cumulative,
+		drawdown=drawdown,
 		weights=read_result_detail(output_dir / RESULT_FILES["weights"]),
-		risk_events=(
-			pd.read_csv(risk_events_path, encoding="utf-8-sig") if risk_events_path.exists() else None
-		),
-		risk_summary=(
-			pd.read_csv(risk_summary_path, encoding="utf-8-sig") if risk_summary_path.exists() else None
-		),
+		risk_events=read_result_detail(risk_events_path) if risk_events_path.exists() else None,
+		risk_summary=read_result_detail(risk_summary_path) if risk_summary_path.exists() else None,
 	)
 
 

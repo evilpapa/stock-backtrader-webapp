@@ -5,7 +5,7 @@ Tushare Pro 与 XtQuant 的 SDK 只在 ``providers`` 适配器中出现。
 """
 
 from .config import DataHubConfig, load_config
-from .bootstrap import create_service
+from .bootstrap import create_repository_service, create_service
 from .exceptions import (
     DataHubError,
     DataSourceTimeout,
@@ -70,4 +70,5 @@ __all__ = [
     "UnsupportedDataKind",
     "load_config",
     "create_service",
+    "create_repository_service",
 ]

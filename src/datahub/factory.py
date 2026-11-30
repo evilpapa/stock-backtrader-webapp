@@ -8,6 +8,7 @@ from .config import DataHubConfig
 from .provider import MarketDataProvider
 from .providers.tushare import TushareProvider
 from .providers.xtquant import XtQuantProvider
+from .resource_lifecycle import close_on_error
 
 
 class ProviderFactory:
@@ -49,7 +50,8 @@ class ProviderFactory:
     @classmethod
     def create_enabled(cls, config: DataHubConfig) -> dict[str, MarketDataProvider]:
         result = {}
-        for name, values in config.providers.items():
-            if values.get("enabled", True):
-                result[name] = cls.create(name, config)
+        with close_on_error(result.values()):
+            for name, values in config.providers.items():
+                if values.get("enabled", True):
+                    result[name] = cls.create(name, config)
         return result

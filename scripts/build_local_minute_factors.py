@@ -10,12 +10,11 @@ if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.datahub.local_minute_repository import LocalMinuteRepository
+from src.datahub import create_repository_service
 from src.datahub.duckdb_frames import frame_exists, frame_paths, matches_frame_hash, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind, DataRequest
-from src.datahub.router import DataRouter
-from src.datahub.service import MarketDataService
 from src.strategy.intraday_factors import daily_factors
-from src.strategy.intraday_artifacts import LEGACY_MINUTE_BUILDER_SHA256, sha
+from src.strategy.intraday_artifacts import matches_intraday_code_version, sha
 
 
 def normalize_bars(raw):
@@ -49,9 +48,9 @@ def main():
     builder_hash = sha(Path(__file__))
     repo_hash = sha(Path('src/datahub/local_minute_repository.py'))
     snapshot_hash = sha(snapshots)
-    local = MarketDataService(DataRouter({}), repository=LocalMinuteRepository(args.input_dir))
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    local = create_repository_service(LocalMinuteRepository(args.input_dir))
     try:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
         for i, day in enumerate(days, 1):
             name = day.strftime('%Y%m%d'); path = args.output_dir/(name+'.duckdb'); meta_path = path.with_suffix('.json')
             request = DataRequest(symbols=tuple(symbols), start=day, end=day, frequency='1m', adjust='none')
@@ -61,8 +60,9 @@ def main():
             expected = {'input_sha256':version, 'implementation_sha256':implementation, 'builder_sha256':builder_hash, 'repository_sha256':repo_hash, 'snapshot_sha256':snapshot_hash, 'symbols':symbols}
             if frame_exists(path) and meta_path.exists():
                 meta = json.loads(meta_path.read_text())
-                if (all(meta.get(k) == expected[k] for k in ('input_sha256', 'implementation_sha256', 'repository_sha256', 'symbols'))
-                        and meta.get('builder_sha256') in (builder_hash, LEGACY_MINUTE_BUILDER_SHA256)
+                if (all(meta.get(k) == expected[k] for k in ('input_sha256', 'implementation_sha256', 'symbols'))
+                        and matches_intraday_code_version('src/datahub/local_minute_repository.py', meta.get('repository_sha256', ''))
+                        and matches_intraday_code_version('scripts/build_local_minute_factors.py', meta.get('builder_sha256', ''))
                         and matches_frame_hash(snapshots, meta.get('snapshot_sha256', ''))
                         and matches_frame_hash(path, meta.get('output_sha256', ''))):
                     print(f'{i}/{len(days)} {name} 缓存 股票日={meta["rows"]}', flush=True); continue

@@ -7,6 +7,7 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 
+from src.asset_qmt_config import QmtAssetConfig
 from src.datahub.account_assets import (
     SHANGHAI,
     AccountAssets,
@@ -16,10 +17,9 @@ from src.datahub.account_assets import (
     save_account_assets,
 )
 from src.datahub.holding_risk import GRADE_ORDER, PRESETS, account_drawdown, evaluate_holding
-from src.datahub.providers.qmt_trading import read_test_account_assets
+from src.datahub.providers.qmt_trading import open_test_account
 from src.datahub.providers.tonghuashun_ledger import fetch_live_accounts
 from src.trading.liquidation import liquidation_statuses, reconcile_qmt_liquidations
-from src.trading.qmt_paper import SIMULATED_ACCOUNT_ID
 
 from .holding_actions import ACTION_KEY, FLASH_KEY, configure_stop, confirm_liquidation, select_holding_action
 
@@ -192,12 +192,23 @@ def _render_holdings(account: AccountAssets):
             confirm_liquidation(account, holding)
 
 
+def _refresh_test_assets(config: QmtAssetConfig) -> bool:
+    with open_test_account(config.account_id, vk_url=config.vk_url) as provider:
+        snapshot = provider.read_test_assets()
+        save_account_assets([snapshot])
+        try:
+            reconcile_qmt_liquidations(snapshot, provider=provider)
+        except Exception:
+            return False
+    return True
+
+
 def render_asset_management():
     st.title("资产管理")
     selected = st.radio("账户类型", ("实盘", "测试盘"), horizontal=True)
     source = "live" if selected == "实盘" else "test"
     live_token = os.getenv("ASSET_THS_MCP_TOKEN")
-    test_account = os.getenv("ASSET_QMT_TEST_ACCOUNT_ID", SIMULATED_ACCOUNT_ID).strip()
+    test_config = QmtAssetConfig.from_env()
     st.caption("同花顺投资账本 MCP" if source == "live" else "QMT 测试账户")
     if st.button("刷新资产与持仓", key=f"refresh_assets_{source}"):
         if source == "live" and not live_token:
@@ -207,16 +218,14 @@ def render_asset_management():
                 with st.spinner("正在查询账户数据…"):
                     if source == "live":
                         snapshots = asyncio.run(fetch_live_accounts(live_token))
+                        save_account_assets(snapshots)
+                        updated, reconciled = bool(snapshots), True
                     else:
-                        snapshots = [read_test_account_assets(test_account, vk_url=os.getenv("ASSET_QMT_TEST_VK_URL"))]
-                    save_account_assets(snapshots)
-                if snapshots:
+                        updated, reconciled = True, _refresh_test_assets(test_config)
+                if updated:
                     st.success("资产和持仓已更新。")
-                    if source == "test":
-                        try:
-                            reconcile_qmt_liquidations(snapshots[0])
-                        except Exception:
-                            st.warning("QMT 清仓委托状态暂未更新，请在交易端核对。")
+                    if not reconciled:
+                        st.warning("QMT 清仓委托状态暂未更新，请在交易端核对。")
                 else:
                     st.info("同花顺投资账本未返回股票账户。")
             except TimeoutError:
@@ -236,7 +245,7 @@ def render_asset_management():
         st.error("无法读取本地资产快照。")
         return
     if source == "test":
-        accounts = [account for account in accounts if account.account_key == test_account]
+        accounts = [account for account in accounts if account.account_key == test_config.account_id]
     if not accounts:
         st.info("当前没有已同步的账户数据。")
         return

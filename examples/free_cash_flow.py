@@ -5,13 +5,14 @@
     uv run python -m scripts.fetch_free_cash_flow_data
     uv run python -m examples.free_cash_flow
 
-结果保存在 examples/free_cash_flow/。本脚本只读取本地缓存并执行回测，不会下单。
+结果保存在 examples/free_cash_flow/。官方指数成分缓存缺失时通过 DataHub 获取，本脚本不会下单。
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -50,8 +51,9 @@ def index_members(code: str) -> pd.DataFrame:
     if not frame_exists(path):
         from src.utils.datahub_client import DataHubClient
 
-        client = DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))
-        write_frame(path, client.query("index_weight", index_code=code, start_date="20130101", end_date="20261231"))
+        with closing(DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))) as client:
+            members = client.query("index_weight", index_code=code, start_date="20130101", end_date="20261231")
+        write_frame(path, members)
     frame = read_frame(path)
     frame["trade_date"] = pd.to_datetime(frame["trade_date"])
     return frame

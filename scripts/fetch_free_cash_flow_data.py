@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -102,17 +103,17 @@ def main() -> None:
     parser.add_argument("--last-period", default="2026-09-30")
     parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
-    client = DataHubClient(token=os.environ["TUSHARE_TOKEN"])
-    fetch_reference(client, args.start, args.end)
-    fetch_financials(client, args.first_period, args.last_period)
-    dates = fetch_daily_dates(client, args.start, args.end)
-    jobs = [(api, d) for d in dates for api in DAILY_APIS if not frame_exists(DAILY_RAW_DIR / api / f"{d}.duckdb")]
-    print("daily jobs", len(jobs), flush=True)
-    with ThreadPoolExecutor(args.workers) as pool:
-        for i, _ in enumerate(pool.map(lambda j: fetch_one(client, *j), jobs)):
-            if i % 300 == 0:
-                print(f"{i}/{len(jobs)}", flush=True)
-    print("DONE")
+    with closing(DataHubClient(token=os.environ["TUSHARE_TOKEN"])) as client:
+        fetch_reference(client, args.start, args.end)
+        fetch_financials(client, args.first_period, args.last_period)
+        dates = fetch_daily_dates(client, args.start, args.end)
+        jobs = [(api, d) for d in dates for api in DAILY_APIS if not frame_exists(DAILY_RAW_DIR / api / f"{d}.duckdb")]
+        print("daily jobs", len(jobs), flush=True)
+        with ThreadPoolExecutor(args.workers) as pool:
+            for i, _ in enumerate(pool.map(lambda j: fetch_one(client, *j), jobs)):
+                if i % 300 == 0:
+                    print(f"{i}/{len(jobs)}", flush=True)
+        print("DONE")
 
 
 if __name__ == "__main__":

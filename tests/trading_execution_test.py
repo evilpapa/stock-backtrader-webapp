@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -63,7 +64,8 @@ class ExecutionTest(unittest.TestCase):
         self.assertEqual(state["positions"][0]["sellable"], 0)
         self.assertAlmostEqual(state["cash"], 1000 - 99000 * .0000854)
         self.engine.sync()
-        self.assertEqual(self.ledger.db.execute("SELECT COUNT(*) FROM fills").fetchone()[0], 1)
+        fills, _ = self.ledger.read_activity()
+        self.assertEqual(len(fills.rows), 1)
         self.rebalance()
         self.assertEqual(len(self.broker.requests), 1)
 
@@ -376,8 +378,23 @@ class DataHubExecutionTest(unittest.TestCase):
             self.assertEqual(metrics["fills"], 1)
             self.assertEqual(metrics["unresolved_orders"], 0)
             self.assertAlmostEqual(metrics["final_equity"], 9995.)
+            self.assertEqual((root / "out/fills.csv").read_text().splitlines()[0],
+                             "account,trade_date,trade_id,client_id,quantity,price,fee,symbol")
+            self.assertEqual((root / "out/corporate_action_proxies.csv").read_text(),
+                             "id,account,strategy,day,detail\n")
             with self.assertRaisesRegex(ValueError, "already"):
                 run_replay(root / "targets.csv", root / "prices", root / "out")
+            closed = []
+            with (
+                patch("src.trading.replay.create_repository_service") as service,
+                patch("src.trading.replay.PortfolioLedger") as ledger,
+                patch("src.trading.replay.ExecutionEngine", side_effect=RuntimeError("failed to open engine")),
+                self.assertRaisesRegex(RuntimeError, "failed to open engine"),
+            ):
+                ledger.return_value.close.side_effect = lambda: closed.append("ledger")
+                service.return_value.close.side_effect = lambda: closed.append("service")
+                run_replay(root / "targets.csv", root / "prices", root / "failed")
+            self.assertEqual(closed, ["ledger", "service"])
 
 
 if __name__ == "__main__":

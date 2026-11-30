@@ -5,15 +5,21 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.datahub import DataKind, DataRequest, DuckDBRepository, create_service
 from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, read_frame
+from src.index_timing import DEFAULT_INDEX_TIMING_PARAMS, IndexTimingParams
+from src.index_timing import backtest_period as backtest_index_period
+from src.index_timing import build_signals as build_index_timing_signals
+from src.index_timing import summarize as summarize_index_timing
 from src.strategy.free_cash_flow import (
 	FACTORS as FCF_FACTORS,
 	FreeCashFlowParams,
@@ -56,7 +62,8 @@ from src.utils.intraday_all_factor_backtest import (
 	DEFAULT_OUTPUT_DIR as DEFAULT_INTRADAY_BACKTEST_DIR,
 	DEFAULT_REFERENCE_DIR,
 	DEFAULT_SNAPSHOTS_PATH,
-	execute_intraday_backtest,
+	calculate_intraday_backtest,
+	write_intraday_backtest_results,
 )
 from src.utils.micro_cap_data import build_timing_dataset
 from src.utils.schemas import DataSourceParams
@@ -150,6 +157,23 @@ def _read_csv_safe(path: Path, **kwargs) -> pd.DataFrame:
 		return pd.DataFrame()
 
 
+def _indexed_result_frame(table: pd.DataFrame | pd.Series) -> pd.DataFrame:
+	frame = table.rename_axis(table.index.name or "Unnamed: 0").reset_index()
+	frame.columns = frame.columns.map(str)
+	if frame.empty:
+		frame = frame.astype(object)
+	return frame.rename_axis(None, axis="columns")
+
+
+def _normalize_metric_frame(metrics: pd.DataFrame) -> pd.DataFrame:
+	return metrics.mask(metrics.isna() | metrics.eq(""), np.nan).infer_objects()
+
+
+def _require_non_empty_archive(label: str, path: Path, *tables: pd.DataFrame) -> None:
+	if all(table.empty for table in tables):
+		raise ValueError(f"{label}结果归档为空: {path}")
+
+
 # ---------------------------------------------------------------------------
 # 1. 双轮配置行业 ETF 策略 (SectorRotationDual)
 # ---------------------------------------------------------------------------
@@ -185,6 +209,7 @@ def load_sector_rotation_dual_results(
 	weights = _normalize_date_frame(_read_csv_safe(weights_path))
 	pool = _read_csv_safe(output_dir / "pool.csv")
 	nav_df = _normalize_date_frame(_read_csv_safe(output_dir / "nav.csv"))
+	_require_non_empty_archive("双轮行业 ETF ", output_dir, metrics, weights, nav_df)
 	drawdown_df = _drawdown_frame_from_nav(nav_df)
 	if not metrics.empty and not nav_df.empty:
 		metrics = _restore_scores_from_nav(metrics, nav_df, name_col="策略", periods_per_year=52)
@@ -223,20 +248,14 @@ def run_sector_rotation_dual_backtest(
 	timeout = float(data_source_params.tushare_timeout) if data_source_params else 30.0
 
 	output_dir.mkdir(parents=True, exist_ok=True)
-	client = DataHubClient(token=token, timeout=timeout)
-	try:
+	with closing(DataHubClient(token=token, timeout=timeout)) as client:
 		loader = TushareSectorRotationLoader(client)
-		pool_path = output_dir / "pool.csv"
-		if refresh_pool or not pool_path.exists():
-			pool = loader.build_pool(end_str, top_k_per_industry=int(top_k))
-			pool.to_csv(pool_path, index=False, encoding="utf-8-sig")
-		else:
-			pool = pd.read_csv(pool_path)
+		pool = loader.load_pool(
+			end_str, output_dir / "pool.csv", top_k_per_industry=int(top_k), refresh=refresh_pool, encoding="utf-8-sig"
+		)
 
 		heat_source = None if heat == "none" else heat
 		data = loader.load(pool, start_date.replace("-", ""), end_str.replace("-", ""), heat=heat_source)
-	finally:
-		client.close()
 
 	strategy = SectorRotationDualStrategy(
 		top_n=int(top_n),
@@ -272,9 +291,10 @@ def run_sector_rotation_dual_backtest(
 	drawdown_df = _drawdown_frame_from_nav(nav_df)
 	weights_df = _normalize_date_frame(res.weights.reset_index())
 
-	table.to_csv(output_dir / "summary.csv", encoding="utf-8-sig")
-	res.weights.to_csv(output_dir / "weights.csv", encoding="utf-8-sig")
-	nav_df.to_csv(output_dir / "nav.csv", index=False, encoding="utf-8-sig")
+	with atomic_file_batch(output_dir) as batch:
+		res.weights.to_csv(batch.path("weights.csv"), encoding="utf-8-sig")
+		nav_df.to_csv(batch.path("nav.csv"), index=False, encoding="utf-8-sig")
+		table.to_csv(batch.path("summary.csv"), encoding="utf-8-sig")
 
 	return SectorRotationDualFrames(
 		metrics=metrics,
@@ -331,29 +351,27 @@ def discover_free_cash_flow_account_dirs(base_dir: Path = DEFAULT_FREE_CASH_FLOW
 	return dirs
 
 
-def load_free_cash_flow_results(output_dir: Path = DEFAULT_FREE_CASH_FLOW_DIR) -> FreeCashFlowFrames | None:
-	"""加载已保存的增强型自由现金流策略结果。"""
-	metrics_path = output_dir / "performance_metrics.csv"
-	cumulative_path = output_dir / "cumulative_returns.csv"
-	if not metrics_path.exists() or not cumulative_path.exists():
-		return None
-
-	metrics = _read_csv_safe(metrics_path)
+def _free_cash_flow_frames(
+	*,
+	metrics: pd.DataFrame,
+	cumulative: pd.DataFrame,
+	yearly: pd.DataFrame,
+	groups: pd.DataFrame,
+	holdings: pd.DataFrame,
+	pool_size: pd.DataFrame,
+	official_overlap: pd.DataFrame,
+) -> FreeCashFlowFrames:
+	metrics = _normalize_metric_frame(metrics)
 	if not metrics.empty and "策略" not in metrics.columns:
 		metrics = metrics.rename(columns={metrics.columns[0]: "策略"})
-	cumulative = _normalize_date_frame(_read_csv_safe(cumulative_path))
+	cumulative = _normalize_date_frame(cumulative)
 	drawdown = _drawdown_frame_from_nav(cumulative)
 	metrics = _restore_scores_from_nav(metrics, cumulative, name_col="策略", periods_per_year=252)
 
-	yearly = _read_csv_safe(output_dir / "yearly_returns.csv")
 	if not yearly.empty and yearly.columns[0] in {"trade_date", "Unnamed: 0"}:
 		yearly = yearly.rename(columns={yearly.columns[0]: "年份"})
-	groups = _read_csv_safe(output_dir / "group_annual_returns.csv")
 	if not groups.empty and groups.columns[0] == "Unnamed: 0":
 		groups = groups.rename(columns={"Unnamed: 0": "因子"})
-	holdings = _read_csv_safe(output_dir / "enhanced_holdings.csv")
-	pool_size = _normalize_date_frame(_read_csv_safe(output_dir / "pool_size.csv"))
-	overlap = _normalize_date_frame(_read_csv_safe(output_dir / "official_overlap.csv"))
 
 	return FreeCashFlowFrames(
 		metrics=metrics,
@@ -362,8 +380,28 @@ def load_free_cash_flow_results(output_dir: Path = DEFAULT_FREE_CASH_FLOW_DIR) -
 		yearly=yearly,
 		groups=groups,
 		holdings=holdings,
-		pool_size=pool_size,
-		official_overlap=overlap,
+		pool_size=_normalize_date_frame(pool_size),
+		official_overlap=_normalize_date_frame(official_overlap),
+	)
+
+
+def load_free_cash_flow_results(output_dir: Path = DEFAULT_FREE_CASH_FLOW_DIR) -> FreeCashFlowFrames | None:
+	"""加载已保存的增强型自由现金流策略结果。"""
+	metrics_path = output_dir / "performance_metrics.csv"
+	cumulative_path = output_dir / "cumulative_returns.csv"
+	if not metrics_path.exists() or not cumulative_path.exists():
+		return None
+	metrics = _read_csv_safe(metrics_path)
+	cumulative = _read_csv_safe(cumulative_path)
+	_require_non_empty_archive("自由现金流", output_dir, metrics, cumulative)
+	return _free_cash_flow_frames(
+		metrics=metrics,
+		cumulative=cumulative,
+		yearly=_read_csv_safe(output_dir / "yearly_returns.csv"),
+		groups=_read_csv_safe(output_dir / "group_annual_returns.csv"),
+		holdings=_read_csv_safe(output_dir / "enhanced_holdings.csv"),
+		pool_size=_read_csv_safe(output_dir / "pool_size.csv"),
+		official_overlap=_read_csv_safe(output_dir / "official_overlap.csv"),
 	)
 
 
@@ -376,13 +414,15 @@ def load_free_cash_flow_account_results(account_dir: Path) -> FreeCashFlowAccoun
 
 	metrics = _read_csv_safe(metrics_path)
 	daily = _read_csv_safe(daily_path)
+	_require_non_empty_archive("自由现金流约束账户", account_dir, metrics, daily)
 	cumulative = pd.DataFrame()
 	if not daily.empty and {"date", "scenario", "nav"}.issubset(daily.columns):
 		daily["date"] = pd.to_datetime(daily["date"])
 		pivoted = daily.pivot_table(index="date", columns="scenario", values="nav", aggfunc="last").sort_index()
-		normed = pivoted.div(pivoted.iloc[0])
-		cumulative = normed.reset_index().rename(columns={"date": "Date"})
-		cumulative["Date"] = pd.to_datetime(cumulative["Date"]).dt.strftime("%Y-%m-%d")
+		if not pivoted.empty:
+			normed = pivoted.div(pivoted.iloc[0])
+			cumulative = normed.reset_index().rename(columns={"date": "Date"})
+			cumulative["Date"] = pd.to_datetime(cumulative["Date"]).dt.strftime("%Y-%m-%d")
 	drawdown = _drawdown_frame_from_nav(cumulative)
 	if not metrics.empty and not cumulative.empty and "scenario" in metrics.columns:
 		metrics = _restore_scores_from_nav(metrics, cumulative, name_col="scenario", periods_per_year=252)
@@ -476,7 +516,7 @@ def run_free_cash_flow_backtest(
 	metrics_raw["平均单边换手/季"] = pd.Series(
 		{name: r["turnover"].loc[period][r["turnover"].loc[period] > 0].mean() / 2 for name, r in strat.items()}
 	)
-	yearly = (1 + daily).groupby(daily.index.year).prod() - 1
+	yearly = (1 + daily).groupby(daily.index.year.astype("int64")).prod() - 1
 	group_rows: dict[str, dict[str, float]] = {}
 	for key, t in group_targets.items():
 		factor, g = key.split("|")
@@ -487,18 +527,25 @@ def run_free_cash_flow_backtest(
 	cumulative_raw = (1 + daily.fillna(0)).cumprod()
 	holdings = pd.concat(holdings_log, ignore_index=True) if holdings_log else pd.DataFrame()
 	pool_series = pd.Series(pool_sizes, name="pool_size")
+	overlap = _read_csv_safe(output_dir / "official_overlap.csv")
 
-	output_dir.mkdir(parents=True, exist_ok=True)
-	metrics_raw.to_csv(output_dir / "performance_metrics.csv", encoding="utf-8-sig")
-	yearly.to_csv(output_dir / "yearly_returns.csv", encoding="utf-8-sig")
-	groups.to_csv(output_dir / "group_annual_returns.csv", encoding="utf-8-sig")
-	cumulative_raw.to_csv(output_dir / "cumulative_returns.csv", encoding="utf-8-sig")
-	holdings.to_csv(output_dir / "enhanced_holdings.csv", index=False, encoding="utf-8-sig")
-	pool_series.to_csv(output_dir / "pool_size.csv", encoding="utf-8-sig")
+	with atomic_file_batch(output_dir) as batch:
+		yearly.to_csv(batch.path("yearly_returns.csv"), encoding="utf-8-sig")
+		groups.to_csv(batch.path("group_annual_returns.csv"), encoding="utf-8-sig")
+		holdings.to_csv(batch.path("enhanced_holdings.csv"), index=False, encoding="utf-8-sig")
+		pool_series.to_csv(batch.path("pool_size.csv"), encoding="utf-8-sig")
+		cumulative_raw.to_csv(batch.path("cumulative_returns.csv"), encoding="utf-8-sig")
+		metrics_raw.to_csv(batch.path("performance_metrics.csv"), encoding="utf-8-sig")
 
-	reloaded = load_free_cash_flow_results(output_dir)
-	assert reloaded is not None
-	return reloaded
+	return _free_cash_flow_frames(
+		metrics=_indexed_result_frame(metrics_raw),
+		cumulative=_indexed_result_frame(cumulative_raw),
+		yearly=_indexed_result_frame(yearly),
+		groups=_indexed_result_frame(groups),
+		holdings=holdings.assign(date=holdings["date"].dt.strftime("%Y-%m-%d")) if not holdings.empty else holdings,
+		pool_size=_indexed_result_frame(pool_series),
+		official_overlap=overlap,
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -517,6 +564,29 @@ class MicroCapTimingFrames:
 	micro_index: pd.DataFrame
 
 
+def _micro_cap_timing_frames(
+	*,
+	metrics: pd.DataFrame,
+	cumulative: pd.DataFrame,
+	signals: pd.DataFrame,
+	micro_index: pd.DataFrame,
+) -> MicroCapTimingFrames:
+	metrics = _normalize_metric_frame(metrics)
+	if not metrics.empty and "策略" not in metrics.columns:
+		metrics = metrics.rename(columns={metrics.columns[0]: "策略"})
+	cumulative = _normalize_date_frame(cumulative)
+	drawdown = _drawdown_frame_from_nav(cumulative)
+	metrics = _restore_scores_from_nav(metrics, cumulative, name_col="策略", periods_per_year=252)
+
+	return MicroCapTimingFrames(
+		metrics=metrics,
+		cumulative=cumulative,
+		drawdown=drawdown,
+		signals=_normalize_date_frame(signals),
+		micro_index=_normalize_date_frame(micro_index),
+	)
+
+
 def load_micro_cap_timing_results(
 	output_dir: Path = DEFAULT_MICRO_CAP_TIMING_DIR,
 ) -> MicroCapTimingFrames | None:
@@ -525,21 +595,51 @@ def load_micro_cap_timing_results(
 	cumulative_path = output_dir / "cumulative_returns.csv"
 	if not metrics_path.exists() or not cumulative_path.exists():
 		return None
-
 	metrics = _read_csv_safe(metrics_path)
-	if not metrics.empty and "策略" not in metrics.columns:
-		metrics = metrics.rename(columns={metrics.columns[0]: "策略"})
-	cumulative = _normalize_date_frame(_read_csv_safe(cumulative_path))
-	drawdown = _drawdown_frame_from_nav(cumulative)
-	metrics = _restore_scores_from_nav(metrics, cumulative, name_col="策略", periods_per_year=252)
-
-	return MicroCapTimingFrames(
+	cumulative = _read_csv_safe(cumulative_path)
+	_require_non_empty_archive("微盘股择时", output_dir, metrics, cumulative)
+	return _micro_cap_timing_frames(
 		metrics=metrics,
 		cumulative=cumulative,
-		drawdown=drawdown,
-		signals=_normalize_date_frame(_read_csv_safe(output_dir / "signals.csv")),
-		micro_index=_normalize_date_frame(_read_csv_safe(output_dir / "micro_cap_index.csv")),
+		signals=_read_csv_safe(output_dir / "signals.csv"),
+		micro_index=_read_csv_safe(output_dir / "micro_cap_index.csv"),
 	)
+
+
+@dataclass(frozen=True)
+class _MicroCapTimingResult:
+	metrics: pd.DataFrame
+	signals: pd.DataFrame
+	index: pd.DataFrame
+	position: pd.Series
+	cumulative: pd.DataFrame
+
+
+def _export_micro_cap_timing_result(
+	*,
+	start_date: str,
+	end_date: str,
+	size: int,
+	min_listed_days: int,
+	large_code: str,
+	small_code: str | None,
+	params: MicroCapTimingParams,
+	output_dir: Path,
+	encoding: str,
+) -> _MicroCapTimingResult:
+	index, factors, style_gap, _ = build_timing_dataset(
+		size=size, min_listed_days=min_listed_days, large_code=large_code, small_code=small_code,
+	)
+	signals = micro_compute_signals(index, factors, style_gap, params)
+	metrics, returns, variants = summarize_timing_variants(index, signals, params, start_date, end_date)
+	result = _MicroCapTimingResult(metrics, signals, index, variants["MA15+底部+顶部"], (1.0 + returns).cumprod())
+
+	with atomic_file_batch(output_dir) as batch:
+		index.to_csv(batch.path("micro_cap_index.csv"), encoding=encoding)
+		signals.assign(position=result.position).to_csv(batch.path("signals.csv"), encoding=encoding)
+		result.cumulative.to_csv(batch.path("cumulative_returns.csv"), encoding=encoding)
+		metrics.to_csv(batch.path("performance_metrics.csv"), encoding=encoding)
+	return result
 
 
 def export_micro_cap_timing_backtest(
@@ -555,18 +655,11 @@ def export_micro_cap_timing_backtest(
 	encoding: str = "utf-8-sig",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
 	"""运行微盘股择时对照回测并保存结果，返回原始指标和信号。"""
-	index, factors, style_gap, _ = build_timing_dataset(
-		size=size, min_listed_days=min_listed_days, large_code=large_code, small_code=small_code,
+	result = _export_micro_cap_timing_result(
+		start_date=start_date, end_date=end_date, size=size, min_listed_days=min_listed_days,
+		large_code=large_code, small_code=small_code, params=params, output_dir=output_dir, encoding=encoding,
 	)
-	signals = micro_compute_signals(index, factors, style_gap, params)
-	metrics, returns, variants = summarize_timing_variants(index, signals, params, start_date, end_date)
-
-	output_dir.mkdir(parents=True, exist_ok=True)
-	index.to_csv(output_dir / "micro_cap_index.csv", encoding=encoding)
-	signals.assign(position=variants["MA15+底部+顶部"]).to_csv(output_dir / "signals.csv", encoding=encoding)
-	metrics.to_csv(output_dir / "performance_metrics.csv", encoding=encoding)
-	(1.0 + returns).cumprod().to_csv(output_dir / "cumulative_returns.csv", encoding=encoding)
-	return metrics, signals
+	return result.metrics, result.signals
 
 
 def run_micro_cap_timing_backtest(
@@ -590,7 +683,7 @@ def run_micro_cap_timing_backtest(
 		top_lock_days=int(top_lock_days),
 		cost=float(cost),
 	)
-	export_micro_cap_timing_backtest(
+	result = _export_micro_cap_timing_result(
 		start_date=start_date,
 		end_date=end_date,
 		size=int(size),
@@ -599,11 +692,15 @@ def run_micro_cap_timing_backtest(
 		small_code=small_code.strip() if small_code and small_code.strip() else None,
 		params=params,
 		output_dir=output_dir,
+		encoding="utf-8-sig",
 	)
 
-	reloaded = load_micro_cap_timing_results(output_dir)
-	assert reloaded is not None
-	return reloaded
+	return _micro_cap_timing_frames(
+		metrics=_indexed_result_frame(result.metrics),
+		cumulative=_indexed_result_frame(result.cumulative),
+		signals=_indexed_result_frame(result.signals.assign(position=result.position)),
+		micro_index=_indexed_result_frame(result.index),
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -631,21 +728,12 @@ class TurnoverStabilityFrames:
 	metadata: dict = field(default_factory=dict)
 
 
-def load_turnover_stability_results(
-	output_dir: Path = DEFAULT_TURNOVER_STABILITY_DIR,
-) -> TurnoverStabilityFrames | None:
-	"""加载已保存的量稳换手率选股策略结果。"""
-	metrics_path = output_dir / "performance_metrics.csv"
-	cumulative_path = output_dir / "cumulative_returns.csv"
-	if not metrics_path.exists() or not cumulative_path.exists():
-		return None
-
-	metrics = _read_csv_safe(metrics_path)
-	cumulative = _normalize_date_frame(_read_csv_safe(cumulative_path))
+def _turnover_stability_frames(tables: dict[str, pd.DataFrame], metadata: dict) -> TurnoverStabilityFrames:
+	metrics = _normalize_metric_frame(tables["performance_metrics"])
+	cumulative = _normalize_date_frame(tables["cumulative_returns"])
 	drawdown = _drawdown_frame_from_nav(cumulative)
 
 	if not metrics.empty and not set(SCORE_COLUMNS).issubset(metrics.columns) and "组合" in metrics.columns:
-		# 为与累计净值曲线对应的全区间行补算统一评分。
 		full_labels = {label for label in metrics.get("区间", pd.Series(dtype=str)).dropna() if "全区间" in str(label)}
 		rows = []
 		for row in metrics.to_dict("records"):
@@ -658,6 +746,39 @@ def load_turnover_stability_results(
 			rows.append(row)
 		metrics = pd.DataFrame(rows)
 
+	return TurnoverStabilityFrames(
+		metrics=metrics,
+		cumulative=cumulative,
+		drawdown=drawdown,
+		factor_summary=tables["factor_summary"],
+		decile_annual=tables["decile_annual_returns"],
+		group_dispersion=tables["group_dispersion"],
+		index_universe_summary=tables.get("index_universe_summary", pd.DataFrame()),
+		yearly_scr=tables["yearly_scr"],
+		yearly_str=tables["yearly_str"],
+		yearly_pure_scr=tables["yearly_pure_scr"],
+		param_sensitivity_is=tables.get("param_sensitivity_is", pd.DataFrame()),
+		param_sensitivity_oos=tables.get("param_sensitivity_oos", pd.DataFrame()),
+		latest_top=tables["latest_scr_top50"],
+		metadata=metadata,
+	)
+
+
+def load_turnover_stability_results(
+	output_dir: Path = DEFAULT_TURNOVER_STABILITY_DIR,
+) -> TurnoverStabilityFrames | None:
+	"""加载已保存的量稳换手率选股策略结果。"""
+	if not (output_dir / "performance_metrics.csv").exists() or not (output_dir / "cumulative_returns.csv").exists():
+		return None
+	tables = {
+		name: _read_csv_safe(output_dir / f"{name}.csv")
+		for name in (
+			"performance_metrics", "cumulative_returns", "factor_summary", "decile_annual_returns",
+			"group_dispersion", "index_universe_summary", "yearly_scr", "yearly_str", "yearly_pure_scr",
+			"param_sensitivity_is", "param_sensitivity_oos", "latest_scr_top50",
+		)
+	}
+	_require_non_empty_archive("量稳换手率", output_dir, tables["performance_metrics"], tables["cumulative_returns"])
 	summary_path = output_dir / "summary.json"
 	metadata = {}
 	if summary_path.exists():
@@ -665,23 +786,7 @@ def load_turnover_stability_results(
 			metadata = json.loads(summary_path.read_text(encoding="utf-8"))
 		except (OSError, json.JSONDecodeError):
 			metadata = {}
-
-	return TurnoverStabilityFrames(
-		metrics=metrics,
-		cumulative=cumulative,
-		drawdown=drawdown,
-		factor_summary=_read_csv_safe(output_dir / "factor_summary.csv"),
-		decile_annual=_read_csv_safe(output_dir / "decile_annual_returns.csv"),
-		group_dispersion=_read_csv_safe(output_dir / "group_dispersion.csv"),
-		index_universe_summary=_read_csv_safe(output_dir / "index_universe_summary.csv"),
-		yearly_scr=_read_csv_safe(output_dir / "yearly_scr.csv"),
-		yearly_str=_read_csv_safe(output_dir / "yearly_str.csv"),
-		yearly_pure_scr=_read_csv_safe(output_dir / "yearly_pure_scr.csv"),
-		param_sensitivity_is=_read_csv_safe(output_dir / "param_sensitivity_is.csv"),
-		param_sensitivity_oos=_read_csv_safe(output_dir / "param_sensitivity_oos.csv"),
-		latest_top=_read_csv_safe(output_dir / "latest_scr_top50.csv"),
-		metadata=metadata,
-	)
+	return _turnover_stability_frames(tables, metadata)
 
 
 def run_turnover_stability_backtest(
@@ -722,9 +827,13 @@ def run_turnover_stability_backtest(
 		summary_fields={"k_window": params.k_window, "x_window": params.x_window},
 	)
 
-	reloaded = load_turnover_stability_results(output_dir)
-	assert reloaded is not None
-	return reloaded
+	return _turnover_stability_frames(
+		{
+			name: _indexed_result_frame(table) if include_index else table.copy()
+			for name, table, include_index in result.report_tables()
+		},
+		result.export_metadata({"k_window": params.k_window, "x_window": params.x_window}),
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -751,20 +860,20 @@ class IntradayAllFactorFrames:
 
 
 def discover_intraday_result_dirs(root: Path = DEFAULT_INTRADAY_ROOT) -> list[Path]:
-	"""按优先级发现高频 46 因子回测输出目录（优先含完整 metrics.json 的最新刷新目录）。"""
+	"""优先带指标的结果，刷新批次按目录名倒序排列，旧默认目录排在同类刷新之后。"""
 	if not root.exists():
 		return []
 	candidates: list[tuple[int, str, Path]] = []
-	refresh_dirs = sorted(root.glob("refresh_*/backtest"), reverse=True)
-	for path in refresh_dirs:
+	for path in root.glob("refresh_*/backtest"):
 		if (path / "nav.csv").exists():
 			priority = 0 if (path / "metrics.json").exists() else 1
 			candidates.append((priority, path.parent.name, path))
 	default_bt = root / "all_factor_backtest"
 	if (default_bt / "nav.csv").exists():
 		priority = 0 if (default_bt / "metrics.json").exists() else 2
-		candidates.append((priority, "all_factor_backtest", default_bt))
-	candidates.sort(key=lambda item: (item[0], item[1]))
+		candidates.append((priority, "", default_bt))
+	candidates.sort(key=lambda item: item[1], reverse=True)
+	candidates.sort(key=lambda item: item[0])
 	return [item[2] for item in candidates]
 
 
@@ -781,7 +890,61 @@ def load_intraday_all_factor_results(output_dir: Path | None = None) -> Intraday
 	if not nav_path.exists():
 		return None
 
-	nav_detail = _normalize_date_frame(_read_csv_safe(nav_path))
+	raw_metrics: dict = {}
+	metrics_path = target_dir / "metrics.json"
+	if metrics_path.exists():
+		try:
+			parsed_metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+			if isinstance(parsed_metrics, dict):
+				raw_metrics = parsed_metrics
+		except (OSError, json.JSONDecodeError):
+			raw_metrics = {}
+
+	return _intraday_all_factor_frames(
+		target_dir,
+		raw_metrics,
+		_read_csv_safe(nav_path),
+		latest_selection=_read_csv_safe(target_dir / "latest_selection.csv"),
+		latest_holdings=_read_csv_safe(target_dir / "latest_holdings.csv"),
+		trades=_read_csv_safe(target_dir / "trades.csv"),
+		targets=_read_csv_safe(target_dir / "targets.csv"),
+		directions=_read_csv_safe(target_dir / "directions.csv"),
+		factor_summary=_read_csv_safe(target_dir.parent / "factor_research" / "factor_summary.csv"),
+	)
+
+
+def _intraday_detail_frame(table: pd.DataFrame) -> pd.DataFrame:
+	frame = table.reset_index(drop=True)
+	for column in frame.columns:
+		if pd.api.types.is_datetime64_any_dtype(frame[column]):
+			frame[column] = frame[column].dt.strftime("%Y-%m-%d")
+	if "name" in frame.columns:
+		names = frame["name"]
+		missing_names = (
+			"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
+			"1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+		)
+		frame["name"] = names.mask(names.isna() | names.isin(missing_names), np.nan).infer_objects()
+	return frame
+
+
+def _intraday_all_factor_frames(
+	result_dir: Path,
+	raw_metrics: dict,
+	nav: pd.DataFrame,
+	*,
+	latest_selection: pd.DataFrame,
+	latest_holdings: pd.DataFrame,
+	trades: pd.DataFrame,
+	targets: pd.DataFrame,
+	directions: pd.DataFrame,
+	factor_summary: pd.DataFrame,
+) -> IntradayAllFactorFrames:
+	if nav.empty:
+		raise ValueError(f"46 因子净值归档为空: {result_dir / 'nav.csv'}")
+	nav_detail = _normalize_date_frame(nav)
+	if not any(col in nav_detail.columns for col in ("nav", "benchmark_nav", "relative_nav")):
+		raise ValueError(f"46 因子净值归档缺少净值列: {result_dir / 'nav.csv'}")
 	cumulative = pd.DataFrame({"Date": nav_detail["Date"]})
 	if "nav" in nav_detail.columns:
 		cumulative["46因子策略"] = pd.to_numeric(nav_detail["nav"], errors="coerce")
@@ -790,14 +953,6 @@ def load_intraday_all_factor_results(output_dir: Path | None = None) -> Intraday
 	if "relative_nav" in nav_detail.columns:
 		cumulative["相对净值"] = pd.to_numeric(nav_detail["relative_nav"], errors="coerce")
 	drawdown = _drawdown_frame_from_nav(cumulative[[c for c in ("Date", "46因子策略", "中证500基准") if c in cumulative.columns]])
-
-	raw_metrics: dict = {}
-	metrics_path = target_dir / "metrics.json"
-	if metrics_path.exists():
-		try:
-			raw_metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
-		except (OSError, json.JSONDecodeError):
-			raw_metrics = {}
 
 	rows = []
 	for label, col in (("46因子策略", "46因子策略"), ("中证500基准", "中证500基准")):
@@ -811,19 +966,18 @@ def load_intraday_all_factor_results(output_dir: Path | None = None) -> Intraday
 		rows.append(row)
 	metrics = pd.DataFrame(rows)
 
-	sibling_factor_summary = target_dir.parent / "factor_research" / "factor_summary.csv"
 	return IntradayAllFactorFrames(
-		result_dir=target_dir,
+		result_dir=result_dir,
 		metrics=metrics,
 		cumulative=cumulative,
 		drawdown=drawdown,
 		nav_detail=nav_detail,
-		latest_selection=_read_csv_safe(target_dir / "latest_selection.csv"),
-		latest_holdings=_read_csv_safe(target_dir / "latest_holdings.csv"),
-		trades=_read_csv_safe(target_dir / "trades.csv"),
-		targets=_read_csv_safe(target_dir / "targets.csv"),
-		directions=_read_csv_safe(target_dir / "directions.csv"),
-		factor_summary=_read_csv_safe(sibling_factor_summary),
+		latest_selection=_intraday_detail_frame(latest_selection),
+		latest_holdings=_intraday_detail_frame(latest_holdings),
+		trades=_intraday_detail_frame(trades),
+		targets=_intraday_detail_frame(targets),
+		directions=_intraday_detail_frame(directions),
+		factor_summary=factor_summary,
 		raw_metrics=raw_metrics,
 	)
 
@@ -838,15 +992,22 @@ def run_intraday_all_factor_backtest(
 	snapshots: Path = DEFAULT_SNAPSHOTS_PATH,
 	reference_dir: Path = DEFAULT_REFERENCE_DIR,
 ) -> IntradayAllFactorFrames:
-	"""运行 46 因子周频研究回测并加载结果。"""
-	execute_intraday_backtest(
+	"""运行 46 因子周频研究，发布归档并返回本次计算结果。"""
+	result = calculate_intraday_backtest(
 		factor_dir=factor_dir, auction_dir=auction_dir, coverage=coverage, history=history,
-		output_dir=output_dir, snapshots=snapshots, reference_dir=reference_dir,
+		snapshots=snapshots, reference_dir=reference_dir,
 	)
-	reloaded = load_intraday_all_factor_results(output_dir)
-	if reloaded is None:
-		raise RuntimeError(f"回测完成后未在 {output_dir} 找到 nav.csv")
-	return reloaded
+	factor_summary = _read_csv_safe(output_dir.parent / "factor_research" / "factor_summary.csv")
+	write_intraday_backtest_results(result, output_dir)
+	return _intraday_all_factor_frames(
+		output_dir, result.metrics, result.nav,
+		latest_selection=result.latest_selection,
+		latest_holdings=result.latest_holdings,
+		trades=result.trades,
+		targets=result.targets,
+		directions=result.directions,
+		factor_summary=factor_summary,
+	)
 
 
 # ---------------------------------------------------------------------------
@@ -862,69 +1023,6 @@ class IndexTimingFrames:
 	metadata: dict = field(default_factory=dict)
 
 
-def _threshold_position(score: pd.Series, buy_above: float, sell_below: float) -> pd.Series:
-	orders = pd.Series(np.nan, index=score.index)
-	orders.loc[score > buy_above] = 1.0
-	orders.loc[score < sell_below] = 0.0
-	return orders.ffill().fillna(0.0)
-
-
-def _build_index_timing_signals(
-	bars: pd.DataFrame,
-	*,
-	ma_window: int = 20,
-	fast_ma: int = 10,
-	rsrs_window: int = 18,
-	zscore_window: int = 600,
-	slope_buy: float = 1.0,
-	slope_sell: float = 0.8,
-	zscore_buy: float = 0.7,
-	zscore_sell: float = -0.7,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-	close = bars["close"]
-	ma_slow = close.rolling(ma_window).mean()
-	ma_fast = close.rolling(fast_ma).mean()
-	low_window = bars["low"].rolling(rsrs_window)
-	beta = low_window.cov(bars["high"]).div(low_window.var().replace(0, np.nan))
-	past_beta = beta.shift(1).rolling(zscore_window, min_periods=2)
-	zscore = (beta - past_beta.mean()).div(past_beta.std().replace(0, np.nan))
-
-	indicators = pd.DataFrame(
-		{
-			"MA": close - ma_slow,
-			"SMA_Cross": ma_fast - ma_slow,
-			"RSRS_slope": beta,
-			"RSRS_zscore": zscore,
-		}
-	)
-	targets = pd.DataFrame(
-		{
-			"MA": _threshold_position(indicators["MA"], 0.0, 0.0),
-			"SMA_Cross": _threshold_position(indicators["SMA_Cross"], 0.0, 0.0),
-			"RSRS_slope": _threshold_position(beta, slope_buy, slope_sell),
-			"RSRS_zscore": _threshold_position(zscore, zscore_buy, zscore_sell),
-			"buy_hold": 1.0,
-		},
-		index=bars.index,
-	)
-	return indicators, targets
-
-
-def _backtest_index_period(bars: pd.DataFrame, targets: pd.DataFrame, start: str, end: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-	position = targets.shift(1, fill_value=0.0).loc[start:end]
-	previous_position = position.shift(1, fill_value=0.0)
-	sample = bars.loc[start:end]
-	execution_price = sample["open"].fillna(sample["close"])
-	before_execution = (execution_price / sample["close"].shift(1) - 1.0).fillna(0.0)
-	after_execution = sample["close"] / execution_price - 1.0
-	returns = (
-		(1.0 + previous_position.mul(before_execution, axis=0))
-		* (1.0 + position.mul(after_execution, axis=0))
-		- 1.0
-	)
-	return returns, position
-
-
 def load_index_timing_results(output_dir: Path = DEFAULT_INDEX_TIMING_DIR) -> IndexTimingFrames | None:
 	"""加载 data/index_timing_replication 下已生成的指数择时复现结果。"""
 	summary_path = output_dir / "summary.json"
@@ -933,6 +1031,8 @@ def load_index_timing_results(output_dir: Path = DEFAULT_INDEX_TIMING_DIR) -> In
 		return None
 
 	summary = json.loads(summary_path.read_text(encoding="utf-8"))
+	if not isinstance(summary, dict):
+		raise ValueError(f"指数择时 summary.json 须为对象: {summary_path}")
 	daily = read_frame(daily_path)
 	periods_map: dict[str, dict[str, pd.DataFrame]] = {}
 
@@ -968,14 +1068,14 @@ def run_index_timing_backtest(
 	symbol: str = "000300.SH",
 	start_date: str = "2020-01-01",
 	end_date: str = "2025-12-31",
-	ma_window: int = 20,
-	fast_ma: int = 10,
-	rsrs_window: int = 18,
-	zscore_window: int = 600,
-	slope_buy: float = 1.0,
-	slope_sell: float = 0.8,
-	zscore_buy: float = 0.7,
-	zscore_sell: float = -0.7,
+	ma_window: int = DEFAULT_INDEX_TIMING_PARAMS.ma_window,
+	fast_ma: int = DEFAULT_INDEX_TIMING_PARAMS.fast_ma,
+	rsrs_window: int = DEFAULT_INDEX_TIMING_PARAMS.rsrs_window,
+	zscore_window: int = DEFAULT_INDEX_TIMING_PARAMS.zscore_window,
+	slope_buy: float = DEFAULT_INDEX_TIMING_PARAMS.slope_buy,
+	slope_sell: float = DEFAULT_INDEX_TIMING_PARAMS.slope_sell,
+	zscore_buy: float = DEFAULT_INDEX_TIMING_PARAMS.zscore_buy,
+	zscore_sell: float = DEFAULT_INDEX_TIMING_PARAMS.zscore_sell,
 	output_dir: Path = DEFAULT_INDEX_TIMING_DIR,
 	bars: pd.DataFrame | None = None,
 	data_source_params: DataSourceParams | None = None,
@@ -1035,8 +1135,7 @@ def run_index_timing_backtest(
 			"bars": len(bars),
 		}
 
-	indicators, targets = _build_index_timing_signals(
-		bars,
+	params = IndexTimingParams(
 		ma_window=int(ma_window),
 		fast_ma=int(fast_ma),
 		rsrs_window=int(rsrs_window),
@@ -1046,7 +1145,8 @@ def run_index_timing_backtest(
 		zscore_buy=float(zscore_buy),
 		zscore_sell=float(zscore_sell),
 	)
-	returns, position = _backtest_index_period(bars, targets, start_date, end_date)
+	indicators, targets = build_index_timing_signals(bars, params)
+	returns, position = backtest_index_period(bars, targets, start_date, end_date)
 	if returns.empty:
 		raise ValueError(f"区间 {start_date} ~ {end_date} 无有效行情数据")
 
@@ -1055,20 +1155,10 @@ def run_index_timing_backtest(
 	cumulative = pd.DataFrame({"Date": date_labels, **{col: nav[col].values for col in nav.columns}})
 	drawdown = _drawdown_frame_from_nav(cumulative)
 
-	metric_rows = []
-	for col in returns.columns:
-		ev = evaluate_returns(returns[col])
-		metric_rows.append(
-			{"策略": col}
-			| ev.metrics
-			| ev.scoring
-			| {
-				"entries": int(position[col].diff().fillna(position[col]).gt(0).sum()),
-				"exits": int(position[col].diff().lt(0).sum()),
-				"invested_fraction": float(position[col].mean()),
-			}
-		)
-	metrics_df = pd.DataFrame(metric_rows)
+	metrics_df = pd.DataFrame([
+		{"策略": name} | summarize_index_timing(returns[name], position[name])
+		for name in returns.columns
+	])
 	daily_detail = pd.concat(
 		[
 			bars.reindex(returns.index),

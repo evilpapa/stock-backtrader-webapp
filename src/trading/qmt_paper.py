@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from src.asset_qmt_config import SIMULATED_ACCOUNT_ID as SIMULATED_ACCOUNT_ID
 from src.utils.commission import ChinaStockCommission
 
 SHANGHAI = ZoneInfo('Asia/Shanghai')
 # 待接入实时行情时效、交易日历、涨跌停、账户委托状态的可验证检查后才可启用。
 _SUBMISSION_ENABLED = False
-SIMULATED_ACCOUNT_ID = '86962531'
 
 
 class Broker(Protocol):

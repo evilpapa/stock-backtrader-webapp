@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any
 import backtrader as bt
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
 from src.strategy.small_cap import SmallCapPandasData, SmallCapStrategy
 from src.strategy_evaluation import drawdown_from_nav, evaluate_returns
@@ -70,6 +72,34 @@ def prepare_small_cap_price_data(
     return client.daily_bars(sorted(codes), start, end_date)
 
 
+def load_small_cap_inputs(
+    *,
+    start_date: str,
+    end_date: str,
+    codes: list[str] | None,
+    min_cap: float,
+    max_cap: float,
+    listing_days: int = SmallCapStrategy.params.listing_days,
+    sector_name: str = "沪深A股",
+    token: str | None = None,
+    timeout: float = 30.0,
+    price_data: dict[str, pd.DataFrame] | None = None,
+) -> tuple[StockUniverseSnapshot, dict[str, pd.DataFrame]]:
+    """读取起点股票池，只为合格候选及市场指数准备含预热区间的行情。"""
+    with closing(DatahubUniverseClient(token=token, timeout=timeout)) as client:
+        snapshot = client.snapshot(start_date, sector_name, codes=codes)
+        eligible = snapshot.eligible_codes(listing_days, min_cap, max_cap)
+        if not eligible:
+            raise RuntimeError("当前快照没有满足 Small2 基础条件的股票")
+        snapshot = StockUniverseSnapshot(
+            snapshot.as_of,
+            snapshot.stocks[snapshot.stocks["code"].isin(eligible)].reset_index(drop=True),
+        )
+        if price_data is None:
+            price_data = prepare_small_cap_price_data(client, {snapshot.as_of: snapshot}, start_date, end_date)
+    return snapshot, price_data
+
+
 def run_small_cap_backtest(
     price_data: dict[str, pd.DataFrame],
     snapshots: dict[pd.Timestamp, StockUniverseSnapshot],
@@ -117,6 +147,8 @@ def _format_rebalance_records(records: list[dict]) -> pd.DataFrame:
     """将 Small2 调仓记录格式化为展示表格。"""
     rows = []
     for item in records:
+        if not isinstance(item, dict):
+            continue
         selected = item.get("selected_names") or []
         rows.append(
             {
@@ -160,13 +192,20 @@ def load_small_cap_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> SmallCapFra
     if not metrics.empty and not returns.empty:
         metrics = restore_metric_scores(metrics, returns)
 
+    cumulative = pd.read_csv(cumulative_path, encoding="utf-8-sig") if cumulative_path.exists() else pd.DataFrame()
+    drawdown = pd.read_csv(drawdown_path, encoding="utf-8-sig") if drawdown_path.exists() else pd.DataFrame()
+    universe_snapshot = read_result_detail(snapshot_path) if snapshot_path.exists() else pd.DataFrame()
+    rebalance_history = _load_rebalance_history(rebalance_path)
+    if metrics.empty and returns.empty and cumulative.empty and universe_snapshot.empty and rebalance_history.empty:
+        raise ValueError(f"Small2 结果归档为空: {output_dir}")
+
     return SmallCapFrames(
         metrics=metrics,
         returns=returns,
-        cumulative=pd.read_csv(cumulative_path, encoding="utf-8-sig") if cumulative_path.exists() else pd.DataFrame(),
-        drawdown=pd.read_csv(drawdown_path, encoding="utf-8-sig") if drawdown_path.exists() else pd.DataFrame(),
-        universe_snapshot=read_result_detail(snapshot_path) if snapshot_path.exists() else pd.DataFrame(),
-        rebalance_history=_load_rebalance_history(rebalance_path),
+        cumulative=cumulative,
+        drawdown=drawdown,
+        universe_snapshot=universe_snapshot,
+        rebalance_history=rebalance_history,
     )
 
 
@@ -183,7 +222,7 @@ def run_small_cap_page_backtest(
     rebalance_days: int = 10,
     min_cap: float = 5.0,
     max_cap: float = 5_000.0,
-    listing_days: int = 375,
+    listing_days: int = SmallCapStrategy.params.listing_days,
     avoid_months: tuple[int, ...] = (),
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     data_source_params: DataSourceParams | None = None,
@@ -195,25 +234,21 @@ def run_small_cap_page_backtest(
     if snapshots is None:
         token = (data_source_params.tushare_token if data_source_params else "").strip() or None
         timeout = float(data_source_params.tushare_timeout) if data_source_params else 30.0
-        client = DatahubUniverseClient(token=token, timeout=timeout)
         snapshot_codes = None if full_universe else (codes or list(DEFAULT_CODES))
-        raw_snapshots = build_small_cap_snapshots(
-            client,
-            [start_date],
+        snapshot, price_data = load_small_cap_inputs(
+            start_date=start_date,
+            end_date=end_str,
             sector_name=sector_name,
             codes=snapshot_codes,
+            min_cap=min_cap,
+            max_cap=max_cap,
+            listing_days=listing_days,
+            token=token,
+            timeout=timeout,
+            price_data=price_data,
         )
-        snapshot = next(iter(raw_snapshots.values()))
-        eligible = snapshot.eligible_codes(listing_days, min_cap, max_cap)
-        if not eligible:
-            raise RuntimeError("当前快照没有满足 Small2 基础条件的股票")
-        snapshot = StockUniverseSnapshot(
-            snapshot.as_of,
-            snapshot.stocks[snapshot.stocks["code"].isin(eligible)].reset_index(drop=True),
-        )
+        eligible = snapshot.stocks["code"].tolist()
         snapshots = {snapshot.as_of: snapshot}
-        if price_data is None:
-            price_data = prepare_small_cap_price_data(client, snapshots, start_date, end_str)
     else:
         snapshot = next(iter(snapshots.values()))
         eligible = snapshot.eligible_codes(listing_days, min_cap, max_cap)
@@ -260,18 +295,18 @@ def run_small_cap_page_backtest(
     drawdown_df = pd.DataFrame({"Date": date_labels, STRATEGY_NAME: drawdown.values})
     rebalance_df = _format_rebalance_records(strategy.rebalance_history)
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    metrics.to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
-    returns_df.to_csv(output_dir / "daily_returns.csv", index=False, encoding="utf-8-sig")
-    cumulative_df.to_csv(output_dir / "cumulative_returns.csv", index=False, encoding="utf-8-sig")
-    drawdown_df.to_csv(output_dir / "drawdowns.csv", index=False, encoding="utf-8-sig")
-    snapshot.stocks.to_csv(output_dir / "universe_snapshot.csv", index=False, encoding="utf-8-sig")
-    pd.DataFrame(strategy.rebalance_history).to_json(
-        output_dir / "rebalance_history.json",
-        orient="records",
-        force_ascii=False,
-        indent=2,
-    )
+    with atomic_file_batch(output_dir) as batch:
+        snapshot.stocks.to_csv(batch.path("universe_snapshot.csv"), index=False, encoding="utf-8-sig")
+        pd.DataFrame(strategy.rebalance_history).to_json(
+            batch.path("rebalance_history.json"),
+            orient="records",
+            force_ascii=False,
+            indent=2,
+        )
+        drawdown_df.to_csv(batch.path("drawdowns.csv"), index=False, encoding="utf-8-sig")
+        returns_df.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+        cumulative_df.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+        metrics.to_csv(batch.path("performance_metrics.csv"), index=False, encoding="utf-8-sig")
 
     return SmallCapFrames(
         metrics=metrics,

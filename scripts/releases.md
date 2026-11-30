@@ -5,10 +5,12 @@
 将 Big QMT 的沪深京市场行情同步到可选的 DuckDB 和 KDB-X：DuckDB 保存日线，KDB-X 保存日线、分钟线和 tick，
 覆盖股票、指数、基金、债券、回购、权证和 ETF。
 
-## 当前实现
+## 早期实现
 
-最近修复：QMT 服务端的 `get_sector_list` 默认不再返回硬编码板块列表，`list-sectors` 现会显式传入
-`allow_fallback=True`，与当前 Big QMT RPC 合约兼容。
+本节归档早期 QMT 同步设计。当前日线同步依据 [DataHub 接入说明](../docs/datahub/README.md) 获取行情；根目录 `qmt.py` 用于独立的桥接运维命令。
+
+当时 `get_sector_list` 默认不再返回硬编码板块列表，`list-sectors` 改为显式传入
+`allow_fallback=True`，与当时的 Big QMT RPC 合约兼容。
 
 同步入口为：
 
@@ -23,7 +25,7 @@ uv run python -m scripts.duckdb.sync sync --targets duckdb --period 1d --start 2
 ```text
 QMT RPC
   → universe.py：按 QMT 板块发现并分类标的
-  → qmt.py：批量调用 get_market_data_ex
+  → scripts/duckdb/qmt.py（历史文件）：批量调用 get_market_data_ex
   → fetcher.py：标准化 OHLCV、盘口字段与批次失败记录
   → targets.py：选择 DuckDB/KDB-X 目标
   → DuckDBStore/KdbStore：事务或 keyed upsert
@@ -33,7 +35,7 @@ QMT RPC
 
 - `scripts/duckdb/config.py`：环境变量、数据库路径和同步参数。
 - `scripts/duckdb/universe.py`：股票、指数、基金、债券、回购、权证和 ETF 标的发现。
-- `qmt.py`：Big QMT RPC 的最小可测试封装。
+- `scripts/duckdb/qmt.py`：早期 Big QMT RPC 封装，现已移除。
 - `scripts/duckdb/fetcher.py`：批量日线、分钟/tick 拉取、空数据识别和可选历史下载重试。
 - `scripts/duckdb/store.py`：建表、事务、幂等写入和运行日志。
 - `scripts/targets.py`：目标协议和 `--targets` 参数解析。

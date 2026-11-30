@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import closing, nullcontext
 from datetime import date
 from pathlib import Path
 
@@ -59,21 +60,21 @@ def fetch_history(
 ) -> pd.DataFrame:
     """通过 xtdata 获取指定标的的全部日线历史数据。
 
-    ``count=-1`` 由 ``QmtDataClient.daily_bars`` 设置；最终数据范围由 start/end
-    控制，QMT 会返回该范围内实际存在的全部交易日。
+    最终数据范围由 start/end 控制。调用方传入的 qmt 由调用方关闭。
     """
     qmt_symbol = TickerMapper.normalize(symbol)
-    qmt_client = qmt
-    if qmt_client is None:
-        qmt_client = DataHubClient(timeout=timeout, prefer_xtquant=True)
-
-    result = qmt_client.daily_bars(
-        [qmt_symbol],
-        start,
-        end or date.today().strftime("%Y%m%d"),
-        dividend_type=dividend_type,
-        download_missing=download_missing,
+    client_scope = (
+        closing(DataHubClient(timeout=timeout, prefer_xtquant=True)) if qmt is None
+        else nullcontext(qmt)
     )
+    with client_scope as client:
+        result = client.daily_bars(
+            [qmt_symbol],
+            start,
+            end or date.today().strftime("%Y%m%d"),
+            dividend_type=dividend_type,
+            download_missing=download_missing,
+        )
 
     frame = result.get(qmt_symbol, pd.DataFrame()).copy()
     if frame.empty:

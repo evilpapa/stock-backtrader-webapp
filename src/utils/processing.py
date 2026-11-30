@@ -1,3 +1,4 @@
+from contextlib import closing
 from importlib import import_module
 
 import backtrader as bt
@@ -18,28 +19,25 @@ BACKTRADER_PERIODS = {
 }
 
 
-def gen_stock_df(market_data_params: MarketDataParams) -> pd.DataFrame:
-    """根据行情参数通过 DataHub 拉取并转换股票历史数据。
-
-    Args:
-        market_data_params (MarketDataParams): 统一行情请求参数
-
-    Returns:
-        pd.DataFrame: 股票历史数据
-    """
-    df = DataHubClient(
+def load_stock_ohlcv(market_data_params: MarketDataParams) -> pd.DataFrame:
+    """读取单标的 OHLCV 及其溯源属性，查询结束后关闭客户端。"""
+    with closing(DataHubClient(
         token=market_data_params.tushare_token or None,
         timeout=market_data_params.tushare_timeout,
-    ).history_ohlcv(
-        symbol=market_data_params.symbol,
-        period=market_data_params.period,
-        start_date=market_data_params.start_date,
-        end_date=market_data_params.end_date,
-        dividend_type=market_data_params.dividend_type,
-    )
-    if not df.empty:
-        return to_chinese_ohlcv(df)
-    return pd.DataFrame()
+    )) as client:
+        return client.history_ohlcv(
+            symbol=market_data_params.symbol,
+            period=market_data_params.period,
+            start_date=market_data_params.start_date,
+            end_date=market_data_params.end_date,
+            dividend_type=market_data_params.dividend_type,
+        )
+
+
+def gen_stock_df(market_data_params: MarketDataParams) -> pd.DataFrame:
+    """保留旧调用方使用的中文 OHLCV 和空表格式。"""
+    bars = load_stock_ohlcv(market_data_params)
+    return pd.DataFrame() if bars.empty else to_chinese_ohlcv(bars)
 
 
 def run_backtrader(

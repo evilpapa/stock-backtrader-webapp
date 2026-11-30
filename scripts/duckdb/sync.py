@@ -29,7 +29,7 @@ from .config import SyncConfig, load_sector_map  # noqa: E402
 from .fetcher import fetch_batches  # noqa: E402
 from src.utils.datahub_client import DataHubClient  # noqa: E402
 from .store import DuckDBStore  # noqa: E402
-from .universe import UniverseDiscovery  # noqa: E402
+from .universe import discover_instruments  # noqa: E402
 from ..kdb.store import KdbStore  # noqa: E402
 from ..targets import MarketDataTarget, parse_targets  # noqa: E402
 
@@ -217,8 +217,8 @@ def _sync_market_data(
     asset_types = {item.strip() for item in args.asset_types.split(",") if item.strip()} if args.asset_types else None
     sector_map = load_sector_map(args.sector_config)
     data_client = resources.enter_context(closing(build_data_client(config)))
-    discovery = UniverseDiscovery(config.timeout, qmt_client=data_client)
-    instruments, universe_failures = discovery.discover(
+    instruments, universe_failures = discover_instruments(
+        data_client,
         sector_map,
         asset_types=asset_types,
         limit=args.limit,

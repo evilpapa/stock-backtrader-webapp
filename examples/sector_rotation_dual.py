@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -34,17 +35,13 @@ def main() -> None:
 
 	OUT.mkdir(exist_ok=True)
 	token = resolve_tushare_token(dotenv_path=Path(".env"))
-	loader = TushareSectorRotationLoader(DataHubClient(token=token))
-	pool_path = OUT / "pool.csv"
-	if args.refresh_pool or not pool_path.exists():
-		pool = loader.build_pool(args.end, top_k_per_industry=args.top_k)
-		pool.to_csv(pool_path, index=False)
-	else:
-		pool = pd.read_csv(pool_path)
-	print(f"ETF 池：{len(pool)} 只，覆盖 {pool['industry'].nunique()} 个行业")
+	with closing(DataHubClient(token=token)) as client:
+		loader = TushareSectorRotationLoader(client)
+		pool = loader.load_pool(args.end, OUT / "pool.csv", top_k_per_industry=args.top_k, refresh=args.refresh_pool)
+		print(f"ETF 池：{len(pool)} 只，覆盖 {pool['industry'].nunique()} 个行业")
 
-	data = loader.load(pool, args.start.replace("-", ""), args.end.replace("-", ""),
-		heat=None if args.heat == "none" else args.heat)
+		data = loader.load(pool, args.start.replace("-", ""), args.end.replace("-", ""),
+			heat=None if args.heat == "none" else args.heat)
 	print("数据来源标识：")
 	for k, v in data.source_flags.items():
 		print(f"  [{k}] {v}")

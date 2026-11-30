@@ -4,18 +4,17 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from contextlib import ExitStack, closing
 from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from src.datahub import DataRequest
+from src.datahub import DataRequest, create_repository_service
 from src.datahub.duckdb_frames import frame_paths
 from src.datahub.models import DataKind
 from src.datahub.research_daily_repository import ResearchDailyRepository
-from src.datahub.router import DataRouter
-from src.datahub.service import MarketDataService
 from src.datahub.ticker import TickerMapper
 from src.execution_targets import target_weights, validate_targets
 from src.strategy_evaluation import evaluate_returns
@@ -56,19 +55,18 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
         raise ValueError("no cached daily prices")
     schedules = {day: group for day, group in targets.groupby("trade_date", sort=True)}
     symbols = tuple(sorted(s for s in targets.symbol.unique() if s))
-    service = MarketDataService(DataRouter({}), repository=ResearchDailyRepository(reference_dir))
-    ledger = PortfolioLedger(ledger_path)
-    # Historical replay is rebuildable. Live ledgers retain SQLite FULL
-    # durability; disabling per-fill fsync here avoids thousands of disk waits.
-    ledger.db.execute("PRAGMA synchronous=NORMAL")
-    ledger.create_portfolio("backtest", strategy_id, initial_cash, start)
-    broker = PaperBroker("backtest")
-    engine = ExecutionEngine(ledger, broker, strategy_id)
-    nav, provenance, batches = [], [], []
-    last_close = {}
-    last_quotes = {}
-    print(f"replaying {len(days)} days, {len(schedules)} target portfolios", flush=True)
-    try:
+    with ExitStack() as resources:
+        service = resources.enter_context(closing(
+            create_repository_service(ResearchDailyRepository(reference_dir)),
+        ))
+        ledger = resources.enter_context(closing(PortfolioLedger(ledger_path, rebuildable=True)))
+        ledger.create_portfolio("backtest", strategy_id, initial_cash, start)
+        broker = PaperBroker("backtest")
+        engine = resources.enter_context(closing(ExecutionEngine(ledger, broker, strategy_id)))
+        nav, provenance, batches = [], [], []
+        last_close = {}
+        last_quotes = {}
+        print(f"replaying {len(days)} days, {len(schedules)} target portfolios", flush=True)
         for i, path in enumerate(days):
             day = datetime.strptime(path.stem, "%Y%m%d").date().isoformat()
             now = datetime.combine(datetime.fromisoformat(day).date(), time(9, 30), SHANGHAI)
@@ -134,12 +132,13 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
         evaluation = evaluate_returns(returns)
         final = engine.snapshot(last_quotes)
         orders = ledger.orders("backtest", strategy_id)
+        fills, adjustments = ledger.read_activity()
         metrics = {
             "mode": "historical_paper_execution", "strategy": strategy_id,
             "first_trade_date": frame.date.iloc[0], "end_date": frame.date.iloc[-1],
             "rebalance_count": len(batches), "initial_cash": initial_cash, "final_equity": final["equity"],
             "total_commission": sum(r["fee"] for r in orders), "orders": len(orders),
-            "fills": ledger.db.execute("SELECT COUNT(*) FROM fills").fetchone()[0],
+            "fills": len(fills.rows),
             "final_holdings": len(final["positions"]), "final_cash": final["cash"],
             "unresolved_orders": len(ledger.unresolved("backtest", strategy_id)),
             "targets_sha256": hashlib.sha256(Path(target_path).read_bytes()).hexdigest(),
@@ -155,15 +154,13 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
             "Missing target marks omitted without renormalizing remaining weights."
         } | evaluation.metrics | evaluation.scoring
         pd.DataFrame(orders).to_csv(output / "orders.csv", index=False)
-        pd.read_sql_query("SELECT * FROM fills", ledger.db).to_csv(output / "fills.csv", index=False)
-        pd.read_sql_query("SELECT * FROM adjustments", ledger.db).to_csv(output / "corporate_action_proxies.csv", index=False)
+        pd.DataFrame.from_records(fills.rows, columns=fills.columns).to_csv(output / "fills.csv", index=False)
+        pd.DataFrame.from_records(adjustments.rows, columns=adjustments.columns).to_csv(
+            output / "corporate_action_proxies.csv", index=False,
+        )
         frame.to_csv(output / "nav.csv", index=False)
         pd.DataFrame(final["positions"]).to_csv(output / "latest_holdings.csv", index=False)
         pd.DataFrame(batches).to_csv(output / "rebalances.csv", index=False)
         (output / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
         (output / "data_versions.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n")
         return metrics
-    finally:
-        engine.close()
-        ledger.close()
-        service.close()

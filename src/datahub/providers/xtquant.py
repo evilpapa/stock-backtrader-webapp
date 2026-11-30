@@ -6,9 +6,9 @@
 
 from __future__ import annotations
 
-import itertools
 import inspect
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -23,6 +23,17 @@ from ..ticker import TickerMapper
 
 
 TICK_FIELDS = ["lastPrice", "volume", "amount", "bidPrice", "askPrice", "bidVol", "askVol"]
+
+
+@dataclass
+class _QuoteSubscription:
+    callback: Callback | None = None
+    handles: list[Any] = field(default_factory=list)
+
+    def dispatch(self, payload: Any) -> None:
+        callback = self.callback
+        if callback is not None:
+            callback(payload)
 
 
 class XtQuantProvider(MarketDataProvider, RealtimeProvider):
@@ -42,8 +53,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         self.ticker_mapper = ticker_mapper or TickerMapper()
         self.require_bridge = require_bridge
         self._callbacks: list[Callback] = []
-        self._subscriptions: dict[str, list[Any]] = {}
-        self._counter = itertools.count(1)
+        self._subscriptions: dict[str, _QuoteSubscription] = {}
 
     def _api(self) -> Any:
         if self.xtdata is not None:
@@ -336,26 +346,39 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             raise ProviderUnavailable(f"XtQuant 本地行情读取失败: {exc}") from exc
 
     def subscribe_quote(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
-        return self._subscribe(symbols, "tick", callback)
+        return self._subscribe(symbols, callback)
 
     def subscribe_tick(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
-        return self._subscribe(symbols, "tick", callback)
+        return self._subscribe(symbols, callback)
 
-    def _subscribe(self, symbols: Sequence[str], period: str, callback: Callback | None) -> str:
+    def _subscribe(self, symbols: Sequence[str], callback: Callback | None) -> str:
         api = self._api()
         if not symbols:
             raise SubscriptionError("订阅列表不能为空")
-        sink = callback or self._emit
-        ids = []
-        for symbol in symbols:
-            external = self.ticker_mapper.to_xtquant(symbol, "realtime")
-            try:
-                sub_id = api.subscribe_quote(external, period=period, count=0, callback=sink)
-            except Exception as exc:
-                raise SubscriptionError(f"XtQuant 订阅 {symbol} 失败: {exc}") from exc
-            ids.append(sub_id)
-        subscription_id = "|".join(str(item) for item in ids)
-        self._subscriptions[subscription_id] = ids
+        external_symbols = [self.ticker_mapper.to_xtquant(symbol, "realtime") for symbol in symbols]
+        subscription = _QuoteSubscription(callback or self._emit)
+        try:
+            for symbol, external in zip(symbols, external_symbols, strict=True):
+                try:
+                    handle = api.subscribe_quote(external, period="tick", count=0, callback=subscription.dispatch)
+                except Exception as exc:
+                    raise SubscriptionError(f"XtQuant 订阅 {symbol} 失败: {exc}") from exc
+                if handle == -1:
+                    raise SubscriptionError(f"XtQuant 订阅 {symbol} 失败: SDK 返回 -1")
+                subscription.handles.append(handle)
+        except BaseException as exc:
+            subscription.callback = None
+            if subscription.handles:
+                try:
+                    self._unsubscribe(self._record_subscription(subscription))
+                except Exception as cleanup_error:
+                    exc.add_note(f"释放部分 XtQuant 订阅失败: {cleanup_error}")
+            raise
+        return self._record_subscription(subscription)
+
+    def _record_subscription(self, subscription: _QuoteSubscription) -> str:
+        subscription_id = "|".join(str(handle) for handle in subscription.handles)
+        self._subscriptions[subscription_id] = subscription
         return subscription_id
 
     def unsubscribe_quote(self, subscription_id: str) -> None:
@@ -365,13 +388,26 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         self._unsubscribe(subscription_id)
 
     def _unsubscribe(self, subscription_id: str) -> None:
+        subscription = self._subscriptions.get(subscription_id)
+        if subscription is None:
+            subscription = _QuoteSubscription(handles=[item for item in subscription_id.split("|") if item])
+        subscription.callback = None
         api = self._api()
-        ids = self._subscriptions.pop(subscription_id, [item for item in subscription_id.split("|") if item])
-        for sub_id in ids:
+        pending = []
+        first_error = None
+        for handle in subscription.handles:
             try:
-                api.unsubscribe_quote(int(sub_id) if str(sub_id).isdigit() else sub_id)
+                api.unsubscribe_quote(int(handle) if str(handle).isdigit() else handle)
             except Exception as exc:
-                raise SubscriptionError(f"XtQuant 取消订阅 {sub_id} 失败: {exc}") from exc
+                pending.append(handle)
+                if first_error is None:
+                    first_error = handle, exc
+        if first_error is not None:
+            subscription.handles = pending
+            self._subscriptions[subscription_id] = subscription
+            failed_handle, error = first_error
+            raise SubscriptionError(f"XtQuant 取消订阅 {failed_handle} 失败: {error}") from error
+        self._subscriptions.pop(subscription_id, None)
 
     def register_callback(self, callback: Callback) -> None:
         if callback not in self._callbacks:

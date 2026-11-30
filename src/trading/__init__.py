@@ -1,9 +1,10 @@
 """Strategy signals, portfolio accounting and broker execution."""
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.execution_targets import (
-    STRATEGIES, TargetPortfolio, backtrader_targets, export_backtrader_targets,
+    TargetPortfolio, backtrader_targets, export_backtrader_targets,
     target_weights, validate_targets, weight_targets, write_targets,
 )
+from src.strategy_catalog import STRATEGIES
 from .execution import ExecutionEngine
 from .models import Quote
 from .paper import PaperBroker

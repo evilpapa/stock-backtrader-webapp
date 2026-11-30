@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -24,6 +25,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.atomic_file import atomic_file  # noqa: E402
 from src.strategy.sector_rotation_dual import SectorRotationDualStrategy, TushareSectorRotationLoader  # noqa: E402
 from src.constants import INITIAL_CASH  # noqa: E402
 from src.datahub.config import resolve_tushare_token  # noqa: E402
@@ -66,41 +68,41 @@ def main() -> int:
 
 	LIVE.mkdir(parents=True, exist_ok=True)
 	token = resolve_tushare_token(dotenv_path=ROOT / ".env")
-	loader = TushareSectorRotationLoader(DataHubClient(token=token))
-	asof = pd.Timestamp(args.asof) if args.asof else loader.last_completed_week_end()
-	end = asof.strftime("%Y%m%d")
-	print(f"信号日：{asof.date()}（{['周一','周二','周三','周四','周五','周六','周日'][asof.weekday()]}）")
+	with closing(DataHubClient(token=token)) as client:
+		loader = TushareSectorRotationLoader(client)
+		asof = pd.Timestamp(args.asof) if args.asof else loader.last_completed_week_end()
+		end = asof.strftime("%Y%m%d")
+		print(f"信号日：{asof.date()}（{['周一','周二','周三','周四','周五','周六','周日'][asof.weekday()]}）")
 
-	# --- ETF 池 ---
-	pool_path = LIVE / "pool.csv"
-	if args.refresh_pool or not pool_path.exists():
-		pool = loader.build_pool(end, top_k_per_industry=args.top_k)
-		pool.to_csv(pool_path, index=False)
-		print(f"已重建 ETF 池：{len(pool)} 只 / {pool['industry'].nunique()} 个行业")
-	else:
-		pool = pd.read_csv(pool_path)
-		age = (pd.Timestamp.today() - pd.Timestamp(pool_path.stat().st_mtime, unit="s")).days
-		print(f"使用已有 ETF 池：{len(pool)} 只（{age} 天前生成）" + ("，建议 --refresh-pool" if age > POOL_REFRESH_DAYS else ""))
+		# --- ETF 池 ---
+		pool_path = LIVE / "pool.csv"
+		rebuild_pool = args.refresh_pool or not pool_path.exists()
+		pool = loader.load_pool(end, pool_path, top_k_per_industry=args.top_k, refresh=rebuild_pool)
+		if rebuild_pool:
+			print(f"已重建 ETF 池：{len(pool)} 只 / {pool['industry'].nunique()} 个行业")
+		else:
+			age = (pd.Timestamp.today() - pd.Timestamp(pool_path.stat().st_mtime, unit="s")).days
+			print(f"使用已有 ETF 池：{len(pool)} 只（{age} 天前生成）" + ("，建议 --refresh-pool" if age > POOL_REFRESH_DAYS else ""))
 
-	# --- 数据（热度固定 ths_etf）---
-	data = loader.load(pool, args.history_start.replace("-", ""), end, heat="ths_etf")
-	if data.close.index[-1] != asof:
-		print(f"错误：行情最后日期 {data.close.index[-1].date()} != 信号日 {asof.date()}，Tushare 数据可能尚未更新", file=sys.stderr)
-		return 2
-	missing = data.close.iloc[-1].isna()
-	if missing.any():
-		print(f"警告：{int(missing.sum())} 只 ETF 信号日无收盘价（停牌/未上市），已自动排除：{list(missing[missing].index)}")
-	if data.shares.iloc[-1].isna().all() or data.shares.iloc[-1].equals(data.shares.iloc[-2]):
-		print("警告：信号日份额与前一日完全相同，etf_share_size 可能尚未入库（8:30 后更新），净申赎因子当日为 0")
-	print("数据来源标识：")
-	for k, v in data.source_flags.items():
-		print(f"  [{k}] {v}")
+		# --- 数据（热度固定 ths_etf）---
+		data = loader.load(pool, args.history_start.replace("-", ""), end, heat="ths_etf")
+		if data.close.index[-1] != asof:
+			print(f"错误：行情最后日期 {data.close.index[-1].date()} != 信号日 {asof.date()}，Tushare 数据可能尚未更新", file=sys.stderr)
+			return 2
+		missing = data.close.iloc[-1].isna()
+		if missing.any():
+			print(f"警告：{int(missing.sum())} 只 ETF 信号日无收盘价（停牌/未上市），已自动排除：{list(missing[missing].index)}")
+		if data.shares.iloc[-1].isna().all() or data.shares.iloc[-1].equals(data.shares.iloc[-2]):
+			print("警告：信号日份额与前一日完全相同，etf_share_size 可能尚未入库（8:30 后更新），净申赎因子当日为 0")
+		print("数据来源标识：")
+		for k, v in data.source_flags.items():
+			print(f"  [{k}] {v}")
 
-	# --- 信号 ---
-	strat = SectorRotationDualStrategy(use_dtw=not args.no_dtw, shares_lag=args.shares_lag, initial_cash=args.cash)
-	res = strat.latest_target(data)
-	sg = res["signals"]
-	names = loader._call("etf_basic", list_status="L").set_index("ts_code")["csname"].to_dict()
+		# --- 信号 ---
+		strat = SectorRotationDualStrategy(use_dtw=not args.no_dtw, shares_lag=args.shares_lag, initial_cash=args.cash)
+		res = strat.latest_target(data)
+		sg = res["signals"]
+		names = loader._call("etf_basic", list_status="L").set_index("ts_code")["csname"].to_dict()
 	ind = data.industry
 
 	def fmt(x):
@@ -134,12 +136,15 @@ def main() -> int:
 	print(f"单边换手约 {turnover / 2:.1%}（买卖合计 {turnover:.1%}），按 commission.py 估算手续费约 {fee * args.cash:.2f} 元（{fee:.4%}，账户 {args.cash:,.0f} 元）")
 
 	out = LIVE / f"target_{asof.strftime('%Y%m%d')}.csv"
-	orders.to_csv(out, index=False)
+	with atomic_file(out) as staged:
+		orders.to_csv(staged, index=False)
 	print(f"\n已保存：{out}")
 	if args.commit:
-		(LIVE / "state.json").write_text(
-			json.dumps({"signal_date": str(asof.date()), "w": res["w"], "holdings": target}, ensure_ascii=False, indent=1)
-		)
+		with atomic_file(LIVE / "state.json") as staged:
+			staged.write_text(
+				json.dumps({"signal_date": str(asof.date()), "w": res["w"], "holdings": target}, ensure_ascii=False, indent=1),
+				encoding="utf-8",
+			)
 		print("已更新 state.json（视为已按目标仓位调仓）")
 	else:
 		print("试算模式：未更新 state.json；确认已调仓后加 --commit 重跑（数据有缓存，很快）")

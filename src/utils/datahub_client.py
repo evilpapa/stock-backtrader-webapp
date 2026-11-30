@@ -24,6 +24,7 @@ from src.datahub.providers.tushare import TushareProvider
 from src.datahub.providers.xtquant import TICK_FIELDS, XtQuantProvider
 from src.datahub.providers.local_cache import DuckDBCacheProvider
 from src.datahub.router import RoutePolicy
+from src.datahub.resource_lifecycle import close_on_error
 
 DEFAULT_OHLCV_FIELDS = ["open", "high", "low", "close", "volume"]
 DAILY_FIELDS = ["open", "high", "low", "close", "volume", "amount"]
@@ -79,10 +80,11 @@ class DataHubClient:
                 raise ValueError("cache 模式必须提供 cache_path")
             mapper = ticker_mapper or TickerMapper()
             cache_provider = DuckDBCacheProvider(cache_path, ticker_mapper=mapper)
-            self.service = MarketDataService(
-                DataRouter({"cache": cache_provider}, {DataKind.DAILY: RoutePolicy(("cache",))}),
-                ticker_mapper=mapper,
-            )
+            with close_on_error((cache_provider,)):
+                self.service = MarketDataService(
+                    DataRouter({"cache": cache_provider}, {DataKind.DAILY: RoutePolicy(("cache",))}),
+                    ticker_mapper=mapper,
+                )
             self.data_source = "cache"
             return
         if service is not None:
@@ -96,19 +98,21 @@ class DataHubClient:
         self.data_source = "qmt" if prefer_xtquant else selected_source
         if tushare_client is None and xtdata_client is None and ticker_mapper is None:
             self.service = create_service(tushare_token=token, tushare_timeout=timeout)
-            if prefer_xtquant:
-                self._prefer_xtquant()
+            with close_on_error((self.service,)):
+                if prefer_xtquant:
+                    self._prefer_xtquant()
             return
         mapper = ticker_mapper or TickerMapper()
-        tushare = TushareProvider(
-            token=token, timeout=30.0 if timeout is None else timeout,
-            pro_client=tushare_client, ticker_mapper=mapper,
-        )
-        xtquant = XtQuantProvider(xtdata_client=xtdata_client, ticker_mapper=mapper)
-        providers = {"tushare": tushare, "xtquant": xtquant}
-        self.service = MarketDataService(DataRouter(providers), ticker_mapper=mapper)
-        if prefer_xtquant:
-            self._prefer_xtquant((DataKind.FINANCIAL, DataKind.ST, DataKind.SECTOR_MEMBER))
+        providers = {}
+        with close_on_error(providers.values()):
+            providers["tushare"] = TushareProvider(
+                token=token, timeout=30.0 if timeout is None else timeout,
+                pro_client=tushare_client, ticker_mapper=mapper,
+            )
+            providers["xtquant"] = XtQuantProvider(xtdata_client=xtdata_client, ticker_mapper=mapper)
+            self.service = MarketDataService(DataRouter(providers), ticker_mapper=mapper)
+            if prefer_xtquant:
+                self._prefer_xtquant((DataKind.FINANCIAL, DataKind.ST, DataKind.SECTOR_MEMBER))
 
     def _prefer_xtquant(self, extra_kinds: tuple[DataKind, ...] = ()) -> None:
         for kind, policy in tuple(self.service.router.policies.items()):

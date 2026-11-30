@@ -6,6 +6,8 @@ Callbacks enqueue normalized events; polling repairs missed pub/sub messages.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -201,32 +203,11 @@ class QmtTradingProvider:
                 "orders": [{"status": STATUSES.get(int(field(o, "order_status", 255)), "unknown"),
                             "event": self.normalize("order", o)} for o in orders]}
 
-    def close(self):
-        self.trader.stop()
-        self.started = False
-
-
-def create_test_account_trader(account_id: str, vk_url: str | None):
-    if not account_id:
-        raise ValueError("请指定 QMT 测试盘账户")
-    from bigqmt_signal_trader.xtquant_compat import BigQmtXtTrader
-
-    config = {"account_cache_fallback": False}
-    if vk_url:
-        config["url"] = vk_url
-    return BigQmtXtTrader(account_id=account_id, timeout_seconds=6, vk_config=config)
-
-
-def read_test_account_assets(account_id: str, *, vk_url: str | None = None, trader=None) -> AccountAssets:
-    if not account_id:
-        raise ValueError("请指定 QMT 测试盘账户")
-    if trader is None:
-        trader = create_test_account_trader(account_id, vk_url)
-    try:
-        provider = QmtTradingProvider(account_id, trader=trader)
-        provider.health()
-        asset = trader.query_stock_asset(provider.account)
-        positions = trader.query_stock_positions(provider.account)
+    def read_test_assets(self) -> AccountAssets:
+        account_id = self.account_id
+        self.health()
+        asset = self.trader.query_stock_asset(self.account)
+        positions = self.trader.query_stock_positions(self.account)
         if (
             field(asset, "total_asset") is None
             or str(field(asset, "account_id")) != account_id
@@ -270,5 +251,37 @@ def read_test_account_assets(account_id: str, *, vk_url: str | None = None, trad
             holdings=holdings,
             history=[AssetPoint(day=now.date(), net_asset=total)],
         )
+
+    def close(self):
+        self.trader.stop()
+        self.started = False
+
+
+def create_test_account_trader(account_id: str, vk_url: str | None):
+    if not account_id:
+        raise ValueError("请指定 QMT 测试盘账户")
+    from bigqmt_signal_trader.xtquant_compat import BigQmtXtTrader
+
+    config = {"account_cache_fallback": False}
+    if vk_url:
+        config["url"] = vk_url
+    return BigQmtXtTrader(account_id=account_id, timeout_seconds=6, vk_config=config)
+
+
+@contextmanager
+def open_test_account(
+    account_id: str, *, vk_url: str | None = None, trader=None,
+) -> Iterator[QmtTradingProvider]:
+    if not account_id:
+        raise ValueError("请指定 QMT 测试盘账户")
+    if trader is None:
+        trader = create_test_account_trader(account_id, vk_url)
+    try:
+        yield QmtTradingProvider(account_id, trader=trader)
     finally:
         trader.stop()
+
+
+def read_test_account_assets(account_id: str, *, vk_url: str | None = None, trader=None) -> AccountAssets:
+    with open_test_account(account_id, vk_url=vk_url, trader=trader) as provider:
+        return provider.read_test_assets()

@@ -3,18 +3,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from contextlib import closing
 from pathlib import Path
 import sys
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.datahub import create_service, DataRequest
+from src.datahub import create_repository_service, create_service, DataRequest
 from src.datahub.duckdb_frames import file_sha256, frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind
 from src.datahub.research_daily_repository import ResearchDailyRepository
-from src.datahub.service import MarketDataService
-from src.datahub.router import DataRouter
 from src.strategy.auction_factors import FACTOR_COLUMNS
 from src.strategy.intraday_factor_research import weekly_research
 from src.strategy.intraday_artifacts import load_factors
@@ -85,40 +84,40 @@ def main():
     pool = pool[['date', 'con_code']].rename(columns={'con_code': 'symbol'}).assign(in_pool=True)
     if pool.duplicated(['date', 'symbol']).any(): raise ValueError('股票池重复')
     repo = ResearchDailyRepository(args.reference_dir)
-    local = MarketDataService(DataRouter({}), repository=repo)
-    basic_result = local.get_cached(DataKind.STOCK_BASIC, DataRequest())
-    if basic_result is None: raise ValueError('缺少证券基础信息')
-    basic = basic_result[['ts_code', 'list_date', 'delist_date']].copy().rename(columns={'ts_code': 'symbol'})
-    if basic.symbol.duplicated().any(): raise ValueError('股票基础信息代码重复')
-    basic['list_date'] = pd.to_datetime(basic.list_date, format='%Y%m%d', errors='coerce')
-    basic['delist_date'] = pd.to_datetime(basic.delist_date, format='%Y%m%d', errors='coerce')
-    basics_hash = basic_result.attrs['data_version']
-    factors = [];
-    daily = [];
-    sts = [];
-    inputs = []
-    for i, day in enumerate(days, 1):
-        key = day.strftime('%Y%m%d');
-        factor_path = args.factor_dir / (key + '.duckdb')
-        info = args.factor_dir / (key + '.json')
-        if not frame_exists(factor_path) or not info.exists(): raise ValueError(f'缺少竞价因子缓存 {key}')
-        f, meta = load_factors(factor_path, day, list(symbols), args.snapshots, auction=True)
-        req = DataRequest(symbols=symbols, start=day, end=day, frequency='1d', adjust='none')
-        quote = local.get_cached(DataKind.DAILY_BULK, req);
-        st = local.get_cached(DataKind.ST, req)
-        if quote is None or st is None: raise ValueError(f'缺少日线或ST缓存 {key}')
-        d = quote[['ts_code', 'open', 'close', 'pre_close', 'vol']].rename(
-            columns={'ts_code': 'symbol', 'open': 'daily_open'}).assign(date=day)
-        if d.symbol.duplicated().any(): raise ValueError(f'日线证券代码重复 {key}')
-        x = st[['ts_code']].rename(columns={'ts_code': 'symbol'}).assign(date=day, is_st=True)
-        if x.symbol.duplicated().any(): raise ValueError(f'ST证券代码重复 {key}')
-        factors.append(f);
-        daily.append(d);
-        sts.append(x)
-        inputs.append(
-            {'date': key, 'auction_version': meta['auction_data_version'], 'daily_sha256': quote.attrs['data_version'],
-             'st_sha256': st.attrs['data_version']})
-        if i % 100 == 0 or i == len(days): print(f'读取 {i}/{len(days)} 日', flush=True)
+    with closing(create_repository_service(repo)) as local:
+        basic_result = local.get_cached(DataKind.STOCK_BASIC, DataRequest())
+        if basic_result is None: raise ValueError('缺少证券基础信息')
+        basic = basic_result[['ts_code', 'list_date', 'delist_date']].copy().rename(columns={'ts_code': 'symbol'})
+        if basic.symbol.duplicated().any(): raise ValueError('股票基础信息代码重复')
+        basic['list_date'] = pd.to_datetime(basic.list_date, format='%Y%m%d', errors='coerce')
+        basic['delist_date'] = pd.to_datetime(basic.delist_date, format='%Y%m%d', errors='coerce')
+        basics_hash = basic_result.attrs['data_version']
+        factors = [];
+        daily = [];
+        sts = [];
+        inputs = []
+        for i, day in enumerate(days, 1):
+            key = day.strftime('%Y%m%d');
+            factor_path = args.factor_dir / (key + '.duckdb')
+            info = args.factor_dir / (key + '.json')
+            if not frame_exists(factor_path) or not info.exists(): raise ValueError(f'缺少竞价因子缓存 {key}')
+            f, meta = load_factors(factor_path, day, list(symbols), args.snapshots, auction=True)
+            req = DataRequest(symbols=symbols, start=day, end=day, frequency='1d', adjust='none')
+            quote = local.get_cached(DataKind.DAILY_BULK, req);
+            st = local.get_cached(DataKind.ST, req)
+            if quote is None or st is None: raise ValueError(f'缺少日线或ST缓存 {key}')
+            d = quote[['ts_code', 'open', 'close', 'pre_close', 'vol']].rename(
+                columns={'ts_code': 'symbol', 'open': 'daily_open'}).assign(date=day)
+            if d.symbol.duplicated().any(): raise ValueError(f'日线证券代码重复 {key}')
+            x = st[['ts_code']].rename(columns={'ts_code': 'symbol'}).assign(date=day, is_st=True)
+            if x.symbol.duplicated().any(): raise ValueError(f'ST证券代码重复 {key}')
+            factors.append(f);
+            daily.append(d);
+            sts.append(x)
+            inputs.append(
+                {'date': key, 'auction_version': meta['auction_data_version'], 'daily_sha256': quote.attrs['data_version'],
+                 'st_sha256': st.attrs['data_version']})
+            if i % 100 == 0 or i == len(days): print(f'读取 {i}/{len(days)} 日', flush=True)
     factor = pd.concat(factors, ignore_index=True);
     factor['date'] = pd.to_datetime(factor.date)
     quote = pd.concat(daily, ignore_index=True);

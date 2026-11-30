@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -67,17 +68,17 @@ def main() -> None:
     parser.add_argument("--end", default="2026-10-23")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
-    client = DataHubClient(token=os.environ["TUSHARE_TOKEN"])
-    dates = fetch_daily_dates(client, args.start, args.end)
-    RAW_DIR.parent.mkdir(parents=True, exist_ok=True)
-    (RAW_DIR.parent / "trade_cal.csv").write_text("\n".join(dates), encoding="utf-8")
-    fetch_reference(client, args.start, args.end)
-    jobs = [(api, d) for d in dates for api in APIS]
-    with ThreadPoolExecutor(args.workers) as pool:
-        for i, _ in enumerate(pool.map(lambda j: fetch_one(client, *j), jobs)):
-            if i % 400 == 0:
-                print(f"{i}/{len(jobs)}", flush=True)
-    print("DONE")
+    with closing(DataHubClient(token=os.environ["TUSHARE_TOKEN"])) as client:
+        dates = fetch_daily_dates(client, args.start, args.end)
+        RAW_DIR.parent.mkdir(parents=True, exist_ok=True)
+        (RAW_DIR.parent / "trade_cal.csv").write_text("\n".join(dates), encoding="utf-8")
+        fetch_reference(client, args.start, args.end)
+        jobs = [(api, d) for d in dates for api in APIS]
+        with ThreadPoolExecutor(args.workers) as pool:
+            for i, _ in enumerate(pool.map(lambda j: fetch_one(client, *j), jobs)):
+                if i % 400 == 0:
+                    print(f"{i}/{len(jobs)}", flush=True)
+        print("DONE")
 
 
 if __name__ == "__main__":

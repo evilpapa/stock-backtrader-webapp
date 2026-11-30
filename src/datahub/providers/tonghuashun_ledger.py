@@ -5,6 +5,7 @@ import json
 import os
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from http import HTTPStatus
 
 from src.datahub.account_assets import (
     SHANGHAI,
@@ -121,18 +122,32 @@ async def query_accounts(session, fetched_at: datetime) -> list[AccountAssets]:
 
 async def fetch_live_accounts(token: str) -> list[AccountAssets]:
     import httpx
-    from mcp import ClientSession
+    from mcp import ClientSession, McpError
     from mcp.client.streamable_http import streamable_http_client
 
+    def is_timeout(error: BaseException) -> bool:
+        return isinstance(error, (TimeoutError, httpx.TimeoutException)) or (
+            isinstance(error, McpError) and error.error.code == HTTPStatus.REQUEST_TIMEOUT
+        )
+
     url = os.environ.get("ASSET_THS_MCP_URL") or DEFAULT_MCP_URL
-    async with asyncio.timeout(90), httpx.AsyncClient(
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=httpx.Timeout(45),
-    ) as client:
-        async with streamable_http_client(url, http_client=client) as (reader, writer, _):
-            async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=45)) as session:
-                await session.initialize()
-                return await query_accounts(session, datetime.now(SHANGHAI))
+    try:
+        async with asyncio.timeout(90), httpx.AsyncClient(
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=httpx.Timeout(45),
+        ) as client:
+            async with streamable_http_client(url, http_client=client) as (reader, writer, _):
+                async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=45)) as session:
+                    await session.initialize()
+                    return await query_accounts(session, datetime.now(SHANGHAI))
+    except (httpx.TimeoutException, McpError, ExceptionGroup) as error:
+        if isinstance(error, ExceptionGroup):
+            _, other = error.split(is_timeout)
+            if other is not None:
+                raise
+        elif not is_timeout(error):
+            raise
+        raise TimeoutError("同花顺投资账本查询超时") from error
 
 
 def import_chatgpt_snapshot(payload: dict) -> AccountAssets:

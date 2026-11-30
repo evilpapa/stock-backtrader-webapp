@@ -12,12 +12,10 @@ import pandas as pd
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.datahub import DataRequest
+from src.datahub import DataRequest, create_repository_service
 from src.datahub.duckdb_frames import promote_frame, read_frame
 from src.datahub.models import DataKind
 from src.datahub.auction_tick_repository import AuctionTickRepository
-from src.datahub.service import MarketDataService
-from src.datahub.router import DataRouter
 from src.strategy.intraday_artifacts import sha, load_factors
 from src.strategy.auction_factors import FACTOR_COLUMNS
 from src.utils.commission import ChinaStockCommission
@@ -40,7 +38,7 @@ def main():
     symbols = sorted(snapshot_frame.con_code.unique())
     versions = []
     duplicates = []
-    service = MarketDataService(DataRouter({}), repository=AuctionTickRepository(
+    service = create_repository_service(AuctionTickRepository(
         "data/tick_auction_parquet", storage="duckdb"))
     try:
         for day in days:

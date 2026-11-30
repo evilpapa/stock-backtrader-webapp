@@ -63,10 +63,21 @@ class TushareSectorRotationLoader:
 	):
 		if retries < 1:
 			raise ValueError("retries 必须为正")
-		self.client = client or DataHubClient()
 		self.cache_dir = Path(cache_dir)
 		self.sleep = sleep
 		self.retries = retries
+		self._owned_client: DataHubClient | None = None
+		if client is None:
+			self._owned_client = DataHubClient()
+			self.client: _DataQueryClient = self._owned_client
+		else:
+			self.client = client
+
+	def close(self) -> None:
+		"""释放默认创建的客户端；注入的查询客户端仍由调用方管理。"""
+		if self._owned_client is not None:
+			self._owned_client.close()
+			self._owned_client = None
 
 	# ---------- 基础调用（带磁盘缓存与重试）----------
 	def _call(self, name: str, cache: bool = True, **kw) -> pd.DataFrame:
@@ -201,6 +212,24 @@ class TushareSectorRotationLoader:
 			.drop_duplicates("etf")
 			.reset_index(drop=True)
 		)
+		return pool
+
+	def load_pool(
+		self,
+		asof: str,
+		path: str | Path,
+		*,
+		top_k_per_industry: int = 3,
+		refresh: bool = False,
+		encoding: str = "utf-8",
+	) -> pd.DataFrame:
+		"""复用已有 CSV 池，缺失或显式刷新时构建并原子发布。"""
+		path = Path(path)
+		if path.exists() and not refresh:
+			return pd.read_csv(path, encoding=encoding)
+		pool = self.build_pool(asof, top_k_per_industry=top_k_per_industry)
+		with atomic_file(path) as temporary:
+			pool.to_csv(temporary, index=False, encoding=encoding)
 		return pool
 
 	# ---------- 行情/份额/历史库 ----------

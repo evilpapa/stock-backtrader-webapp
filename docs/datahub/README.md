@@ -48,6 +48,41 @@ adj_factor, source, frequency, adjust`。
 `MarketDataService` 请求；ETF/指数/资金流/热榜等扩展接口也通过 `DataKind` 路由，
 不会在业务层调用 `pro.api()` 或导入第三方 SDK。
 
+创建客户端或服务的调用方负责在操作结束时调用 `close()`。行情服务按 Repository、Provider
+的顺序尝试释放全部不同的实例，之后报告首个关闭错误。
+Provider 工厂和客户端在组装失败时释放已创建的资源，并保留原始构造异常。
+调用方传给 `create_service()` 的 Repository 仅在服务成功返回后由服务负责释放。
+
+微盘择时和自由现金流研究 CLI 在入口创建并关闭 `DataHubClient`。日频并发任务共用该实例，
+线程池退出后才关闭客户端，查询、写入或任务执行失败时也按此顺序清理。接收现成客户端的查询函数只借用它。
+
+自由现金流示例在官方成分缓存缺失时短期开启客户端，查询结束后关闭并发布缓存。QMT 教程
+关闭自己的 DataHub 包装客户端，历史行情函数传入的客户端由调用方关闭。DuckDB/KDB-X
+同步任务持有一个客户端供标的发现、合约查询和批量行情读取共用。
+
+同花顺账本的 `fetch_live_accounts()` 管理每次查询的 HTTP 客户端、传输和 MCP 会话。
+HTTPX 超时和 MCP 请求超时统一以 `TimeoutError` 报告，包括只含超时的嵌套异常组。
+其他协议错误、混合失败和外部取消保持原有异常语义。页面在超时后继续展示已保存的快照。
+
+只读取本地 Repository 时使用 `create_repository_service(repository)`，不要在业务入口拼装
+空 `DataRouter`。该工厂不读取 YAML、不创建 Provider，也不调用远程路由；在调用时接管
+Repository，组装失败也关闭它。成功后由调用方关闭返回的服务，例如：
+
+```python
+from contextlib import closing
+from src.datahub import DataKind, DataRequest, create_repository_service
+from src.datahub.local_minute_repository import LocalMinuteRepository
+
+with closing(create_repository_service(LocalMinuteRepository("data/tick_1m_parquet"))) as service:
+    bars = service.get_cached(
+        DataKind.MINUTE,
+        DataRequest(symbols=("000001.SZ",), start="2026-03-31", end="2026-03-31", frequency="1m", adjust="none"),
+    )
+```
+
+同一任务使用多个服务时，组装阶段通过 `close_on_error()` 释放已取得的服务；运行结束通过
+`close_resources()` 按原顺序尝试全部不同服务，首项关闭失败不会跳过其他资源。
+
 例如行业轮动所需的指数日线查询为：
 
 ```python
@@ -109,9 +144,29 @@ realtime.unsubscribe(sub_id)
 realtime.close()
 ```
 
-服务会按 `(data_kind, symbol)` 共享底层订阅，多个策略订阅同一证券不会重复建立
-XtQuant 订阅。断线后调用 `reconnect()` 根据仍有效的逻辑订阅重建底层连接。
-重建过程如果失败，可以在连接恢复后再次调用 `reconnect()`。
+服务按 `(data_kind, symbol)` 共享底层订阅，并按登记时的类型和证券分发回调。
+同一证券的 quote 与 tick 观察者分别接收各自的流。事件的 `data_kind` 继续表示从行情载荷
+识别出的类型。断线后调用 `reconnect()` 根据仍有效的逻辑订阅重建底层连接。
+旧连接上的延迟消息会被丢弃。服务在同一次状态更新中移除登记并摘除已无引用的连接，
+之后只取消摘下的句柄。取消前已经选中的回调可以继续执行。
+并发 `subscribe_quote()` 和 `subscribe_tick()` 会等待各自共享的底层连接开启，开启失败由等待的调用方收到。
+已进入 Provider 回调的观察者可以重入订阅。在 SDK 返回前共享尚未就绪的连接时，新登记暂时生效，
+所依赖证券的当前连接开启失败时撤销该登记并释放剩余无引用的连接。
+重建过程如果失败，可以在连接恢复后再次调用 `reconnect()`。取消逻辑订阅后，其底层回调在
+XtQuant Adapter 内停用。SDK 报告取消失败的句柄会保留，以供 Provider 关闭时重试。
+桥接 SDK 的取消返回值不能确认服务端释放，远端状态需要通过桥接服务核对。
+
+`close()` 开始时停止接受新登记并清空现有登记。Provider 等已经开始的开启和取消操作退出后再关闭，
+因此能重试晚到句柄的取消。普通调用等到 Provider 关闭完成。观察者重入 `close()` 时先返回，
+清理由最后退出的操作或独立关闭线程完成，允许 SDK 等待当前回调退出。
+
+观察者回调的普通 `Exception` 在服务分发边界记录错误和 traceback，日志包含逻辑订阅 ID、
+登记的数据类型和证券；同一连接的其他有效观察者及后续消息继续接收，不自动取消或重试
+失败的观察者。`KeyboardInterrupt`、`SystemExit`、`GeneratorExit` 等进程控制异常继续传播。
+在观察者之外调用 Provider 订阅、取消、重连，以及服务事件规范化的错误仍沿原契约报告。
+观察者内部调用 `unsubscribe/reconnect/close` 所产生的普通异常也属于回调边界，会被记录和
+隔离；已经完成的登记、取消或连接替换不回滚。
+回调继续在 Provider 触发的线程同步执行。观察者重入发起的延迟关闭失败也会记录日志。
 
 ## 存储和复现
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,8 @@ def get_local_data(
         params["data_dir"] = data_dir
 
     try:
-        data = DataHubClient(timeout=timeout, xtdata_client=xtdata_client).local_data(**params)
+        with closing(DataHubClient(timeout=timeout, xtdata_client=xtdata_client)) as client:
+            data = client.local_data(**params)
     except Exception as exc:
         raise DataSourceError(f"QMT get_local_data 请求失败: {exc}") from exc
     if data is None or (isinstance(data, (dict, list, tuple, set)) and not data):

@@ -10,6 +10,9 @@ from typing import Mapping
 import pandas as pd
 
 from src.datahub.ticker import TickerMapper
+from src.strategy_catalog import STRATEGIES as STRATEGIES
+from src.strategy_catalog import StrategySpec as StrategySpec
+from src.strategy_catalog import strategy_spec as strategy_spec
 
 
 def iso_day(value: str | date) -> str:
@@ -101,43 +104,6 @@ def write_targets(portfolios, path: str | Path) -> pd.DataFrame:
     path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(path, index=False)
     return frame
-
-
-@dataclass(frozen=True)
-class StrategySpec:
-    strategy_id: str
-    title: str
-    kind: str
-    class_name: str | None = None
-
-
-STRATEGIES = {
-    spec.strategy_id: spec for spec in (
-        StrategySpec("ma", "单均线", "backtrader", "MaStrategy"),
-        StrategySpec("macross", "双均线", "backtrader", "MaCrossStrategy"),
-        StrategySpec("etf_momentum", "ETF动量", "backtrader", "EtfMomentumStrategy"),
-        StrategySpec("qb_etf_momentum", "QB ETF动量", "backtrader", "QbEtfMomentumStrategy"),
-        StrategySpec("leading_rotation", "龙头轮动", "backtrader", "LeadingRotationStrategy"),
-        StrategySpec("sector_rotation", "行业轮动", "backtrader", "SectorRotationStrategy"),
-        StrategySpec("small_cap", "小市值", "backtrader", "SmallCapStrategy"),
-        StrategySpec("mysterious_spiral", "神秘螺旋", "backtrader", "MysteriousSpiralStrategy"),
-        StrategySpec("turtle_trading", "海龟交易（现金多头）", "backtrader", "TurtleTradingStrategy"),
-        StrategySpec("equal_weight", "等权持有", "backtrader", "EqualWeightStrategy"),
-        StrategySpec("just_buy_hold", "买入持有", "backtrader", "JustBuyHoldStrategy"),
-        StrategySpec("sector_rotation_dual", "双轮行业ETF", "dual"),
-        StrategySpec("micro_cap_timing_plus", "微盘择时增强", "timing"),
-        StrategySpec("free_cash_flow", "自由现金流", "weights"),
-        StrategySpec("free_cash_flow_account", "自由现金流约束账户", "weights"),
-        StrategySpec("intraday46", "46因子中证500", "targets"),
-    )
-}
-
-
-def strategy_spec(strategy_id):
-    try:
-        return STRATEGIES[strategy_id]
-    except KeyError as exc:
-        raise ValueError(f"unknown strategy {strategy_id!r}; choose from {', '.join(STRATEGIES)}") from exc
 
 
 def trading_calendar(calendar) -> pd.DatetimeIndex:

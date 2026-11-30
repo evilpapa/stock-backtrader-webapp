@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.datahub.duckdb_frames import frame_exists, frame_paths, read_frame, write_frame
 from src.strategy.turnover_stability import (
     ALL_FACTOR_NAMES,
@@ -26,6 +29,7 @@ from src.strategy.turnover_stability import (
     yearly_factor_table,
 )
 from src.strategy_evaluation import summarize_research_returns
+from src.utils.free_cash_flow_data import industry_asof
 
 DAILY_DIR = Path("data") / "micro_cap_timing_plus" / "raw"
 REF_DIR = Path("data") / "free_cash_flow" / "reference"
@@ -99,16 +103,6 @@ def load_reference() -> tuple[pd.Series, pd.DataFrame]:
     return list_date, members
 
 
-def industry_asof(members: pd.DataFrame, date: pd.Timestamp) -> pd.Series:
-    active = (
-        members[(members["in_date"] <= date) & (members["out_date"] > date)]
-        .sort_values("in_date")
-        .drop_duplicates("ts_code", keep="last")
-    )
-    latest = members.sort_values("in_date").drop_duplicates("ts_code", keep="last")
-    return active.set_index("ts_code")["l1_name"].combine_first(latest.set_index("ts_code")["l1_name"])
-
-
 def load_benchmark_returns(trading_days: pd.DatetimeIndex) -> pd.DataFrame:
     series = {}
     for name, code in BENCHMARKS.items():
@@ -130,18 +124,18 @@ def load_index_weights(index_code: str, start_year: int = 2012, end_year: int = 
 
     from src.utils.datahub_client import DataHubClient
 
-    client = DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))
     chunks: list[pd.DataFrame] = []
-    for yr in range(start_year, end_year + 1):
-        for s_md, e_md in (("0101", "0630"), ("0701", "1231")):
-            part = client.query(
-                "index_weight",
-                index_code=index_code,
-                start_date=f"{yr}{s_md}",
-                end_date=f"{yr}{e_md}",
-            )
-            if part is not None and not part.empty:
-                chunks.append(part[["index_code", "con_code", "trade_date", "weight"]])
+    with closing(DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))) as client:
+        for year in range(start_year, end_year + 1):
+            for start_suffix, end_suffix in (("0101", "0630"), ("0701", "1231")):
+                part = client.query(
+                    "index_weight",
+                    index_code=index_code,
+                    start_date=f"{year}{start_suffix}",
+                    end_date=f"{year}{end_suffix}",
+                )
+                if part is not None and not part.empty:
+                    chunks.append(part[["index_code", "con_code", "trade_date", "weight"]])
     if not chunks:
         raise RuntimeError(f"DataHub 未返回 {index_code} 历史成分权重")
     df = pd.concat(chunks, ignore_index=True).drop_duplicates(["con_code", "trade_date"])
@@ -298,6 +292,19 @@ class TurnoverStabilityResult:
     csi300_daily: pd.DataFrame | None
     targets: dict[str, dict[pd.Timestamp, pd.Series]]
     metadata: dict[str, object]
+
+    def report_tables(self) -> Iterator[tuple[str, pd.DataFrame | pd.Series, bool]]:
+        omit_index = {"factor_summary", "performance_metrics", "index_universe_summary"}
+        optional = {"index_universe_summary", "param_sensitivity_is", "param_sensitivity_oos"}
+        for name, table in self.tables.items():
+            if name not in optional or not table.empty:
+                yield name, table, name not in omit_index
+
+    def export_metadata(self, summary_fields: dict[str, object]) -> dict[str, object]:
+        metadata = dict(self.metadata)
+        latest_signal_date = metadata.pop("latest_signal_date")
+        metadata.update(summary_fields, latest_signal_date=latest_signal_date)
+        return metadata
 
 
 def _portfolio_metrics(
@@ -483,13 +490,13 @@ def write_turnover_stability_results(
     encoding: str,
     summary_fields: dict[str, object],
 ) -> None:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    optional = {"index_universe_summary", "param_sensitivity_is", "param_sensitivity_oos"}
-    omit_index = {"factor_summary", "performance_metrics", "index_universe_summary"}
-    for name, table in result.tables.items():
-        if name not in optional or not table.empty:
-            table.to_csv(output_dir / f"{name}.csv", index=name not in omit_index, encoding=encoding)
-    metadata = dict(result.metadata)
-    latest_signal_date = metadata.pop("latest_signal_date")
-    metadata.update(summary_fields, latest_signal_date=latest_signal_date)
-    (output_dir / "summary.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    metadata = result.export_metadata(summary_fields)
+    tables = list(result.report_tables())
+    with atomic_file_batch(output_dir) as batch:
+        for name, table, include_index in tables:
+            if name != "performance_metrics":
+                table.to_csv(batch.path(f"{name}.csv"), index=include_index, encoding=encoding)
+        for name, table, include_index in tables:
+            if name == "performance_metrics":
+                table.to_csv(batch.path(f"{name}.csv"), index=include_index, encoding=encoding)
+        batch.path("summary.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

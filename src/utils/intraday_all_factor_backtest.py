@@ -3,20 +3,20 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.strategy.auction_factors import FACTOR_COLUMNS
 from src.utils.commission import ChinaStockCommission
 from src.strategy.intraday_artifacts import load_factors
-from src.datahub import DataRequest, create_service
+from src.datahub import DataRequest, create_repository_service, create_service
 from src.datahub.duckdb_frames import file_sha256, frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind
 from src.datahub.research_daily_repository import ResearchDailyRepository
-from src.datahub.service import MarketDataService
-from src.datahub.router import DataRouter
 from src.strategy_evaluation import evaluate_returns
 
 DEFAULT_FACTOR_DIR = Path("data/intraday_factors/local_minute_factors")
@@ -26,6 +26,30 @@ DEFAULT_HISTORY_PATH = Path("examples/intraday_factors/local_minute_research/wee
 DEFAULT_OUTPUT_DIR = Path("examples/intraday_factors/all_factor_backtest")
 DEFAULT_SNAPSHOTS_PATH = Path("data/intraday_factors/csi500/snapshots.duckdb")
 DEFAULT_REFERENCE_DIR = Path("data/micro_cap_timing_plus")
+
+
+@dataclass(frozen=True)
+class IntradayBacktestResult:
+    metrics: dict
+    nav: pd.DataFrame
+    trades: pd.DataFrame
+    targets: pd.DataFrame
+    directions: pd.DataFrame
+    scores: pd.DataFrame
+    training_windows: pd.DataFrame
+    latest_selection: pd.DataFrame
+    latest_holdings: pd.DataFrame
+
+    def csv_tables(self) -> tuple[tuple[str, pd.DataFrame], ...]:
+        return (
+            ("nav", self.nav),
+            ("trades", self.trades),
+            ("targets", self.targets),
+            ("directions", self.directions),
+            ("training_windows", self.training_windows),
+            ("latest_selection", self.latest_selection),
+            ("latest_holdings", self.latest_holdings),
+        )
 
 
 def training_directions(byfactor, day, window=52):
@@ -51,20 +75,19 @@ def weekly_execution_dates(exchange_days, factor_end, valuation_end):
             if this_week != next_week and day <= factor_end and next_day <= valuation_end}
 
 
-def execute_intraday_backtest(
+def calculate_intraday_backtest(
     *,
     factor_dir: Path = DEFAULT_FACTOR_DIR,
     auction_dir: Path = DEFAULT_AUCTION_DIR,
     coverage: Path = DEFAULT_COVERAGE_PATH,
     history: Path = DEFAULT_HISTORY_PATH,
-    output_dir: Path = DEFAULT_OUTPUT_DIR,
     snapshots: Path = DEFAULT_SNAPSHOTS_PATH,
     reference_dir: Path = DEFAULT_REFERENCE_DIR,
     calendar_path: Path | None = None,
     valuation_end: str | None = None,
-) -> dict:
-    """按指定输入快照执行周频回测，写入产物并返回指标。"""
-    root, history_path, out = factor_dir, history, output_dir
+) -> IntradayBacktestResult:
+    """按指定输入快照计算周频回测，返回本次指标和原始结果表。"""
+    root, history_path = factor_dir, history
     snapshots=promote_frame(snapshots)
     coverage=promote_frame(coverage)
     cov=read_frame(coverage);cov['date']=pd.to_datetime(cov.date).dt.normalize()
@@ -152,7 +175,7 @@ def execute_intraday_backtest(
     print('可回测调仓次数',len(schedules),'最近信号',max(x[0] for x in schedules.values()),flush=True)
     # 读取未经复权日线；依上一成交日收盘/当日参考前收构造近似总收益开盘价格。
     quotes=[]
-    daily_service=MarketDataService(DataRouter({}),repository=ResearchDailyRepository(reference_dir))
+    daily_service=create_repository_service(ResearchDailyRepository(reference_dir))
     quote_versions=[]
     try:
         for d in dates:
@@ -205,10 +228,7 @@ def execute_intraday_backtest(
     years = (nav.date.iloc[-1] - nav.date.iloc[0]).days / 365.25
     annual_relative = float(nav.relative_nav.iloc[-1] ** (1 / years) - 1) if years > 0 else None
     metrics={'first_trade_date':str(nav.date.iloc[0].date()),'end_date':str(nav.date.iloc[-1].date()),'latest_signal_date':str(max(schedules.values(),key=lambda x:x[0])[0].date()),'rebalance_count':len(schedules),'stock_pool':'中证500月度快照滞后31自然日近似，ST、上市不足一年和未成交筛除','factors':46,'train':'最近52个已结束持有期的单因子周度秩IC均值定向；历史IC按输入覆盖范围滚动更新','min_input_factors':46,'top_fraction':0.1,'window_days':5,'initial_cash':1000000,'final_equity':float(nav.equity.iloc[-1]),'benchmark_total_return':float(nav.benchmark_nav.iloc[-1]-1),'relative_total_return':float(nav.relative_nav.iloc[-1]-1),'annual_relative_return':annual_relative,'total_commission':float(trade.fee.sum()),'stale_position_days':int(nav.stale_positions.sum()),'input_coverage_sha256':file_sha256(coverage),'input_ic_sha256':file_sha256(history_path),'snapshot_sha256':snap,'limitations':'日线开盘近似成交，无涨跌停、市场冲击、滑点、印花税和过户费；连续股数无整手；手续费使用项目佣金（万0.854，每笔最低5元）；复权使用前收比值近似，公司行为等效再投资，停牌沿用上次估值；未来缺失开盘不能成交，长期缺价不自动退市清算；月度权重非精确历史成分；竞价因子快照口径和分钟时间语义未完全确认；因子方向来自历史单因子IC，非研报指定组合。'}
-    out.mkdir(parents=True,exist_ok=True);nav.to_csv(out/'nav.csv',index=False);trade.to_csv(out/'trades.csv',index=False);target.to_csv(out/'targets.csv',index=False);pd.DataFrame(directions).to_csv(out/'directions.csv',index=False)
-    write_frame(out/'scores.duckdb', pd.DataFrame(scores))
-    pd.DataFrame(training_windows).to_csv(out/'training_windows.csv',index=False)
-    latest=target[(target.signal_date==target.signal_date.max()) & target.selected].copy();names=read_frame(reference_dir/'reference/stock_basic.duckdb', columns=['ts_code','name']).rename(columns={'ts_code':'symbol'});latest=latest.merge(names,on='symbol',how='left',validate='many_to_one');score_frame=pd.DataFrame(scores);last_scores=score_frame[score_frame.signal_date.eq(target.signal_date.max())][['symbol','rank','score']];latest=latest.merge(last_scores,on='symbol',validate='one_to_one').sort_values('rank');latest.to_csv(out/'latest_selection.csv',index=False)
+    latest=target[(target.signal_date==target.signal_date.max()) & target.selected].copy();names=read_frame(reference_dir/'reference/stock_basic.duckdb', columns=['ts_code','name']).rename(columns={'ts_code':'symbol'});latest=latest.merge(names,on='symbol',how='left',validate='many_to_one');score_frame=pd.DataFrame(scores);last_scores=score_frame[score_frame.signal_date.eq(target.signal_date.max())][['symbol','rank','score']];latest=latest.merge(last_scores,on='symbol',validate='one_to_one').sort_values('rank')
     final_mark=marks.loc[nav.date.iloc[-1]]
     holdings=pd.DataFrame([{'symbol':s,'adjusted_shares':qty,
                            'market_value':qty*final_mark[s],
@@ -216,10 +236,8 @@ def execute_intraday_backtest(
                           for s,qty in positions.items()])
     holdings=holdings.merge(names,on='symbol',how='left',validate='one_to_one')
     holdings['valuation_date']=nav.date.iloc[-1]
-    holdings.to_csv(out/'latest_holdings.csv',index=False)
     latest=latest.merge(holdings[['symbol','market_value','actual_weight']],on='symbol',how='left',validate='one_to_one')
     latest[['market_value','actual_weight']]=latest[['market_value','actual_weight']].fillna(0.)
-    latest.to_csv(out/'latest_selection.csv',index=False)
     returns = nav.nav.pct_change(fill_method=None)
     returns.iloc[0] = nav.nav.iloc[0] - 1
     evaluation = evaluate_returns(returns)
@@ -234,5 +252,50 @@ def execute_intraday_backtest(
                    input_auction_directory=str(auction_dir), input_history=str(history_path))
     if cash < -1e-6 or not np.isclose(holdings.market_value.sum()+cash,nav.equity.iloc[-1]):
         raise ValueError('期末资金持仓未对账')
-    (out/'metrics.json').write_text(json.dumps(metrics,ensure_ascii=False,indent=2),encoding='utf-8')
-    return metrics
+    return IntradayBacktestResult(
+        metrics=metrics,
+        nav=nav,
+        trades=trade,
+        targets=target,
+        directions=pd.DataFrame(directions),
+        scores=score_frame,
+        training_windows=pd.DataFrame(training_windows),
+        latest_selection=latest,
+        latest_holdings=holdings,
+    )
+
+
+def write_intraday_backtest_results(result: IntradayBacktestResult, output_dir: Path) -> None:
+    """暂存全部研究归档后按次序原子替换发布，最后提交净值与指标。"""
+    tables = dict(result.csv_tables())
+    with atomic_file_batch(output_dir) as batch:
+        for name, table in tables.items():
+            if name != "nav":
+                table.to_csv(batch.path(f"{name}.csv"), index=False)
+        write_frame(batch.path("scores.duckdb"), result.scores)
+        tables["nav"].to_csv(batch.path("nav.csv"), index=False)
+        batch.path("metrics.json").write_text(
+            json.dumps(result.metrics, ensure_ascii=False, indent=2), encoding="utf-8",
+        )
+
+
+def execute_intraday_backtest(
+    *,
+    factor_dir: Path = DEFAULT_FACTOR_DIR,
+    auction_dir: Path = DEFAULT_AUCTION_DIR,
+    coverage: Path = DEFAULT_COVERAGE_PATH,
+    history: Path = DEFAULT_HISTORY_PATH,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    snapshots: Path = DEFAULT_SNAPSHOTS_PATH,
+    reference_dir: Path = DEFAULT_REFERENCE_DIR,
+    calendar_path: Path | None = None,
+    valuation_end: str | None = None,
+) -> dict:
+    """按指定输入快照执行周频回测，写入产物并返回指标。"""
+    result = calculate_intraday_backtest(
+        factor_dir=factor_dir, auction_dir=auction_dir, coverage=coverage, history=history,
+        snapshots=snapshots, reference_dir=reference_dir,
+        calendar_path=calendar_path, valuation_end=valuation_end,
+    )
+    write_intraday_backtest_results(result, output_dir)
+    return result.metrics

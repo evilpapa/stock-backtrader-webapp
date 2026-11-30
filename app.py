@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from src.backtest_ohlcv import to_backtrader_ohlcv
 from src.charts import draw_multi_line, draw_pro_kline, draw_result_bar, draw_weight_area
 from src.frames import (
 	SUMMARY_CARD_CSS,
@@ -27,7 +28,9 @@ from src.frames import (
 	risk_control_ui,
 )
 from src.frames.asset_management import render_asset_management
+from src.frames.backtest_result import render_backtest_result
 from src.frames.strategy_management import render_strategy_management
+from src.utils.datahub_client import to_chinese_ohlcv
 from src.utils.etf_momentum_backtest import (
 	BENCHMARK_NAME as ETF_BENCHMARK_NAME,
 	DEFAULT_ASSETS as ETF_DEFAULT_ASSETS,
@@ -38,7 +41,7 @@ from src.utils.etf_momentum_backtest import (
 )
 from src.utils.load import load_strategy
 from src.utils.logs import logger
-from src.utils.processing import BACKTRADER_METRIC_COLUMNS, gen_stock_df, run_backtrader
+from src.utils.processing import BACKTRADER_METRIC_COLUMNS, load_stock_ohlcv, run_backtrader
 from src.utils.rotation_backtest import (
 	ROTATION_SPECS,
 	RotationFrames,
@@ -48,6 +51,7 @@ from src.utils.rotation_backtest import (
 	run_rotation_backtest,
 )
 from src.strategy import QbEtfMomentumStrategy
+from src.strategy_catalog import APP_STRATEGY_LABELS as STRATEGY_LABELS
 from src.strategy_evaluation import SCORE_VERSION
 from src.utils.schemas import BacktraderParams, MarketDataParams, StrategyBase
 from src.utils.turtle_backtest import (
@@ -70,30 +74,11 @@ from src.utils.turtle_backtest import (
 st.set_page_config(page_title="backtrader", page_icon=":chart_with_upwards_trend:", layout="wide")
 logging.getLogger("streamlit.runtime.scriptrunner_utils").setLevel(logging.ERROR)
 
-_cached_stock_df = st.cache_data(hash_funcs={MarketDataParams: MarketDataParams.model_dump})(gen_stock_df)
+_cached_stock_df = st.cache_data(hash_funcs={MarketDataParams: MarketDataParams.model_dump})(load_stock_ohlcv)
 _cached_backtrader = st.cache_data(hash_funcs={
 	StrategyBase: lambda strategy: (strategy.model_dump(), SCORE_VERSION),
 	BacktraderParams: BacktraderParams.model_dump,
 })(run_backtrader)
-
-STRATEGY_LABELS = {
-	"Ma": "Ma · 单均线",
-	"MaCross": "MaCross · 双均线",
-	"EtfMomentum": "EtfMomentum · ETF动量轮动",
-	"QbEtfMomentum": "QbEtfMomentum · QB ETF周频动量",
-	"LeadingRotation": "LeadingRotation · 龙头动量轮动",
-	"SectorRotation": "SectorRotation · 行业ETF动量轮动",
-	"Small2": "Small2 · 全市场小市值选股",
-	"MysteriousSpiral": "MysteriousSpiral · 神秘螺旋月度轮动",
-	"TurtleTrading": "TurtleTrading · 海龟交易",
-	"SectorRotationDual": "SectorRotationDual · 双轮配置行业ETF",
-	"FreeCashFlow": "FreeCashFlow · 增强型自由现金流",
-	"MicroCapTimingPlus": "MicroCapTimingPlus · 微盘股择时增强",
-	"TurnoverStability": "TurnoverStability · 量稳换手率(STR/SCR)",
-	"IntradayAllFactor": "IntradayAllFactor · 高频46因子中证500",
-	"IndexTiming": "IndexTiming · 指数择时(MA/RSRS)",
-}
-
 
 def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) -> None:
 	"""渲染 ETF 动量和轮动策略共用的结果区。"""
@@ -105,13 +90,18 @@ def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) ->
 	st.subheader("绩效指标")
 	st.dataframe(frames.metrics, width="stretch")
 
-	left, right = st.columns(2)
-	with left:
-		st.echarts_chart(draw_multi_line(frames.cumulative, "累计净值"), height=420, alt="累计净值")
-	with right:
-		st.echarts_chart(draw_multi_line(frames.drawdown, "回撤"), height=420, alt="回撤")
+	has_cumulative = not frames.cumulative.empty and "Date" in frames.cumulative.columns
+	has_drawdown = not frames.drawdown.empty and "Date" in frames.drawdown.columns
+	if has_cumulative or has_drawdown:
+		left, right = st.columns(2)
+		with left:
+			if has_cumulative:
+				st.echarts_chart(draw_multi_line(frames.cumulative, "累计净值"), height=420, alt="累计净值")
+		with right:
+			if has_drawdown:
+				st.echarts_chart(draw_multi_line(frames.drawdown, "回撤"), height=420, alt="回撤")
 
-	if not frames.weights.empty:
+	if not frames.weights.empty and "Date" in frames.weights.columns:
 		st.echarts_chart(draw_weight_area(frames.weights), height=460, alt="每日持仓权重")
 
 	tab_names = ["每日收益", "累计收益", "回撤明细", "每日权重"]
@@ -172,9 +162,9 @@ def render_etf_momentum_page(qb_strategy: bool = False) -> None:
 	)
 	assets = normalize_assets(assets_df)
 
+	frames = None
 	if st.button(f"重新运行 {strategy_name} 回测", type="primary"):
 		try:
-			# 回测失败时回退到已有 CSV 结果，保证页面仍可展示历史数据。
 			with st.spinner(f"正在运行 {strategy_name} 回测..."):
 				frames = run_etf_momentum_backtest(
 					assets=assets,
@@ -203,9 +193,11 @@ def render_etf_momentum_page(qb_strategy: bool = False) -> None:
 		except Exception as exc:
 			logger.exception("%s backtest failed", strategy_name)
 			st.error(f"{strategy_name} 回测失败: {exc}")
-			frames = load_etf_momentum_results(output_dir)
-	else:
-		frames = load_etf_momentum_results(output_dir)
+	frames = render_backtest_result(
+		"qb_etf_momentum_result" if qb_strategy else "etf_momentum_result",
+		partial(load_etf_momentum_results, output_dir),
+		result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到完整 {strategy_name} 结果，请点击重新回测生成 {output_dir} 下的 CSV。")
@@ -250,6 +242,7 @@ def render_rotation_page(spec: RotationSpec) -> None:
 	)
 	assets = normalize_assets(assets_df)
 
+	frames = None
 	if st.button(f"重新运行 {spec.title} 回测", type="primary"):
 		try:
 			# spec 中封装了不同轮动策略的默认参数和输出目录。
@@ -272,9 +265,7 @@ def render_rotation_page(spec: RotationSpec) -> None:
 		except Exception as exc:
 			logger.exception(f"{spec.key} backtest failed")
 			st.error(f"{spec.title} 回测失败: {exc}")
-			frames = load_rotation_results(spec)
-	else:
-		frames = load_rotation_results(spec)
+	frames = render_backtest_result(f"{spec.key}_result", partial(load_rotation_results, spec), result=frames)
 
 	if frames is None:
 		st.info(f"未找到完整 {spec.title} 结果，请点击重新回测生成 {spec.output_dir} 下的 CSV。")
@@ -328,6 +319,7 @@ def render_turtle_page() -> None:
 	lot_size = st.sidebar.number_input("lot size", min_value=1, value=DEFAULT_LOT_SIZE, step=1)
 	allow_short = st.sidebar.checkbox("allow short", value=DEFAULT_ALLOW_SHORT)
 
+	frames = None
 	if st.button("重新运行 Turtle Trading 回测", type="primary"):
 		try:
 			# 海龟策略参数来自侧边栏，提交前统一转换为回测函数需要的类型。
@@ -350,9 +342,7 @@ def render_turtle_page() -> None:
 		except Exception as exc:
 			logger.exception("Turtle Trading backtest failed")
 			st.error(f"Turtle Trading 回测失败: {exc}")
-			frames = load_turtle_results()
-	else:
-		frames = load_turtle_results()
+	frames = render_backtest_result("turtle_result", load_turtle_results, result=frames)
 
 	if frames is None:
 		st.info(f"未找到完整 Turtle Trading 结果，请点击重新回测生成 {TURTLE_OUTPUT_DIR} 下的 CSV。")
@@ -373,7 +363,7 @@ def render_single_symbol_strategy(name: str) -> None:
 		return
 
 	st.subheader("K线")
-	kline = draw_pro_kline(stock_df)
+	kline = draw_pro_kline(to_chinese_ohlcv(stock_df))
 	st.echarts_chart(kline, height=500, alt="K线、均线与成交量")
 
 	st.subheader("策略")
@@ -383,19 +373,9 @@ def render_single_symbol_strategy(name: str) -> None:
 
 	logger.info("market data: {}", market_data_params.model_dump(exclude={"tushare_token"}))
 	logger.info(f"backtrader: {bt_params}")
-	# Backtrader 数据源使用英文 OHLCV 字段名，这里在入参前统一映射。
-	stock_df = stock_df.rename(
-		columns={
-			"日期": "date",
-			"开盘": "open",
-			"收盘": "close",
-			"最高": "high",
-			"最低": "low",
-			"成交量": "volume",
-		}
-	)
+	backtest_bars = to_backtrader_ohlcv(stock_df, require_unique_sessions=False)
 	strategy = StrategyBase(name=name, params=params)
-	par_df = _cached_backtrader(stock_df, strategy, bt_params, period=market_data_params.period)
+	par_df = _cached_backtrader(backtest_bars, strategy, bt_params, period=market_data_params.period)
 	if par_df.empty:
 		st.info("没有可展示的回测结果")
 		return

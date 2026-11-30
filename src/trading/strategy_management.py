@@ -13,46 +13,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from src.datahub import DataRequest, MarketDataService
+from src.strategy_catalog import STRATEGIES, STRATEGY_CATALOG, definition_for_app_key
 
 from .portfolio import PortfolioLedger
-from .strategies import STRATEGIES
 
 TRADING_DIR = Path(__file__).resolve().parents[2] / "data" / "trading"
 PROFILE_PATH = TRADING_DIR / "strategy_profiles.sqlite"
 LEDGER_PATH = TRADING_DIR / "portfolios.sqlite"
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-APP_KEYS = {
-    "small_cap": "Small2",
-    "sector_rotation_dual": "SectorRotationDual",
-    "free_cash_flow": "FreeCashFlow",
-    "micro_cap_timing_plus": "MicroCapTimingPlus",
-    "intraday46": "IntradayAllFactor",
-    "turnover_stability": "TurnoverStability",
-    "index_timing": "IndexTiming",
-}
-DESCRIPTIONS = {
-    "ma": "以价格与单条移动均线的关系生成买卖信号。",
-    "macross": "以快慢均线交叉识别趋势变化。",
-    "etf_momentum": "按动量强弱在 ETF 池内轮动。",
-    "qb_etf_momentum": "按周评估 ETF 动量并更新组合。",
-    "leading_rotation": "按动量在龙头标的之间轮动。",
-    "sector_rotation": "比较行业 ETF 动量，配置相对强势的行业。",
-    "small_cap": "从股票池筛选小市值股票并定期换仓。",
-    "mysterious_spiral": "按相对强度筛选资产，形成月度轮动组合。",
-    "turtle_trading": "通过价格通道突破判断趋势，以 ATR 管理仓位和退出。",
-    "equal_weight": "对选定证券分配相同的初始权重并持有。",
-    "just_buy_hold": "买入选定证券后持有，用于比较策略表现。",
-    "sector_rotation_dual": "在行业 ETF 的趋势篮子与双冷门篮子之间动态配置。",
-    "micro_cap_timing_plus": "结合微盘股组合与仓位择时信号管理敞口。",
-    "free_cash_flow": "以自由现金流为核心信号构建股票组合。",
-    "free_cash_flow_account": "在自由现金流选股基础上加入账户预算和交易约束。",
-    "intraday46": "用价量、竞价等高频因子为中证 500 成分股打分并调整组合。",
-    "turnover_stability": "使用换手率稳定性的 STR / SCR 指标筛选股票。",
-    "index_timing": "用均线和 RSRS 方法判断指数仓位信号。",
-}
-
 
 @dataclass(frozen=True)
 class StrategyProfile:
@@ -67,19 +36,15 @@ class StrategyProfile:
 
 
 def default_profiles(app_labels: Mapping[str, str]) -> dict[str, StrategyProfile]:
-    app_ids = {key: strategy_id for strategy_id, key in APP_KEYS.items()}
-    app_ids.update({
-        spec.class_name.removesuffix("Strategy"): spec.strategy_id
-        for spec in STRATEGIES.values() if spec.class_name is not None
-    })
     defaults = {}
     for key, label in app_labels.items():
-        strategy_id = app_ids.get(key, key)
+        definition = definition_for_app_key(key)
+        strategy_id = definition.strategy_id if definition else key
         defaults[strategy_id] = StrategyProfile(
-            label.split(" · ", 1)[-1], DESCRIPTIONS.get(strategy_id, ""),
+            label.split(" · ", 1)[-1], definition.description if definition else "",
         )
     for strategy_id, spec in STRATEGIES.items():
-        defaults.setdefault(strategy_id, StrategyProfile(spec.title, DESCRIPTIONS.get(strategy_id, "")))
+        defaults.setdefault(strategy_id, StrategyProfile(spec.title, STRATEGY_CATALOG[strategy_id].description))
     return defaults
 
 
@@ -155,22 +120,20 @@ class StrategyPortfolio:
 
 def load_portfolio(path: Path, account: str, strategy_id: str) -> StrategyPortfolio:
     with closing(PortfolioLedger(path, read_only=True)) as ledger:
-        ledger.db.execute("BEGIN")
-        wallet = ledger.wallet(account, strategy_id)
-        positions = ledger.positions(account, strategy_id)
-        batches = ledger.rebalance_history(account, strategy_id)
-        orders = ledger.orders(account, strategy_id)
-        payload = ledger.latest_rebalance_payload(account, strategy_id)
+        snapshot = ledger.read_snapshot(account, strategy_id)
+    wallet = snapshot.wallet
     day = date.fromisoformat(wallet["day"])
     marks = {}
-    for symbol, item in payload.get("price_sources", {}).items():
-        if symbol in positions:
+    for symbol, item in snapshot.latest_rebalance_payload.get("price_sources", {}).items():
+        if symbol in snapshot.positions:
             stamp = datetime.fromisoformat(item["timestamp"])
             price = item["price"]
             if (stamp.tzinfo is not None and stamp.astimezone(SHANGHAI).date() == day
                     and math.isfinite(price) and price > 0):
                 marks[symbol] = PriceMark(price, day, f"{item['source']} 调仓报价")
-    return StrategyPortfolio(day, wallet["cash"], wallet["initial_cash"], positions, batches, orders, marks)
+    return StrategyPortfolio(
+        day, wallet["cash"], wallet["initial_cash"], snapshot.positions, snapshot.batches, snapshot.orders, marks,
+    )
 
 
 def daily_marks(service: MarketDataService, symbols: tuple[str, ...], end: date) -> dict[str, PriceMark]:

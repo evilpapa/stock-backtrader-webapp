@@ -76,6 +76,8 @@
 - **每周调仓信号**：`python scripts/sector_rotation_dual_weekly.py`（见下），热度固定 `ths_etf`。
 - 热度/因子评估：`python -m examples.sector_rotation_dual_heat`
 - Token 取自 `TUSHARE_TOKEN` 环境变量或项目 `.env`。历史响应沿用 `data/sector_rotation_dual/` 的 `.pkl` 文件名，完整写入后原子发布。**近 10 天的查询跳过磁盘和 DataHub 内存缓存**（热榜 22:30 终版、份额次日 8:30 入库），区间行情拆成“历史段缓存+近期段重取”。
+- 页面、回测 CLI 和周频 CLI 通过 `loader.load_pool(asof, path, top_k_per_industry=3, refresh=False)` 复用已有池；缺失或显式刷新时原子发布新 CSV，失败不覆盖旧池。页面传 `encoding="utf-8-sig"`，两个 CLI 默认 UTF-8，文件位置不变。热度 CLI 仍要求先运行回测生成 `examples/sector_rotation_dual/pool.csv`。
+- 各入口在最后一次数据查询后关闭客户端，异常和周频日期校验退出同样关闭。直接使用默认创建客户端的 Loader 时，可用 `contextlib.closing(loader)` 管理生命周期；显式注入客户端时由调用方关闭，Loader 不取得借入对象的所有权。
 
 ### 每周脚本 `scripts/sector_rotation_dual_weekly.py`
 1. 信号日 = 最近一个**已结束周**的最后交易日（用 `trade_cal` 处理节假日）；周六/周日/周一开盘前运行均得到上周最后交易日。建议**周一 8:30 之后、开盘前**运行（份额与 22:30 终版热榜都已就绪），次一交易日开盘调仓。

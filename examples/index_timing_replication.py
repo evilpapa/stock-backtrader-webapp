@@ -10,11 +10,13 @@ import pandas as pd
 
 from src.datahub import DataKind, DataRequest, DuckDBRepository, create_service
 from src.datahub.duckdb_frames import write_frame
-from src.strategy_evaluation import evaluate_returns
+from src.index_timing import backtest_period, summarize
+from src.index_timing import build_signals as build_timing_signals
 
 SYMBOL = "000300.SH"
 DATA_START, DATA_END = "2002-01-01", "2025-12-31"
-MA_STRATEGIES = ("MA20", "SMA10_20")
+ARCHIVE_MA_NAMES = {"MA": "MA20", "SMA_Cross": "SMA10_20"}
+MA_STRATEGIES = tuple(ARCHIVE_MA_NAMES.values())
 RSRS_STRATEGIES = ("RSRS_slope", "RSRS_zscore")
 PERIODS = (
     ("huatai", "2002-01-07", "2021-07-21", MA_STRATEGIES),
@@ -63,60 +65,10 @@ def load_bars(cache_dir: Path) -> tuple[pd.DataFrame, dict]:
     return bars, metadata
 
 
-def threshold_position(score: pd.Series, buy_above: float, sell_below: float) -> pd.Series:
-    orders = pd.Series(np.nan, index=score.index)
-    orders.loc[score > buy_above] = 1.0
-    orders.loc[score < sell_below] = 0.0
-    return orders.ffill().fillna(0.0)
-
-
 def build_signals(bars: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    close = bars["close"]
-    ma20 = close.rolling(20).mean()
-    low_window = bars["low"].rolling(18)
-    beta = low_window.cov(bars["high"]).div(low_window.var().replace(0, np.nan))
-    past_beta = beta.shift(1).rolling(600, min_periods=2)
-    zscore = (beta - past_beta.mean()).div(past_beta.std().replace(0, np.nan))
-    indicators = pd.DataFrame({
-        "MA20": close - ma20,
-        "SMA10_20": close.rolling(10).mean() - ma20,
-        "RSRS_slope": beta,
-        "RSRS_zscore": zscore,
-    })
-    targets = pd.DataFrame({
-        "MA20": threshold_position(indicators["MA20"], 0, 0),
-        "SMA10_20": threshold_position(indicators["SMA10_20"], 0, 0),
-        "RSRS_slope": threshold_position(beta, 1.0, 0.8),
-        "RSRS_zscore": threshold_position(zscore, 0.7, -0.7),
-        "buy_hold": 1.0,
-    }, index=bars.index)
-    return indicators, targets
-
-
-def backtest_period(
-    bars: pd.DataFrame, targets: pd.DataFrame, start: str, end: str
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    position = targets.shift(1, fill_value=0.0).loc[start:end]
-    previous_position = position.shift(1, fill_value=0.0)
-    sample = bars.loc[start:end]
-    execution_price = sample["open"].fillna(sample["close"])
-    before_execution = (execution_price / sample["close"].shift(1) - 1).fillna(0.0)
-    after_execution = sample["close"] / execution_price - 1
-    returns = (
-        (1 + previous_position.mul(before_execution, axis=0))
-        * (1 + position.mul(after_execution, axis=0))
-        - 1
-    )
-    return returns, position
-
-
-def summarize(returns: pd.Series, position: pd.Series) -> dict:
-    evaluation = evaluate_returns(returns)
-    return evaluation.metrics | evaluation.scoring | {
-        "entries": int(position.diff().fillna(position).gt(0).sum()),
-        "exits": int(position.diff().lt(0).sum()),
-        "invested_fraction": float(position.mean()),
-    }
+    """Keep the fixed archive's historical strategy names at the CLI boundary."""
+    indicators, targets = build_timing_signals(bars)
+    return indicators.rename(columns=ARCHIVE_MA_NAMES), targets.rename(columns=ARCHIVE_MA_NAMES)
 
 
 def plot_nav(curves: dict[str, pd.DataFrame], path: Path) -> None:

@@ -9,8 +9,15 @@ from .config import DataHubConfig, load_config
 from .factory import ProviderFactory
 from .normalizer import Normalizer
 from .router import DataRouter
+from .resource_lifecycle import close_on_error
 from .service import MarketDataService
 from .storage import DataRepository, MemoryCache
+
+
+def create_repository_service(repository: DataRepository) -> MarketDataService:
+    """接管本地仓库并创建无远程 Provider 的服务；组装失败同样释放仓库。"""
+    with close_on_error((repository,)):
+        return MarketDataService(DataRouter({}), repository=repository)
 
 
 def create_service(
@@ -33,7 +40,8 @@ def create_service(
         tushare = {**config.providers["tushare"], **overrides}
         config = replace(config, providers={**config.providers, "tushare": tushare})
     providers = ProviderFactory.create_enabled(config)
-    router = DataRouter(providers, config.routing)
-    normalizer = Normalizer(unit_configs={**Normalizer().unit_configs, **config.units}, ticker_mapper=config.ticker_mapper)
-    cache = MemoryCache(float(config.cache.get("ttl_seconds", 3600))) if config.cache.get("enabled", True) else None
-    return MarketDataService(router, normalizer, repository, cache, config.ticker_mapper)
+    with close_on_error(providers.values()):
+        router = DataRouter(providers, config.routing)
+        normalizer = Normalizer(unit_configs={**Normalizer().unit_configs, **config.units}, ticker_mapper=config.ticker_mapper)
+        cache = MemoryCache(float(config.cache.get("ttl_seconds", 3600))) if config.cache.get("enabled", True) else None
+        return MarketDataService(router, normalizer, repository, cache, config.ticker_mapper)

@@ -1,11 +1,13 @@
 """小盘股 Backtrader 策略测试。"""
-
 import unittest
+from unittest.mock import Mock, patch
 
 import backtrader as bt
 import pandas as pd
 
+from examples import small_cap as small_cap_cli
 from src.strategy import SmallCapPandasData, SmallCapStrategy
+from src.utils import small_cap_backtest
 from src.utils.datahub_universe import StockUniverseSnapshot
 
 
@@ -82,6 +84,54 @@ class SmallCapStrategyTest(unittest.TestCase):
 		)
 		self.assertTrue(strategy.rebalance_history)
 		self.assertGreaterEqual(strategy.rebalance_history[0]["date"], pd.Timestamp("2024-02-19").date())
+
+	def test_page_and_cli_close_universe_client_when_no_stock_is_eligible(self):
+		snapshot = self._snapshot()
+		client = Mock()
+		client.snapshot.return_value = StockUniverseSnapshot(snapshot.as_of, snapshot.stocks.assign(is_st=True))
+		with (
+			patch.object(small_cap_backtest, "DatahubUniverseClient", return_value=client),
+		):
+			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small2 基础条件"):
+				small_cap_backtest.run_small_cap_page_backtest(start_date="2024-02-19", end_date="2024-02-25")
+			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small2 基础条件"):
+				small_cap_cli.main(["--start-date", "2024-02-19", "--end-date", "2024-02-25", "--tushare-token", "mock"])
+		client.daily_bars.assert_not_called()
+		self.assertEqual(client.close.call_count, 2)
+
+	def test_shared_inputs_filter_before_fetch_and_keep_market_indices_and_warmup(self):
+		snapshot = self._snapshot()
+		prices = {"600001.SH": make_feed(10, 0.002).p.dataname}
+		client = Mock()
+		client.snapshot.return_value = snapshot
+		client.daily_bars.return_value = prices
+		with patch.object(small_cap_backtest, "DatahubUniverseClient", return_value=client) as factory:
+			filtered, bars = small_cap_backtest.load_small_cap_inputs(
+				start_date="2024-02-19", end_date="2024-02-25", codes=None, min_cap=5, max_cap=20,
+				token="mock", timeout=9,
+			)
+		factory.assert_called_once_with(token="mock", timeout=9)
+		client.snapshot.assert_called_once_with("2024-02-19", "沪深A股", codes=None)
+		client.daily_bars.assert_called_once_with(
+			["000300.SH", "000852.SH", "600001.SH", "600002.SH"],
+			pd.Timestamp("2024-02-19") - pd.Timedelta(days=200), "2024-02-25",
+		)
+		pd.testing.assert_frame_equal(filtered.stocks, snapshot.stocks.iloc[:2])
+		self.assertIs(bars, prices)
+		client.close.assert_called_once_with()
+
+	def test_shared_inputs_close_after_snapshot_or_history_failure(self):
+		for failed_query in ("snapshot", "daily_bars"):
+			with self.subTest(failed_query=failed_query):
+				client = Mock()
+				client.snapshot.return_value = self._snapshot()
+				getattr(client, failed_query).side_effect = OSError("simulated query failure")
+				with patch.object(small_cap_backtest, "DatahubUniverseClient", return_value=client):
+					with self.assertRaisesRegex(OSError, "simulated query failure"):
+						small_cap_backtest.load_small_cap_inputs(
+							start_date="2024-02-19", end_date="2024-02-25", codes=None, min_cap=5, max_cap=20,
+						)
+				client.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

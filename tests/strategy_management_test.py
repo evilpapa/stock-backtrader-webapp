@@ -82,6 +82,24 @@ def test_report_uses_only_the_selected_wallet_and_prices(tmp_path):
     assert value_portfolio(other_portfolio, {}) == ({}, None)
 
 
+def test_ledger_snapshot_retains_one_view_during_another_connection_write(tmp_path, monkeypatch):
+    path = tmp_path / "portfolios.sqlite"
+    with closing(PortfolioLedger(path)) as writer, closing(PortfolioLedger(path, read_only=True)) as reader:
+        writer.create_portfolio("paper", "ma", 10_000, "2026-11-25")
+        read_positions = reader.positions
+
+        def positions_after_concurrent_write(account, strategy):
+            writer.seed_position(account, strategy, "600000.SH", 100, 100, 10)
+            return read_positions(account, strategy)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(reader, "positions", positions_after_concurrent_write)
+            snapshot = reader.read_snapshot("paper", "ma")
+        assert snapshot.positions == {}
+        next_snapshot = reader.read_snapshot("paper", "ma")
+        assert next_snapshot.positions["600000.SH"]["quantity"] == 100
+
+
 def test_daily_marks_use_latest_available_raw_price_before_valuation_date():
     symbol = "600000.SH"
     provider = MockProvider(frames={"daily": pd.DataFrame({

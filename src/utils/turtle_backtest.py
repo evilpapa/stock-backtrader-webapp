@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.constants import INITIAL_CASH, default_backtest_end
 from src.strategy import TurtleTradingStrategy
 from src.strategy_evaluation import SCORE_COLUMNS, drawdown_from_nav
@@ -97,47 +98,55 @@ def build_turtle_metrics(equity: pd.DataFrame) -> pd.DataFrame:
 	return pd.DataFrame([row])
 
 
-def save_outputs(equity_df: pd.DataFrame, trades_df: pd.DataFrame, config: TurtleBacktestConfig) -> None:
-	"""保存海龟策略的权益、成交和图表输出。"""
+def save_outputs(
+	equity_df: pd.DataFrame,
+	trades_df: pd.DataFrame,
+	config: TurtleBacktestConfig,
+	metrics_df: pd.DataFrame | None = None,
+) -> None:
+	"""保存海龟策略的权益、成交、图表与可选绩效输出，全部暂存后按次序原子替换。"""
 	import matplotlib.pyplot as plt
 
 	from src.charts.matplotlib_config import configure_matplotlib_chinese_font
 
-	config.output_dir.mkdir(parents=True, exist_ok=True)
-	equity_df.to_csv(config.output_dir / "equity_curve.csv", index=False, encoding="utf-8-sig")
-	trades_df.to_csv(config.output_dir / "trade_log.csv", index=False, encoding="utf-8-sig")
+	with atomic_file_batch(config.output_dir) as batch:
+		trades_df.to_csv(batch.path("trade_log.csv"), index=False, encoding="utf-8-sig")
 
-	with plt.rc_context():
-		configure_matplotlib_chinese_font()
-		fig, ax = plt.subplots(figsize=(12, 6))
-		ax.plot(equity_df["date"], equity_df["close"], label="Close", color="#1f77b4")
-		if not trades_df.empty:
-			buys = trades_df[trades_df["action"] == "BUY"]
-			sells = trades_df[trades_df["action"] == "SELL"]
-			ax.scatter(pd.to_datetime(buys["date"]), buys["price"], marker="^", color="green", label="Buy")
-			ax.scatter(pd.to_datetime(sells["date"]), sells["price"], marker="v", color="red", label="Sell")
-		ax.set_title(f"{config.symbol} Price With Signals")
-		ax.legend()
-		ax.grid(True, alpha=0.3)
-		fig.tight_layout()
-		fig.savefig(config.output_dir / "price_with_signals.png", dpi=200, bbox_inches="tight")
-		plt.close(fig)
+		with plt.rc_context():
+			configure_matplotlib_chinese_font()
+			fig, ax = plt.subplots(figsize=(12, 6))
+			ax.plot(equity_df["date"], equity_df["close"], label="Close", color="#1f77b4")
+			if not trades_df.empty:
+				buys = trades_df[trades_df["action"] == "BUY"]
+				sells = trades_df[trades_df["action"] == "SELL"]
+				ax.scatter(pd.to_datetime(buys["date"]), buys["price"], marker="^", color="green", label="Buy")
+				ax.scatter(pd.to_datetime(sells["date"]), sells["price"], marker="v", color="red", label="Sell")
+			ax.set_title(f"{config.symbol} Price With Signals")
+			ax.legend()
+			ax.grid(True, alpha=0.3)
+			fig.tight_layout()
+			fig.savefig(batch.path("price_with_signals.png"), dpi=200, bbox_inches="tight")
+			plt.close(fig)
 
-		fig, ax = plt.subplots(figsize=(12, 6))
-		ax.plot(equity_df["date"], equity_df["value"], color="#ff7f0e")
-		ax.set_title("Equity Curve")
-		ax.grid(True, alpha=0.3)
-		fig.tight_layout()
-		fig.savefig(config.output_dir / "equity_curve.png", dpi=200, bbox_inches="tight")
-		plt.close(fig)
+			fig, ax = plt.subplots(figsize=(12, 6))
+			ax.plot(equity_df["date"], equity_df["value"], color="#ff7f0e")
+			ax.set_title("Equity Curve")
+			ax.grid(True, alpha=0.3)
+			fig.tight_layout()
+			fig.savefig(batch.path("equity_curve.png"), dpi=200, bbox_inches="tight")
+			plt.close(fig)
 
-		fig, ax = plt.subplots(figsize=(12, 4))
-		ax.step(equity_df["date"], equity_df["position"], where="post", color="#9467bd")
-		ax.set_title("Position State")
-		ax.grid(True, alpha=0.3)
-		fig.tight_layout()
-		fig.savefig(config.output_dir / "position_state.png", dpi=200, bbox_inches="tight")
-		plt.close(fig)
+			fig, ax = plt.subplots(figsize=(12, 4))
+			ax.step(equity_df["date"], equity_df["position"], where="post", color="#9467bd")
+			ax.set_title("Position State")
+			ax.grid(True, alpha=0.3)
+			fig.tight_layout()
+			fig.savefig(batch.path("position_state.png"), dpi=200, bbox_inches="tight")
+			plt.close(fig)
+
+		equity_df.to_csv(batch.path("equity_curve.csv"), index=False, encoding="utf-8-sig")
+		if metrics_df is not None:
+			metrics_df.to_csv(batch.path("performance_metrics.csv"), index=False, encoding="utf-8-sig")
 
 
 def load_turtle_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> TurtleFrames | None:
@@ -147,9 +156,11 @@ def load_turtle_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> TurtleFrames |
 	metrics_path = output_dir / "performance_metrics.csv"
 	if not equity_path.exists() or not trades_path.exists():
 		return None
-	equity = pd.read_csv(equity_path, encoding="utf-8-sig")
-	metrics = pd.read_csv(metrics_path, encoding="utf-8-sig") if metrics_path.exists() else pd.DataFrame()
-	if not set(SCORE_COLUMNS).issubset(metrics.columns):
+	equity = read_result_detail(equity_path)
+	if equity.empty:
+		raise ValueError(f"海龟交易权益归档为空: {equity_path}")
+	metrics = read_result_detail(metrics_path) if metrics_path.exists() else pd.DataFrame()
+	if metrics.empty or not set(SCORE_COLUMNS).issubset(metrics.columns):
 		metrics = build_turtle_metrics(equity)
 	return TurtleFrames(
 		equity=equity,
@@ -210,6 +221,5 @@ def run_configured_turtle_backtest(
 	equity = build_equity_frame(strategy)
 	trades = build_trade_frame(strategy)
 	metrics = build_turtle_metrics(equity)
-	save_outputs(equity, trades, config)
-	metrics.to_csv(config.output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
+	save_outputs(equity, trades, config, metrics_df=metrics)
 	return TurtleFrames(equity=equity, trades=trades, metrics=metrics)

@@ -34,6 +34,10 @@
 
 `prepare_small_cap_price_data()` 需要拉取快照覆盖股票与中证 1000 (`000852.SH`)、沪深 300 (`000300.SH`) 的日线，并保留 QMT 的 `amount` 字段。
 
+页面和 CLI 使用 `load_small_cap_inputs()` 取得起点快照及行情。该入口先筛选合格候选，
+再下载候选与市场指数的预热数据，并在结束时关闭 `DatahubUniverseClient`。
+逐期构建快照或自行准备行情时，创建客户端的调用方负责关闭它。
+
 ## 重要限制
 
 - 全市场每日请求量较大。应将 `build_small_cap_snapshots()` 的产物在本地缓存为 Parquet/CSV，而非对每次页面刷新重抓。

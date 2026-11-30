@@ -4,7 +4,7 @@ import json
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pandas as pd
 import pytest
@@ -20,7 +20,7 @@ from scripts.duckdb.sync import (
     fetch_instrument_details,
     filter_instruments_by_open_date,
 )
-from scripts.duckdb.universe import UniverseDiscovery
+from scripts.duckdb.universe import discover_instruments
 from scripts.targets import parse_targets
 
 
@@ -126,8 +126,9 @@ class DuckDbSyncTest(unittest.TestCase):
                     "沪深基金": ["510300.SH", "159919.SZ"],
                 }[sector_name]
 
-        discovery = UniverseDiscovery(xtdata_client=FakeXtdata())
-        frame, failures = discovery.discover({"stock": ["沪深A股"], "etf": ["沪深基金"]})
+        client = QmtRpc(xtdata_client=FakeXtdata())
+        self.addCleanup(client.close)
+        frame, failures = discover_instruments(client, {"stock": ["沪深A股"], "etf": ["沪深基金"]})
 
         self.assertEqual(failures, [])
         self.assertEqual(frame.set_index("symbol").loc["510300.SH", "asset_type"], "etf")
@@ -357,6 +358,22 @@ def test_cli_closes_datahub_on_discovery_failure(sync_data_client, capsys):
     assert sync.main(["sync", "--asset-types", "stock"]) == 2
     assert "discovery failed" in capsys.readouterr().err
     sync_data_client.close.assert_called_once_with()
+
+
+def test_cli_universe_discovery_uses_the_same_client_even_when_falsy(monkeypatch, capsys):
+    client = MagicMock()
+    client.__bool__.return_value = False
+    client.stock_list_in_sector.side_effect = RuntimeError("borrowed client query failed")
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(sync, "DataHubClient", factory)
+    with patch.object(QmtRpc, "__init__", side_effect=AssertionError("opened a second client")) as unexpected:
+        assert sync.main(["sync", "--asset-types", "stock"]) == 2
+
+    assert "borrowed client query failed" in capsys.readouterr().err
+    factory.assert_called_once()
+    unexpected.assert_not_called()
+    assert client.stock_list_in_sector.called
+    client.close.assert_called_once_with()
 
 
 def test_cli_reports_invalid_environment_before_opening_datahub(monkeypatch, capsys):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -25,6 +27,7 @@ from src.strategy.turnover_stability import (
     yearly_factor_table,
 )
 from src.utils.commission import ChinaStockCommission
+from src.utils import turnover_stability_backtest
 
 
 def _synthetic_panels(
@@ -77,6 +80,36 @@ def _synthetic_panels(
 
 def test_default_commission_matches_project_config() -> None:
     assert DEFAULT_COMMISSION == pytest.approx(ChinaStockCommission.params.commission)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_index_weight_query_closes_client_before_publishing_cache(monkeypatch, tmp_path, fails) -> None:
+    result = pd.DataFrame({
+        "index_code": ["000300.SH"], "con_code": ["000001.SZ"], "trade_date": ["2024-01-02"], "weight": [1.0],
+    })
+    client = Mock()
+    client.query.side_effect = [result, OSError("second query failed") if fails else result]
+    factory = Mock(return_value=client)
+    monkeypatch.setattr("src.utils.datahub_client.DataHubClient", factory)
+    monkeypatch.setattr(turnover_stability_backtest, "CACHE_DIR", tmp_path)
+    write_frame = turnover_stability_backtest.write_frame
+
+    def write_after_close(path, frame):
+        client.close.assert_called_once_with()
+        return write_frame(path, frame)
+
+    monkeypatch.setattr(turnover_stability_backtest, "write_frame", write_after_close)
+    if fails:
+        with pytest.raises(OSError, match="second query failed"):
+            turnover_stability_backtest.load_index_weights("000300.SH", 2024, 2024)
+        assert list(tmp_path.iterdir()) == []
+    else:
+        completed = turnover_stability_backtest.load_index_weights("000300.SH", 2024, 2024)
+        pd.testing.assert_frame_equal(completed, result.assign(trade_date=pd.to_datetime(result["trade_date"])))
+        cached = turnover_stability_backtest.load_index_weights("000300.SH", 2024, 2024)
+        pd.testing.assert_frame_equal(cached, completed)
+        factory.assert_called_once()
+    client.close.assert_called_once_with()
 
 
 def test_raw_turnover_factors_exact_formulas() -> None:

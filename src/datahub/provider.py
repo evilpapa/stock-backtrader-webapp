@@ -94,7 +94,7 @@ class MarketDataProvider(ABC):
 
 
 class RealtimeProvider(ABC):
-    """Observer/订阅能力的独立接口。"""
+    """取消时停止回调，未释放的底层句柄由 Provider 保留并在 close 时重试。"""
 
     @abstractmethod
     def subscribe_quote(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
@@ -119,4 +119,3 @@ class RealtimeProvider(ABC):
     @abstractmethod
     def close(self) -> None:
         pass
-

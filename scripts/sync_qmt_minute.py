@@ -28,6 +28,7 @@ from src.datahub import (
     Normalizer, ProviderFactory, TickerMapper, load_config,
 )
 from src.datahub.exceptions import ProviderCapacityError
+from src.datahub.resource_lifecycle import close_resources
 
 LOGGER = logging.getLogger("qmt-minute-sync")
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -442,8 +443,9 @@ def main() -> int:
             LOGGER.error("该状态目录已有一个归档进程")
             return 1
         db = sqlite3.connect(args.state_dir / "state.sqlite3")
-        service = build_service()
+        service: MarketDataService | None = None
         try:
+            service = build_service()
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS pending (day TEXT PRIMARY KEY);
@@ -454,8 +456,7 @@ def main() -> int:
             """)
             return run(args, db, service)
         finally:
-            service.close()
-            db.close()
+            close_resources([resource for resource in (service, db) if resource is not None])
 
 
 if __name__ == "__main__":

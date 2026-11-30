@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.atomic_file import atomic_file
 from src.utils.datahub_client import DataHubClient
 from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 
@@ -72,7 +73,8 @@ def main() -> None:
                 'retrieved_at_utc': datetime.now(timezone.utc).isoformat(), 'code_source': str(SOURCE),
                 'code_count': len(codes), 'rows': len(data), 'batches': records,
                 'notes': '代码来自原缓存；入选日期含当日，剔除日期不含当日为研究假设。'}
-    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    with atomic_file(MANIFEST) as staged:
+        staged.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'完成: {len(codes)} 个行业, {len(data)} 条记录 -> {OUTPUT}')
 
 

@@ -9,6 +9,7 @@ import pandas as pd
 from .models import DataKind, DataRequest, DataResult
 from .normalizer import Normalizer
 from .router import DataRouter
+from .resource_lifecycle import close_resources
 from .storage import DataRepository, MemoryCache
 from .ticker import TickerMapper
 
@@ -107,7 +108,5 @@ class MarketDataService:
         return self.get(data_kind, request, **kwargs)
 
     def close(self) -> None:
-        if self.repository:
-            self.repository.close()
-        for provider in self.router.providers.values():
-            provider.close()
+        """Attempt every distinct close before reporting the first failure."""
+        close_resources((self.repository, *self.router.providers.values()))

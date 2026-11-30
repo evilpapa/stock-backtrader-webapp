@@ -13,9 +13,11 @@ import pandas as pd
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.atomic_file import atomic_file
 from src.datahub import DataRequest, create_service
 from src.datahub.duckdb_frames import write_frame
 from src.datahub.models import DataKind
+from src.datahub.resource_lifecycle import close_resources
 from src.datahub.storage import SQLiteRepository
 
 
@@ -48,9 +50,10 @@ def main() -> None:
         parser.error('日期范围或请求间隔无效')
     args.output_dir.mkdir(parents=True, exist_ok=True)
     repo = SQLiteRepository(args.output_dir / 'index_weight.sqlite')
-    service = create_service(repository=repo)
+    service = None
     collected, batches = [], []
     try:
+        service = create_service(repository=repo)
         cursor = start
         while cursor <= end:
             batch_end = min(cursor + pd.offsets.QuarterEnd(), end)
@@ -76,7 +79,7 @@ def main() -> None:
             print(f'{req.start}..{req.end}: {len(frame)} 行 ({origin})', flush=True)
             cursor = batch_end + pd.Timedelta(days=1)
     finally:
-        service.close()
+        close_resources([service] if service is not None else [repo])
     data = pd.concat(collected, ignore_index=True).sort_values(['trade_date','con_code']).reset_index(drop=True)
     if data.duplicated(['index_code','con_code','trade_date']).any():
         raise ValueError('合并快照存在重复记录')
@@ -94,7 +97,8 @@ def main() -> None:
                 'missing_months':sorted(map(str, expected-months)), 'observed_changes':len(changes),
                 'limitations':'月度成分权重快照；变化时间仅能限定在相邻快照之间，不能当作精确生效日；快照发布时点未确认。',
                 'batches':batches}
-    (args.output_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    with atomic_file(args.output_dir / 'manifest.json') as staged:
+        staged.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({k:manifest[k] for k in ('rows','unique_stocks','snapshot_count','missing_months','observed_changes')}, ensure_ascii=False))
 
 

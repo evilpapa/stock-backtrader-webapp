@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import datetime
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 from src.charts import draw_multi_line, draw_weight_area
+from src.frames.backtest_result import render_backtest_result
 from src.frames.risk import risk_control_ui
 from src.frames.sidebar import market_data_source_ui
 from src.frames.summary import cumulative_return_from_frame, render_summary_from_metric_row
@@ -29,6 +31,7 @@ from src.utils.mysterious_spiral_backtest import (
 from src.utils.research_strategy_backtest import (
 	DEFAULT_FREE_CASH_FLOW_DIR,
 	DEFAULT_INDEX_TIMING_DIR,
+	DEFAULT_INTRADAY_BACKTEST_DIR,
 	DEFAULT_INTRADAY_ROOT,
 	DEFAULT_MICRO_CAP_TIMING_DIR,
 	DEFAULT_SECTOR_ROTATION_DUAL_DIR,
@@ -70,7 +73,7 @@ def _render_nav_and_drawdown(
 	"""并排渲染累计净值与动态回撤折线图。"""
 	if cumulative.empty or "Date" not in cumulative.columns:
 		return
-	available = [col for col in (columns or [c for c in cumulative.columns if c != "Date"]) if col in cumulative.columns]
+	available = [col for col in (columns if columns is not None else [c for c in cumulative.columns if c != "Date"]) if col in cumulative.columns]
 	if not available:
 		return
 	nav_plot = cumulative[["Date", *available]]
@@ -92,6 +95,19 @@ def _select_summary_row(metrics: pd.DataFrame, name_col: str, preferred_names: t
 				return matched.iloc[0], preferred
 	row = metrics.iloc[0]
 	return row, str(row.get(name_col, ""))
+
+
+def _select_result_curves(cumulative: pd.DataFrame, key: str, preferred_names: tuple[str, ...]) -> list[str]:
+	"""按结果更新可选曲线，保留用户仍有效的选择。"""
+	available = [name for name in cumulative.columns if name != "Date"]
+	if key in st.session_state:
+		selected = st.session_state[key]
+		valid = [name for name in selected if name in available]
+		if valid != selected:
+			st.session_state[key] = valid
+	defaults = [name for name in preferred_names if name in available]
+	default = None if key in st.session_state else defaults or available[:5]
+	return st.multiselect("对比曲线", available, default=default, key=key)
 
 
 def _render_optional_tabs(named_frames: list[tuple[str, pd.DataFrame]]) -> None:
@@ -135,6 +151,7 @@ def render_small_cap_page() -> None:
 	)
 	codes = [str(val).strip() for val in codes_df["code"].dropna().tolist() if str(val).strip()]
 
+	frames = None
 	if st.button("重新运行 Small2 回测", type="primary"):
 		try:
 			with st.spinner("正在构建股票池快照并运行 Small2 回测..."):
@@ -157,9 +174,7 @@ def render_small_cap_page() -> None:
 		except Exception as exc:
 			logger.exception("Small2 backtest failed")
 			st.error(f"Small2 回测失败: {exc}")
-			frames = load_small_cap_results(SMALL_CAP_OUTPUT_DIR)
-	else:
-		frames = load_small_cap_results(SMALL_CAP_OUTPUT_DIR)
+	frames = render_backtest_result("small_cap_result", partial(load_small_cap_results, SMALL_CAP_OUTPUT_DIR), result=frames)
 
 	if frames is None:
 		st.info(f"未找到 Small2 回测结果，请点击上方按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
@@ -214,6 +229,7 @@ def render_mysterious_spiral_page() -> None:
 	)
 	assets = normalize_assets(assets_df)
 
+	frames = None
 	if st.button("重新运行 MysteriousSpiral 回测", type="primary"):
 		try:
 			with st.spinner("正在运行神秘螺旋回测..."):
@@ -235,9 +251,9 @@ def render_mysterious_spiral_page() -> None:
 		except Exception as exc:
 			logger.exception("MysteriousSpiral backtest failed")
 			st.error(f"神秘螺旋回测失败: {exc}")
-			frames = load_mysterious_spiral_results(MYSTERIOUS_OUTPUT_DIR)
-	else:
-		frames = load_mysterious_spiral_results(MYSTERIOUS_OUTPUT_DIR)
+	frames = render_backtest_result(
+		"mysterious_spiral_result", partial(load_mysterious_spiral_results, MYSTERIOUS_OUTPUT_DIR), result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到神秘螺旋回测结果，请点击上方按钮运行回测生成 {MYSTERIOUS_OUTPUT_DIR} 下的结果文件。")
@@ -289,6 +305,7 @@ def render_sector_rotation_dual_page() -> None:
 	use_dtw = st.sidebar.checkbox("启用 DTW 历史相似性", value=True)
 	refresh_pool = st.sidebar.checkbox("重建 ETF 池（覆盖 pool.csv）", value=False)
 
+	frames = None
 	if st.button("重新运行双轮行业 ETF 回测", type="primary"):
 		try:
 			with st.spinner("正在拉取行业 ETF 数据并运行双轮配置回测..."):
@@ -312,9 +329,9 @@ def render_sector_rotation_dual_page() -> None:
 		except Exception as exc:
 			logger.exception("SectorRotationDual backtest failed")
 			st.error(f"双轮配置行业 ETF 回测失败: {exc}")
-			frames = load_sector_rotation_dual_results(DEFAULT_SECTOR_ROTATION_DUAL_DIR)
-	else:
-		frames = load_sector_rotation_dual_results(DEFAULT_SECTOR_ROTATION_DUAL_DIR)
+	frames = render_backtest_result(
+		"sector_rotation_dual_result", partial(load_sector_rotation_dual_results, DEFAULT_SECTOR_ROTATION_DUAL_DIR), result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到双轮行业 ETF 结果，请点击上方按钮运行回测生成 {DEFAULT_SECTOR_ROTATION_DUAL_DIR} 下的文件。")
@@ -369,7 +386,12 @@ def render_free_cash_flow_page() -> None:
 			account_dirs,
 			format_func=lambda p: p.name,
 		)
-		acc = load_free_cash_flow_account_results(chosen)
+		try:
+			acc = load_free_cash_flow_account_results(chosen)
+		except Exception as exc:
+			logger.exception("Failed to read FreeCashFlow account result: {}", chosen)
+			st.error(f"读取约束账户结果失败: {exc}")
+			return
 		if acc is None:
 			st.info(f"无法读取 {chosen} 下的约束账户结果。")
 			return
@@ -402,6 +424,7 @@ def render_free_cash_flow_page() -> None:
 	ocf_years = st.sidebar.number_input("连续正经营现金流年数", min_value=1, max_value=10, value=5, step=1)
 	commission = st.sidebar.number_input("单边佣金率", min_value=0.0, max_value=0.01, value=0.0000854, step=0.00005, format="%.7f")
 
+	frames = None
 	if st.button("基于本地缓存重新运行自由现金流回测", type="primary"):
 		try:
 			with st.spinner("正在读取本地全市场行情与财报缓存并运行自由现金流回测..."):
@@ -420,9 +443,9 @@ def render_free_cash_flow_page() -> None:
 		except Exception as exc:
 			logger.exception("FreeCashFlow backtest failed")
 			st.error(f"自由现金流回测失败: {exc}")
-			frames = load_free_cash_flow_results(DEFAULT_FREE_CASH_FLOW_DIR)
-	else:
-		frames = load_free_cash_flow_results(DEFAULT_FREE_CASH_FLOW_DIR)
+	frames = render_backtest_result(
+		"free_cash_flow_result", partial(load_free_cash_flow_results, DEFAULT_FREE_CASH_FLOW_DIR), result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到自由现金流回测结果，请先准备本地缓存并点击上方按钮运行。")
@@ -434,9 +457,9 @@ def render_free_cash_flow_page() -> None:
 		st.subheader("绩效指标")
 		st.dataframe(frames.metrics, width="stretch")
 
-	all_curves = [c for c in frames.cumulative.columns if c != "Date"]
-	default_curves = [c for c in ("增强-FCF加权", "增强-等权", "复现指数", "中证现金流全收益", "中证红利全收益", "沪深300全收益") if c in all_curves]
-	selected_curves = st.multiselect("对比曲线", all_curves, default=default_curves or all_curves[:5], key="fcf_curves")
+	selected_curves = _select_result_curves(
+		frames.cumulative, "fcf_curves", ("增强-FCF加权", "增强-等权", "复现指数", "中证现金流全收益", "中证红利全收益", "沪深300全收益"),
+	)
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown, columns=selected_curves)
 
 	_render_optional_tabs(
@@ -471,6 +494,7 @@ def render_micro_cap_timing_page() -> None:
 	large_code = st.sidebar.text_input("大盘对照指数", value="000300.SH")
 	small_code = st.sidebar.text_input("小盘对照指数（留空使用微盘指数）", value="932000.CSI")
 
+	frames = None
 	if st.button("基于本地缓存重新运行微盘股择时回测", type="primary"):
 		try:
 			with st.spinner("正在重建微盘指数并运行择时增强回测..."):
@@ -491,9 +515,9 @@ def render_micro_cap_timing_page() -> None:
 		except Exception as exc:
 			logger.exception("MicroCapTimingPlus backtest failed")
 			st.error(f"微盘股择时回测失败: {exc}")
-			frames = load_micro_cap_timing_results(DEFAULT_MICRO_CAP_TIMING_DIR)
-	else:
-		frames = load_micro_cap_timing_results(DEFAULT_MICRO_CAP_TIMING_DIR)
+	frames = render_backtest_result(
+		"micro_cap_timing_result", partial(load_micro_cap_timing_results, DEFAULT_MICRO_CAP_TIMING_DIR), result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到微盘股择时结果，请先缓存数据并点击上方按钮运行回测。")
@@ -541,6 +565,7 @@ def render_turnover_stability_page() -> None:
 	include_index_universes = st.sidebar.checkbox("包含沪深300/中证500子样本（耗时增加）", value=False)
 	include_param_grid = st.sidebar.checkbox("包含 K×X 参数敏感性网格（耗时增加）", value=False)
 
+	frames = None
 	if st.button("基于本地缓存重新运行量稳换手率回测", type="primary"):
 		try:
 			with st.spinner("正在计算全 A 换手率截面因子与纯多头组合回测..."):
@@ -560,9 +585,9 @@ def render_turnover_stability_page() -> None:
 		except Exception as exc:
 			logger.exception("TurnoverStability backtest failed")
 			st.error(f"量稳换手率回测失败: {exc}")
-			frames = load_turnover_stability_results(DEFAULT_TURNOVER_STABILITY_DIR)
-	else:
-		frames = load_turnover_stability_results(DEFAULT_TURNOVER_STABILITY_DIR)
+	frames = render_backtest_result(
+		"turnover_stability_result", partial(load_turnover_stability_results, DEFAULT_TURNOVER_STABILITY_DIR), result=frames,
+	)
 
 	if frames is None:
 		st.info(f"未找到量稳换手率回测结果，请先准备本地日频缓存并点击上方按钮运行。")
@@ -579,8 +604,13 @@ def render_turnover_stability_page() -> None:
 	metrics_view = frames.metrics
 	if not metrics_view.empty and "区间" in metrics_view.columns:
 		periods = metrics_view["区间"].dropna().unique().tolist()
-		selected_period = st.selectbox("统计区间", periods, index=0, key="turnover_period")
-		period_df = metrics_view[metrics_view["区间"] == selected_period]
+		if periods:
+			if st.session_state.get("turnover_period") not in periods:
+				st.session_state["turnover_period"] = periods[0]
+			selected_period = st.selectbox("统计区间", periods, index=0, key="turnover_period")
+			period_df = metrics_view[metrics_view["区间"] == selected_period]
+		else:
+			period_df = metrics_view.iloc[:0]
 	else:
 		period_df = metrics_view
 
@@ -590,9 +620,9 @@ def render_turnover_stability_page() -> None:
 		st.subheader("纯多头组合绩效")
 		st.dataframe(period_df, width="stretch")
 
-	all_curves = [c for c in frames.cumulative.columns if c != "Date"]
-	default_curves = [c for c in ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%", "全A_PureSCR_Top10%", "中证全指") if c in all_curves]
-	selected_curves = st.multiselect("对比曲线", all_curves, default=default_curves or all_curves[:5], key="turnover_curves")
+	selected_curves = _select_result_curves(
+		frames.cumulative, "turnover_curves", ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%", "全A_PureSCR_Top10%", "中证全指"),
+	)
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown, columns=selected_curves)
 
 	_render_optional_tabs(
@@ -620,21 +650,15 @@ def render_intraday_all_factor_page() -> None:
 	"""渲染高频价量 46 因子中证 500 周频回测页面。"""
 	st.subheader("高频价量 46 因子中证 500 策略")
 	st.sidebar.markdown("# Intraday 46-Factor Config")
-	result_dirs = discover_intraday_result_dirs(DEFAULT_INTRADAY_ROOT)
-	selected_dir: Path | None = None
-	if result_dirs:
-		selected_dir = st.sidebar.selectbox(
-			"结果目录",
-			result_dirs,
-			format_func=lambda p: str(p.relative_to(DEFAULT_INTRADAY_ROOT)),
-		)
+	result_selector = st.sidebar.container()
 
 	factor_dir = st.sidebar.text_input("分钟因子目录", value="data/intraday_factors/local_minute_factors")
 	auction_dir = st.sidebar.text_input("竞价因子目录", value="data/intraday_factors/auction_history/daily")
 	coverage_path = st.sidebar.text_input("资格覆盖表", value="examples/intraday_factors/auction_history/coverage.duckdb")
 	history_path = st.sidebar.text_input("历史周度 IC 表", value="examples/intraday_factors/local_minute_research/weekly_research.csv")
-	output_dir_text = st.sidebar.text_input("重跑输出目录", value="examples/intraday_factors/all_factor_backtest")
+	output_dir_text = st.sidebar.text_input("重跑输出目录", value=str(DEFAULT_INTRADAY_BACKTEST_DIR))
 
+	frames = None
 	if st.button("重新运行高频 46 因子周频回测", type="primary"):
 		try:
 			with st.spinner("正在加载 46 个高频因子并运行周频组合回测..."):
@@ -645,25 +669,52 @@ def render_intraday_all_factor_page() -> None:
 					coverage=Path(coverage_path),
 					history=Path(history_path),
 				)
+			st.session_state["intraday_result_dir"] = frames.result_dir
 			st.success(f"高频 46 因子回测结果已更新: {frames.result_dir}")
 		except Exception as exc:
 			logger.exception("IntradayAllFactor backtest failed")
 			st.error(f"高频 46 因子回测失败: {exc}")
-			frames = load_intraday_all_factor_results(selected_dir)
+	result_dirs = discover_intraday_result_dirs(DEFAULT_INTRADAY_ROOT)
+	session_result = st.session_state.get("intraday_result")
+	for result in (frames, session_result):
+		if result is not None and result.result_dir not in result_dirs:
+			result_dirs.append(result.result_dir)
+	previous_dir = st.session_state.get("intraday_result_dir")
+	for candidate in (Path(output_dir_text), previous_dir):
+		if candidate is not None and (candidate / "nav.csv").is_file() and candidate not in result_dirs:
+			result_dirs.append(candidate)
+	if result_dirs:
+		if previous_dir not in result_dirs:
+			st.session_state["intraday_result_dir"] = result_dirs[0]
+		with result_selector:
+			selected_dir = st.selectbox(
+				"结果目录", result_dirs, key="intraday_result_dir",
+				format_func=lambda path: str(path.relative_to(DEFAULT_INTRADAY_ROOT))
+				if path.is_relative_to(DEFAULT_INTRADAY_ROOT) else str(path),
+			)
+		if session_result is not None and session_result.result_dir != selected_dir:
+			st.session_state.pop("intraday_result", None)
+		frames = render_backtest_result(
+			"intraday_result",
+			partial(load_intraday_all_factor_results, selected_dir),
+			result=frames if frames is not None and frames.result_dir == selected_dir else None,
+		)
 	else:
-		frames = load_intraday_all_factor_results(selected_dir)
+		st.session_state.pop("intraday_result_dir", None)
 
 	if frames is None:
 		st.info("未找到高频 46 因子回测结果，请点击上方按钮基于本地因子缓存运行回测。")
 		return
 
+	result_caption = f"结果目录: {frames.result_dir}"
 	if frames.raw_metrics:
-		st.caption(
-			f"结果目录: {frames.result_dir} · "
+		result_caption += (
+			" · "
 			f"区间 {frames.raw_metrics.get('first_trade_date', '?')} ~ {frames.raw_metrics.get('end_date', '?')} · "
 			f"最新信号日 {frames.raw_metrics.get('latest_signal_date', '?')} · "
 			f"调仓次数 {frames.raw_metrics.get('rebalance_count', '?')}"
 		)
+	st.caption(result_caption)
 
 	if not frames.metrics.empty:
 		row, name = _select_summary_row(frames.metrics, "策略", ("46因子策略",))
@@ -707,6 +758,7 @@ def render_index_timing_page() -> None:
 	zscore_buy = st.sidebar.number_input("RSRS 标准分买入阈值", value=0.7, step=0.05, format="%.2f")
 	zscore_sell = st.sidebar.number_input("RSRS 标准分卖出阈值", value=-0.7, step=0.05, format="%.2f")
 
+	frames = st.session_state.get("index_timing_result")
 	if st.button("运行自定义参数指数择时回测", type="primary"):
 		try:
 			with st.spinner("正在通过 DataHub 读取指数行情并运行择时回测..."):
@@ -725,18 +777,28 @@ def render_index_timing_page() -> None:
 					output_dir=DEFAULT_INDEX_TIMING_DIR,
 					data_source_params=data_source_params,
 				)
+			st.session_state["index_timing_result"] = frames
 			st.success("自定义参数指数择时回测完成")
 		except Exception as exc:
 			logger.exception("IndexTiming backtest failed")
 			st.error(f"指数择时回测失败: {exc}")
+	if frames is not None and st.button("清除自定义回测，恢复归档结果"):
+		st.session_state.pop("index_timing_result", None)
+		frames = None
+	if frames is None:
+		try:
 			frames = load_index_timing_results(DEFAULT_INDEX_TIMING_DIR)
-	else:
-		frames = load_index_timing_results(DEFAULT_INDEX_TIMING_DIR)
+		except Exception as exc:
+			logger.exception("Failed to read IndexTiming archive: {}", DEFAULT_INDEX_TIMING_DIR)
+			st.error(f"读取指数择时归档失败: {exc}")
+			return
 
 	if frames is None or not frames.periods:
 		st.info("未找到指数择时复现结果，请点击上方按钮运行回测。")
 		return
 
+	result_source = "当前会话自定义回测" if st.session_state.get("index_timing_result") is not None else "已保存复现结果"
+	st.caption(f"结果来源: {result_source}")
 	if frames.metadata:
 		st.caption(
 			f"标的 {frames.metadata.get('symbol', '?')} · "
@@ -745,6 +807,8 @@ def render_index_timing_page() -> None:
 		)
 
 	period_names = list(frames.periods.keys())
+	if st.session_state.get("index_timing_period") not in period_names:
+		st.session_state["index_timing_period"] = period_names[0]
 	selected_period = st.selectbox("回测区间", period_names, index=0, key="index_timing_period")
 	bundle = frames.periods[selected_period]
 	metrics_df = bundle["metrics"]

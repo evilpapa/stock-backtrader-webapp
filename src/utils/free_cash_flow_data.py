@@ -96,9 +96,17 @@ def financials_as_of(tables: dict[str, pd.DataFrame], cutoff: pd.Timestamp) -> t
 
 def industry_asof(members: pd.DataFrame, date: pd.Timestamp) -> pd.Series:
     """中信一级行业 point-in-time：in_date <= date < out_date；历史缺失时回退到最新分类。"""
-    normalized = members.copy()
-    normalized["in_date"] = pd.to_datetime(normalized["in_date"], errors="coerce").fillna(pd.Timestamp("1990-01-01"))
-    normalized["out_date"] = pd.to_datetime(normalized["out_date"], errors="coerce").fillna(pd.Timestamp("2099-12-31"))
+    if (
+        pd.api.types.is_datetime64_any_dtype(members["in_date"])
+        and pd.api.types.is_datetime64_any_dtype(members["out_date"])
+        and members["in_date"].notna().all()
+        and members["out_date"].notna().all()
+    ):
+        normalized = members
+    else:
+        normalized = members.copy()
+        normalized["in_date"] = pd.to_datetime(normalized["in_date"], errors="coerce").fillna(pd.Timestamp("1990-01-01"))
+        normalized["out_date"] = pd.to_datetime(normalized["out_date"], errors="coerce").fillna(pd.Timestamp("2099-12-31"))
     active = normalized[
         (normalized["in_date"] <= date) & (normalized["out_date"] > date)
     ].sort_values("in_date").drop_duplicates("ts_code", keep="last")

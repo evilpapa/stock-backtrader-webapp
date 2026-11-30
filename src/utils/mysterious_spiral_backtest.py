@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.utils.backtest_common import (
 	add_named_price_data,
 	align_series,
@@ -82,6 +83,8 @@ def _build_rebalance_table(rebalance_history: list[dict]) -> pd.DataFrame:
 	"""将调仓历史整理为便于页面展示的扁平表格。"""
 	rows = []
 	for record in rebalance_history:
+		if not isinstance(record, dict):
+			continue
 		selected = record.get("selected_names") or []
 		scores = record.get("scores") or {}
 		td_flags = record.get("td_bear_recent") or {}
@@ -136,6 +139,8 @@ def load_mysterious_spiral_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Mys
 	weights = read_result_detail(weights_path) if weights_path.exists() else pd.DataFrame()
 	trades = read_result_detail(trades_path) if trades_path.exists() else pd.DataFrame()
 	rebalance_df = _load_rebalance_json(rebalance_path)
+	if metrics.empty and returns.empty and cumulative.empty and trades.empty and rebalance_df.empty:
+		raise ValueError(f"神秘螺旋结果归档为空: {output_dir}")
 	return MysteriousSpiralFrames(
 		metrics=metrics,
 		returns=returns,
@@ -255,23 +260,23 @@ def run_mysterious_spiral_backtest(
 	trades_df = pd.DataFrame(strategy_result.trade_log)
 	risk_events, risk_summary = build_risk_frames(strategy_result)
 
-	output_dir.mkdir(parents=True, exist_ok=True)
-	metrics.to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
-	returns_df.to_csv(output_dir / "daily_returns.csv", index=False, encoding="utf-8-sig")
-	cumulative_df.to_csv(output_dir / "cumulative_returns.csv", index=False, encoding="utf-8-sig")
-	drawdown_df.to_csv(output_dir / "drawdowns.csv", index=False, encoding="utf-8-sig")
-	weights_df.to_csv(output_dir / "daily_weights.csv", index=False, encoding="utf-8-sig")
-	trades_df.to_csv(output_dir / "trade_log.csv", index=False, encoding="utf-8-sig")
-	pd.DataFrame(strategy_result.rebalance_history).to_json(
-		output_dir / "rebalance_history.json",
-		orient="records",
-		force_ascii=False,
-		indent=2,
-	)
-	if risk_events is not None:
-		risk_events.to_csv(output_dir / "risk_events.csv", index=False, encoding="utf-8-sig")
-	if risk_summary is not None:
-		risk_summary.to_csv(output_dir / "risk_summary.csv", index=False, encoding="utf-8-sig")
+	with atomic_file_batch(output_dir) as batch:
+		if risk_events is not None:
+			risk_events.to_csv(batch.path("risk_events.csv"), index=False, encoding="utf-8-sig")
+		if risk_summary is not None:
+			risk_summary.to_csv(batch.path("risk_summary.csv"), index=False, encoding="utf-8-sig")
+		weights_df.to_csv(batch.path("daily_weights.csv"), index=False, encoding="utf-8-sig")
+		trades_df.to_csv(batch.path("trade_log.csv"), index=False, encoding="utf-8-sig")
+		pd.DataFrame(strategy_result.rebalance_history).to_json(
+			batch.path("rebalance_history.json"),
+			orient="records",
+			force_ascii=False,
+			indent=2,
+		)
+		drawdown_df.to_csv(batch.path("drawdowns.csv"), index=False, encoding="utf-8-sig")
+		returns_df.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+		cumulative_df.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+		metrics.to_csv(batch.path("performance_metrics.csv"), index=False, encoding="utf-8-sig")
 
 	return MysteriousSpiralFrames(
 		metrics=metrics,

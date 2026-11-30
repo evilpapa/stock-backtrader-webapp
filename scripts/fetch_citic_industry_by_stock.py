@@ -17,8 +17,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.atomic_file import atomic_file
 from src.utils.datahub_client import DataHubClient
 from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
+from src.datahub.resource_lifecycle import close_resources
 from src.datahub.retry import retry_provider_query
 
 REF = Path('data/free_cash_flow/reference')
@@ -96,8 +98,7 @@ def fetch_all(codes: list[str], client_factory=DataHubClient, batch_dir: Path = 
                 if i % 200 == 0 or i == len(jobs):
                     print(f'{i}/{len(jobs)} 批完成，失败 {len(errors)}', flush=True)
     finally:
-        for client in clients:
-            client.close()
+        close_resources(clients)
     if errors:
         raise RuntimeError(f'{len(errors)} 个分片失败，未合并；重跑可补齐。示例: {errors[:5]}')
     return pd.concat(frames, ignore_index=True).drop_duplicates(ignore_index=True), records
@@ -117,7 +118,8 @@ def main():
     manifest = {'provider': 'tushare', 'data_kind': 'index_member', 'api': 'ci_index_member',
                 'stock_universe': str(SOURCE), 'stock_count': len(codes), 'rows': len(data),
                 'completed_at_utc': datetime.now(timezone.utc).isoformat(), 'batches': records}
-    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    with atomic_file(MANIFEST) as staged:
+        staged.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'完成: {len(codes)} 只股票，{len(data)} 条记录 -> {OUTPUT}', flush=True)
 
 

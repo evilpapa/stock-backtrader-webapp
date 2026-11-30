@@ -12,17 +12,16 @@ if script_dir in sys.path:
     sys.path.remove(script_dir)  # scripts/duckdb 不能遮蔽依赖包
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pandas as pd
-from src.datahub import DataRequest
+from src.datahub import DataRequest, create_repository_service
 from src.datahub.duckdb_frames import frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind
 from src.datahub.local_minute_repository import LocalMinuteRepository
 from src.datahub.auction_tick_repository import DEFAULT_AUCTION_DIR, AuctionTickRepository
-from src.datahub.service import MarketDataService
-from src.datahub.router import DataRouter
+from src.datahub.resource_lifecycle import close_on_error, close_resources
 from src.strategy.intraday_factors_fast import daily_factors_fast
 from src.strategy.intraday_factors import daily_factors
 from src.strategy.auction_factors import auction_daily_factors_vectorized
-from src.strategy.intraday_artifacts import sha, load_factors
+from src.strategy.intraday_artifacts import sha, load_factors, matches_intraday_code_version
 from scripts.build_local_minute_factors import normalize_bars
 
 
@@ -53,10 +52,13 @@ def main():
     common = dict(schema_version=2, snapshot_sha256=sha(snapshots),
                   symbols_sha256=hashlib.sha256("\n".join(symbols).encode()).hexdigest(),
                   refresh_builder_sha256=sha(__file__), union_size=len(symbols))
-    minute_repo = LocalMinuteRepository("data/tick_1m_parquet")
-    minute_service = MarketDataService(DataRouter({}), repository=minute_repo)
-    auction_repo = AuctionTickRepository(args.auction_dir)
-    auction_service = MarketDataService(DataRouter({}), repository=auction_repo)
+    services = []
+    with close_on_error(services):
+        minute_service = create_repository_service(LocalMinuteRepository("data/tick_1m_parquet"))
+        services.append(minute_service)
+        auction_repo = AuctionTickRepository(args.auction_dir)
+        auction_service = create_repository_service(auction_repo)
+        services.append(auction_service)
     summaries = []
     parity_checked = False
     try:
@@ -81,7 +83,9 @@ def main():
                 if base_end is not None and day <= base_end and (not extra or day + pd.Timedelta(days=14) < first_extra):
                     parent = promote_frame(args.base_root / folder / output.name)
                     result, old = load_factors(parent, day, old_symbols, old_snap, auction=auction)
-                    if old["refresh_builder_sha256"] != base_manifest["refresh_builder_sha256"]:
+                    if (old["refresh_builder_sha256"] != base_manifest["refresh_builder_sha256"]
+                            and not (matches_intraday_code_version("scripts/refresh_intraday_factors.py", old["refresh_builder_sha256"])
+                                     and matches_intraday_code_version("scripts/refresh_intraday_factors.py", base_manifest["refresh_builder_sha256"]))):
                         raise ValueError(f"父缓存构建版本与其清单不一致: {parent}")
                     if auction:
                         meta.update(auction_data_version=old["auction_data_version"])
@@ -147,8 +151,7 @@ def main():
             note="历史日因子复用保留父来源及输出哈希。新增竞价数据直接读取 CSV。"
         ), ensure_ascii=False, indent=2))
     finally:
-        minute_service.close()
-        auction_service.close()
+        close_resources(services)
 
 
 if __name__ == "__main__":

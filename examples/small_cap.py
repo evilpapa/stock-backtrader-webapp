@@ -22,16 +22,13 @@ from pathlib import Path
 import pandas as pd
 
 from src.strategy import SmallCapStrategy
-from src.utils.datahub_universe import StockUniverseSnapshot, DatahubUniverseClient
 from src.utils.small_cap_backtest import (
-    build_small_cap_snapshots,
-    prepare_small_cap_price_data,
+    DEFAULT_CODES,
+    DEFAULT_OUTPUT_DIR,
+    DEFAULT_START_DATE,
+    load_small_cap_inputs,
     run_small_cap_backtest,
 )
-
-DEFAULT_CODES = ["000001.SZ", "600000.SH", "600036.SH", "600016.SH", "000651.SZ"]
-DEFAULT_OUTPUT_DIR = Path("examples") / "small_cap"
-DEFAULT_START_DATE = "2026-05-06"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -85,26 +82,18 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy:
         raise ValueError("--full-universe 与自定义 --codes 不能同时使用")
 
     snapshot_codes = None if args.full_universe else args.codes
-    client = DatahubUniverseClient(token=args.tushare_token, timeout=args.tushare_timeout)
-    snapshots = build_small_cap_snapshots(
-        client,
-        [args.start_date],
+    snapshot, price_data = load_small_cap_inputs(
+        start_date=args.start_date,
+        end_date=args.end_date,
         sector_name=args.sector,
         codes=snapshot_codes,
+        min_cap=args.min_cap,
+        max_cap=args.max_cap,
+        token=args.tushare_token,
+        timeout=args.tushare_timeout,
     )
-    snapshot = next(iter(snapshots.values()))
-    eligible = snapshot.eligible_codes(375, args.min_cap, args.max_cap)
-    if not eligible:
-        raise RuntimeError("当前快照没有满足 Small Cap 基础条件的股票")
-    # 全市场快照只用于基础筛选；后续仅下载合格候选池和风控指数日线，
-    # 避免对数千只不符合市值/状态条件的股票发起无用行情请求。
-    snapshot = StockUniverseSnapshot(
-        snapshot.as_of,
-        snapshot.stocks[snapshot.stocks["code"].isin(eligible)].reset_index(drop=True),
-    )
+    eligible = snapshot.stocks["code"].tolist()
     snapshots = {snapshot.as_of: snapshot}
-
-    price_data = prepare_small_cap_price_data(client, snapshots, args.start_date, args.end_date)
     market_factors = load_market_factors(args.market_factors)
     strategy = run_small_cap_backtest(
         price_data,

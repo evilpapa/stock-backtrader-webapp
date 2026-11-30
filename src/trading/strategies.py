@@ -1,4 +1,4 @@
-"""Strategy catalog and adapters from native signals to executable portfolios.
+"""Strategy adapters from native signals to executable portfolios.
 
 No adapter infers symbols from display names, guesses exchange holidays, or
 turns a research index into a traded security. Callers supply those mappings.
@@ -9,18 +9,21 @@ import math
 
 import pandas as pd
 
+from src.backtest_ohlcv import to_backtrader_ohlcv as to_backtrader_ohlcv
 from src.execution_targets import (
-    STRATEGIES as STRATEGIES,
-    StrategySpec as StrategySpec,
     TargetPortfolio as TargetPortfolio,
     backtrader_targets as backtrader_targets,
     export_backtrader_targets as export_backtrader_targets,
     mapped_weights as mapped_weights,
     next_trade_date as next_trade_date,
-    strategy_spec as strategy_spec,
     trading_calendar as trading_calendar,
     weight_targets as weight_targets,
     write_targets as write_targets,
+)
+from src.strategy_catalog import (
+    STRATEGIES as STRATEGIES,
+    StrategySpec as StrategySpec,
+    strategy_spec as strategy_spec,
 )
 
 
@@ -100,32 +103,6 @@ def write_native_weights(weights_by_date, path):
     return frame
 
 
-def to_backtrader_ohlcv(raw):
-    """Adapt normalized DataHub bars without changing units or adjustment.
-
-    Keep amount for SmallCapPandasData and attrs for source/version tracing.
-    """
-    frame = raw.copy()
-    required = ["open", "high", "low", "close", "volume"]
-    if set(required) - set(frame) or frame.empty:
-        raise ValueError("normalized OHLCV columns are required")
-    values = frame["date"] if "date" in frame else frame["datetime"] if "datetime" in frame else frame.index
-    if pd.api.types.is_numeric_dtype(values):
-        values = values.astype(str)
-    dates = pd.DatetimeIndex(pd.to_datetime(values, errors="raise"))
-    if dates.tz is not None:
-        dates = dates.tz_convert("Asia/Shanghai").tz_localize(None)
-    dates = dates.normalize()
-    if dates.hasnans or dates.has_duplicates:
-        raise ValueError("one daily bar per symbol/session is required")
-    frame["date"] = dates
-    frame.index = dates
-    extra = ["amount"] if "amount" in frame else []
-    result = frame[["date", *required, *extra]].sort_index()
-    result.attrs.update(raw.attrs)
-    return result
-
-
 def run_backtrader_signals(strategy_id, price_data, calendar, *, params=None, initial_cash=1_000_000.,
                            stake=100, symbol_map=None):
     """Run original strategy code on supplied OHLCV; return next-session signals.
@@ -154,7 +131,6 @@ def run_backtrader_signals(strategy_id, price_data, calendar, *, params=None, in
         frame = to_backtrader_ohlcv(raw)
         if not frame.index.isin(days).all():
             raise ValueError("price dates are absent from trading calendar")
-        frame = frame.sort_index()
         feed = SmallCapPandasData if strategy_id == "small_cap" else bt.feeds.PandasData
         cerebro.adddata(feed(dataname=frame), name=name)
     cerebro.broker.setcash(initial_cash)

@@ -65,6 +65,9 @@ class DatahubUniverseClient:
             token=token, timeout=timeout, tushare_client=tushare_client, xtdata_client=xtdata_client,
         )
 
+    def close(self) -> None:
+        self.data_client.close()
+
     def stock_codes(self, sector_name: str = "沪深A股") -> list[str]:
         """读取 Tushare 标的分组并规范化代码。"""
         return [

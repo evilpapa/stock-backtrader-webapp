@@ -25,7 +25,7 @@ Broker协议 ── PaperBroker / QmtTradingProvider
 | 文件 | 职责 |
 |---|---|
 | `src/trading/models.py` | 与券商无关的报价、委托、成交事件、Broker协议 |
-| `src/trading/portfolio.py` | SQLite持久账本，按账户和策略隔离；成交驱动持仓更新 |
+| `src/trading/portfolio.py` | SQLite 持久账本，按账户和策略隔离。成交驱动持仓更新，应用通过一致快照读取账户数据，回放通过账本导出成交和公司行动代理记录 |
 | `src/trading/execution.py` | 权重调仓、资金/可卖数量冻结、生命周期、撤单、断点恢复 |
 | `src/trading/paper.py` | 确定性本地限价成交，回调和轮询重复送达也只记一次账 |
 | `src/trading/market.py` | 经MarketDataService读取执行报价、交易日历、合约涨跌停价 |

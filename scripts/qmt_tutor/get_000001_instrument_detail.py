@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -35,10 +36,8 @@ def fetch_instrument_detail(
     """通过兼容 ``xtdata.get_instrument_detail`` 获取合约概况。"""
     qmt_symbol = TickerMapper.normalize(symbol)
     try:
-        detail = DataHubClient(timeout=timeout, xtdata_client=xtdata_client).instrument_detail(
-            qmt_symbol,
-            is_detail=is_detail,
-        )
+        with closing(DataHubClient(timeout=timeout, xtdata_client=xtdata_client)) as client:
+            detail = client.instrument_detail(qmt_symbol, is_detail=is_detail)
     except Exception as exc:
         raise DataSourceError(f"QMT get_instrument_detail 请求失败: {exc}") from exc
     if not isinstance(detail, dict):

@@ -1,12 +1,17 @@
+import asyncio
+import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from mcp import ClientSession, McpError
+from streamlit.testing.v1 import AppTest
 
-from src.datahub.account_assets import SHANGHAI, load_account_assets, save_account_assets
+from src.datahub.account_assets import SHANGHAI, AccountAssets, load_account_assets, save_account_assets
 from src.datahub.providers.qmt_trading import read_test_account_assets
-from src.datahub.providers.tonghuashun_ledger import query_accounts
+from src.datahub.providers.tonghuashun_ledger import fetch_live_accounts, query_accounts
 
 
 class FakeLedger:
@@ -36,8 +41,6 @@ class FakeLedger:
 
 
 def test_ledger_queries_each_account_group_and_keeps_reported_values():
-    import asyncio
-
     session = FakeLedger()
     snapshots = asyncio.run(query_accounts(session, datetime(2026, 11, 26, tzinfo=SHANGHAI)))
     assert session.calls[1] == ("queryStockPosition", {"fundKey": "10", "rzrqFundKey": "", "manualId": ""})
@@ -53,6 +56,113 @@ def test_ledger_queries_each_account_group_and_keeps_reported_values():
     assert [(holding.symbol, holding.profit) for holding in first.holdings] == [
         ("600000.SH", Decimal(0)), ("00700", None),
     ]
+
+
+@pytest.fixture
+def ledger_transport(monkeypatch):
+    monkeypatch.setenv("ASSET_THS_MCP_URL", "https://ledger.test/mcp")
+    client_class = httpx.AsyncClient
+    clients = []
+
+    def install(handler):
+        def make_client(**kwargs):
+            client = client_class(transport=httpx.MockTransport(handler), **kwargs)
+            clients.append(client)
+            return client
+
+        monkeypatch.setattr(httpx, "AsyncClient", make_client)
+        return clients
+
+    return install
+
+
+def test_ledger_http_timeout_reaches_the_page_and_keeps_the_saved_snapshot(monkeypatch, ledger_transport):
+    from src.frames import asset_management
+
+    def timeout(request):
+        assert request.headers["Authorization"] == "Bearer fake-token"
+        raise httpx.ReadTimeout("simulated timeout", request=request)
+
+    clients = ledger_transport(timeout)
+    saved = AccountAssets(
+        source="live", account_key="fund_key:10", name="模拟普通账户",
+        fetched_at=datetime(2026, 11, 26, tzinfo=SHANGHAI),
+        total_asset=Decimal("10000"), net_asset=Decimal("8000"), holdings=[],
+    )
+    monkeypatch.setenv("ASSET_THS_MCP_TOKEN", "fake-token")
+    monkeypatch.setattr(asset_management, "load_account_assets", lambda source: [saved])
+    monkeypatch.setattr(asset_management, "save_account_assets", lambda snapshots: pytest.fail("unexpected write"))
+    page = AppTest.from_string(
+        "from src.frames.asset_management import render_asset_management\nrender_asset_management()"
+    ).run()
+
+    assert not clients
+    page.button(key="refresh_assets_live").click().run()
+
+    assert len(clients) == 1 and clients[0].is_closed
+    assert not page.exception
+    assert page.warning[0].value == "账户查询超时。下方显示上次成功获取的数据（如有）。"
+    assert page.metric[0].value == "¥8,000.00"
+
+
+def test_ledger_protocol_deadline_is_normalized_after_closing_the_client(monkeypatch, ledger_transport):
+    class ShortSession(ClientSession):
+        def __init__(self, reader, writer, *, read_timeout_seconds):
+            super().__init__(reader, writer, read_timeout_seconds=timedelta(milliseconds=10))
+
+    async def no_response(request):
+        await asyncio.Event().wait()
+        raise AssertionError("the simulated request must be cancelled")
+
+    monkeypatch.setattr("mcp.ClientSession", ShortSession)
+    clients = ledger_transport(no_response)
+
+    with pytest.raises(TimeoutError) as raised:
+        asyncio.run(fetch_live_accounts("fake-token"))
+
+    assert len(clients) == 1 and clients[0].is_closed
+    assert isinstance(raised.value.__cause__, ExceptionGroup)
+    matched, remainder = raised.value.__cause__.split(McpError)
+    assert matched is not None and remainder is None
+
+
+@pytest.mark.parametrize("code", [-32603, 401])
+def test_ledger_protocol_errors_keep_their_original_code(code, ledger_transport):
+    def fail(request):
+        payload = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"jsonrpc": "2.0", "id": payload["id"], "error": {"code": code, "message": "fake error"}},
+        )
+
+    clients = ledger_transport(fail)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        asyncio.run(fetch_live_accounts("fake-token"))
+
+    assert len(clients) == 1 and clients[0].is_closed
+    matched, remainder = raised.value.split(
+        lambda error: isinstance(error, McpError) and error.error.code == code
+    )
+    assert matched is not None and remainder is None
+
+
+def test_ledger_mixed_failure_is_not_hidden_by_a_timeout(monkeypatch, ledger_transport):
+    failure = ExceptionGroup("multiple failures", [httpx.ReadTimeout("timeout"), RuntimeError("other error")])
+
+    class BrokenSession(ClientSession):
+        async def initialize(self):
+            raise failure
+
+    monkeypatch.setattr("mcp.ClientSession", BrokenSession)
+    clients = ledger_transport(lambda request: pytest.fail("unexpected HTTP request"))
+
+    with pytest.raises(ExceptionGroup) as raised:
+        asyncio.run(fetch_live_accounts("fake-token"))
+
+    assert len(clients) == 1 and clients[0].is_closed
+    matched, remainder = raised.value.split(lambda error: error is failure)
+    assert matched is not None and remainder is None
 
 
 class FakeQmt:

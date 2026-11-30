@@ -19,8 +19,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.datahub.duckdb_frames import read_frame
+from src.strategy_catalog import STRATEGIES, strategy_spec
 from src.trading.strategies import (
-    STRATEGIES, dual_rotation_latest_target, dual_rotation_targets, run_backtrader_signals, strategy_spec,
+    dual_rotation_latest_target, dual_rotation_targets, run_backtrader_signals,
     timing_targets, trading_calendar, weight_targets,
 )
 from src.trading.targets import validate_targets, write_targets

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 import pandas as pd
+import pytest
 
+from examples import free_cash_flow
 from src.datahub import DataKind, DataRequest, DataRouter, MarketDataService
 from src.datahub.duckdb_frames import write_frame
 from src.datahub.providers.tushare import TushareProvider
@@ -22,6 +25,53 @@ from src.strategy.free_cash_flow import (
     select,
 )
 from src.utils import free_cash_flow_data
+
+
+@pytest.mark.parametrize("stage", ["hit", "miss", "query_failure", "publish_failure"])
+def test_index_members_owns_client_only_on_cache_miss(stage, monkeypatch, tmp_path):
+    code = "932365.CSI"
+    path = tmp_path / "reference" / f"index_weight_{code}.duckdb"
+    cached = pd.DataFrame({"trade_date": ["2024-12-01"], "con_code": ["600000.SH"]})
+    failure = RuntimeError(stage)
+    client = Mock()
+    client.query.return_value = cached
+    factory = Mock(return_value=client)
+    read = Mock(return_value=cached.copy())
+    publish = Mock()
+    if stage == "query_failure":
+        client.query.side_effect = failure
+    if stage == "publish_failure":
+        publish.side_effect = failure
+    monkeypatch.setattr(free_cash_flow, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(free_cash_flow, "frame_exists", Mock(return_value=stage == "hit"))
+    monkeypatch.setattr(free_cash_flow, "read_frame", read)
+    monkeypatch.setattr(free_cash_flow, "write_frame", publish)
+    monkeypatch.setattr("src.utils.datahub_client.DataHubClient", factory)
+    monkeypatch.setenv("TUSHARE_TOKEN", "test-token")
+
+    if stage.endswith("_failure"):
+        with pytest.raises(RuntimeError) as raised:
+            free_cash_flow.index_members(code)
+        assert raised.value is failure
+        read.assert_not_called()
+    else:
+        frame = free_cash_flow.index_members(code)
+        read.assert_called_once_with(path)
+        assert frame["trade_date"].tolist() == [pd.Timestamp("2024-12-01")]
+
+    if stage == "hit":
+        factory.assert_not_called()
+    else:
+        factory.assert_called_once_with(token="test-token")
+        client.query.assert_called_once_with(
+            "index_weight", index_code=code, start_date="20130101", end_date="20261231",
+        )
+        client.close.assert_called_once_with()
+    if stage in {"hit", "query_failure"}:
+        publish.assert_not_called()
+    else:
+        assert publish.call_args.args[0] == path
+        assert publish.call_args.args[1] is cached
 
 
 def _statements(symbol: str, years: range, *, ocf: float = 100.0, capex: float = 30.0, op: float = 80.0):

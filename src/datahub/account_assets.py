@@ -1,6 +1,7 @@
 """资产管理页的账户快照及本地历史。"""
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import date
 from decimal import Decimal
@@ -71,12 +72,38 @@ class HoldingProtection(AssetModel):
 
 
 @contextmanager
-def asset_write_transaction(path: Path):
+def asset_write_transaction(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     path.touch(mode=0o600, exist_ok=True)
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         yield connection
+
+
+def _has_asset_table(connection: sqlite3.Connection, table: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,),
+    ).fetchone() is not None
+
+
+@contextmanager
+def asset_read_transaction(path: Path, table: str) -> Iterator[sqlite3.Connection | None]:
+    if not path.is_file() or not path.stat().st_size:
+        yield None
+        return
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+        connection.execute("BEGIN")
+        yield connection if _has_asset_table(connection, table) else None
+
+
+def latest_account_snapshot(connection: sqlite3.Connection, account: AccountAssets) -> AccountAssets:
+    if not _has_asset_table(connection, "account_assets"):
+        return account
+    row = connection.execute(
+        "SELECT payload FROM account_assets WHERE source = ? AND account_key = ?",
+        (account.source, account.account_key),
+    ).fetchone()
+    return AccountAssets.model_validate_json(row[0]) if row else account
 
 
 def _create_protection_table(connection: sqlite3.Connection):
@@ -127,23 +154,17 @@ def _observe_positions(connection: sqlite3.Connection, key: tuple[str, str], acc
 
 
 def load_holding_protections(account: AccountAssets, path: Path = ASSET_DB) -> dict[str, HoldingProtection]:
-    if not path.is_file() or not path.stat().st_size:
-        return {}
-    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-        exists = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'holding_protection'",
-        ).fetchone()
-        return _load_protections(connection, (account.source, account.account_key)) if exists else {}
+    with asset_read_transaction(path, "holding_protection") as connection:
+        if connection is None:
+            return {}
+        return _load_protections(connection, (account.source, account.account_key))
 
 
 def save_stop_rule(account: AccountAssets, symbol: str, rule: StopRule, path: Path = ASSET_DB) -> HoldingProtection:
     key = (account.source, account.account_key)
     with asset_write_transaction(path) as connection:
         _create_protection_table(connection)
-        row = connection.execute(
-            "SELECT payload FROM account_assets WHERE source = ? AND account_key = ?", key,
-        ).fetchone()
-        latest = AccountAssets.model_validate_json(row[0]) if row else account
+        latest = latest_account_snapshot(connection, account)
         holding = next((item for item in latest.holdings if item.symbol == symbol and item.quantity > 0), None)
         if holding is None:
             raise ValueError("当前账户已无该证券持仓")
@@ -196,14 +217,15 @@ def save_account_assets(accounts: list[AccountAssets], path: Path = ASSET_DB) ->
 
 
 def load_account_assets(source: AssetSource, path: Path = ASSET_DB) -> list[AccountAssets]:
-    if not path.is_file() or not path.stat().st_size:
-        return []
-    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-        connection.execute("BEGIN")
+    with asset_read_transaction(path, "account_assets") as connection:
+        if connection is None:
+            return []
         rows = connection.execute(
             "SELECT account_key, payload FROM account_assets WHERE source = ? ORDER BY account_key",
             (source,),
         ).fetchall()
+        if not _has_asset_table(connection, "asset_history"):
+            return [AccountAssets.model_validate_json(payload) for _, payload in rows]
         accounts = []
         for key, payload in rows:
             history = connection.execute("""

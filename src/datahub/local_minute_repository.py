@@ -7,6 +7,7 @@ import duckdb
 import pandas as pd
 
 from .models import Adjust, BarTimestamp, DataKind, DataRequest, DataResult
+from .resource_lifecycle import close_on_error
 
 
 class LocalMinuteRepository:
@@ -16,7 +17,8 @@ class LocalMinuteRepository:
         self.root = Path(root)
         self._versions: dict[Path, tuple[int, int, str]] = {}
         self.connection = duckdb.connect()
-        self.connection.execute('SET threads=4')
+        with close_on_error((self.connection,)):
+            self.connection.execute('SET threads=4')
 
     def _version(self, path: Path) -> str:
         st = path.stat()
