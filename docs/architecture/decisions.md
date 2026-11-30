@@ -568,3 +568,11 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 消除自由现金流与量稳换手率两套平行实现：
 - 新增零框架依赖的 `src/strategy/_weights.py::backtest_weights()` 作为按调仓目标权重漂移计收益与双边换手的唯一权威实现。`src/strategy/free_cash_flow.py` 直接重导出（默认 `commission=0.0`），`src/strategy/turnover_stability.py` 保留 `DEFAULT_COMMISSION` 默认参数包装并删除重复循环。两者不互相导入，也不引入 Backtrader/DataHub 依赖。
 - `src/utils/free_cash_flow_data.py::load_daily_table()` 增加可选 `daily_dir` 参数及缺失目录的 `FileNotFoundError` 校验；`src/utils/turnover_stability_backtest.py` 删除重复 `_load_daily_table()` 并直接复用它。`tests/architecture_test.py` 约束 `_weights.py` 依赖边界与两处复用关系。
+
+## 066 解耦风控包对工具层日志的依赖并统一 Tushare 令牌解析
+
+日期为 2026-12-01，状态为已采纳。
+
+- `src/risk/mixin.py` 移除对 `src.utils.logs.logger` 的唯一跨包导入，改为标准库 `logging.getLogger(__name__)`（与 `src/datahub/router.py`、`src/datahub/realtime.py` 一致）。自此整个 `src/risk/` 包不再依赖任何内部 `src.*` 模块，导入 `src.risk` 也不会触发 Loguru 进程级文件 sink 注册副作用。
+- 将 `src/utils/turnover_stability_backtest.py`、`examples/free_cash_flow.py`、`scripts/fetch_micro_cap_data.py` 与 `scripts/fetch_free_cash_flow_data.py` 中零散的 `os.environ["TUSHARE_TOKEN"]` / `os.environ.get("TUSHARE_TOKEN")` 统一收敛至 `src/datahub/config.py::resolve_tushare_token(dotenv_path=Path(".env"))`；两个拉取脚本在凭证缺失时快速抛出明确 `ValueError` 而不再裸抛 `KeyError`。
+- `tests/architecture_test.py` 新增 AST 约束限制 `src/risk/` 仅依赖标准库、`backtrader` 与 `pandas`，并约束上述四处取数入口使用共享令牌解析器。

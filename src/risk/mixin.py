@@ -15,13 +15,14 @@
 from __future__ import annotations
 
 import functools
+import logging
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import backtrader as bt
 
-from src.utils.logs import logger
-
 from .manager import AssetSnapshot, PortfolioSnapshot, RiskDecision, RiskEvent, RiskManager
+
+logger = logging.getLogger(__name__)
 
 
 def _wrap_hook(func: Any, hook: str) -> Any:

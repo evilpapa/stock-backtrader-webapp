@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -19,6 +18,7 @@ import pandas as pd
 
 from scripts.fetch_micro_cap_data import BULK_QUERY_RETRY_DELAYS, fetch_daily_dates, fetch_one
 from scripts.fetch_micro_cap_data import RAW_DIR as DAILY_RAW_DIR
+from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.retry import retry_provider_query
 from src.utils.datahub_client import DataHubClient
@@ -103,7 +103,10 @@ def main() -> None:
     parser.add_argument("--last-period", default="2026-09-30")
     parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
-    with closing(DataHubClient(token=os.environ["TUSHARE_TOKEN"])) as client:
+    token = resolve_tushare_token(dotenv_path=Path(".env"))
+    if not token:
+        raise ValueError("请设置 TUSHARE_TOKEN 环境变量或在 .env 中配置 TUSHARE_TOKEN")
+    with closing(DataHubClient(token=token)) as client:
         fetch_reference(client, args.start, args.end)
         fetch_financials(client, args.first_period, args.last_period)
         dates = fetch_daily_dates(client, args.start, args.end)

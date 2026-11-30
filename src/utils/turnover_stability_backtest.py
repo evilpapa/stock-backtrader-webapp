@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from src.atomic_file import atomic_file_batch
+from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 from src.strategy.turnover_stability import (
     ALL_FACTOR_NAMES,
@@ -115,7 +115,7 @@ def load_index_weights(index_code: str, start_year: int = 2012, end_year: int = 
     from src.utils.datahub_client import DataHubClient
 
     chunks: list[pd.DataFrame] = []
-    with closing(DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))) as client:
+    with closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client:
         for year in range(start_year, end_year + 1):
             for start_suffix, end_suffix in (("0101", "0630"), ("0701", "1231")):
                 part = client.query(

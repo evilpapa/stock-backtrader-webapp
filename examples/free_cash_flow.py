@@ -11,13 +11,13 @@
 from __future__ import annotations
 
 import argparse
-import os
 from contextlib import closing
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 from src.strategy.free_cash_flow import (
     FACTORS,
@@ -51,7 +51,7 @@ def index_members(code: str) -> pd.DataFrame:
     if not frame_exists(path):
         from src.utils.datahub_client import DataHubClient
 
-        with closing(DataHubClient(token=os.environ.get("TUSHARE_TOKEN"))) as client:
+        with closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client:
             members = client.query("index_weight", index_code=code, start_date="20130101", end_date="20261231")
         write_frame(path, members)
     frame = read_frame(path)

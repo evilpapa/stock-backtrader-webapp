@@ -486,3 +486,9 @@
 
 - 在 `29b5344` 上提取零框架依赖的 `src/strategy/_weights.py::backtest_weights()`，消除 `src/strategy/free_cash_flow.py` 与 `src/strategy/turnover_stability.py` 两处逐行重复的权重漂移回测循环，保留两者既有默认佣金签名；扩展 `src/utils/free_cash_flow_data.py::load_daily_table()` 并删除 `src/utils/turnover_stability_backtest.py::_load_daily_table()`。
 - 在 `tests/free_cash_flow_test.py` 补充等价性、空目标与缺失目录异常回归，在 `tests/architecture_test.py` 新增依赖与唯一实现防回归约束；定向回归通过 92 项，7 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-12-01 风控包解耦与 Tushare 凭证解析统一
+
+- 在 `9a346d5` 上移除 `src/risk/mixin.py` 对 `src.utils.logs.logger` 的跨包导入，改用标准库 `logging.getLogger(__name__)`，彻底消除 `src/risk -> src/utils` 依赖边及导入时注册 Loguru 文件 sink 的副作用。
+- 将 `src/utils/turnover_stability_backtest.py`、`examples/free_cash_flow.py`、`scripts/fetch_micro_cap_data.py` 与 `scripts/fetch_free_cash_flow_data.py` 统一迁移至 `src/datahub/config.py::resolve_tushare_token(dotenv_path=Path(".env"))`，移除四处仅用于环境变量读取的 `os` 导入，并在拉取脚本缺失凭证时明确报错。
+- 新增 `tests/architecture_test.py` 两项 AST 约束、`tests/risk_control_test.py` 干净子进程导入与标准 `logging` 异常日志回归，以及 `tests/research_daily_calendar_test.py` 的 `.env` 解析与缺失快速失败回归；定向回归通过 98 项，5 份生产及 2 份新增测试文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。

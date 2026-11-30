@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -14,9 +13,10 @@ from pathlib import Path
 import pandas as pd
 
 from src.atomic_file import atomic_file
-from src.utils.datahub_client import DataHubClient
+from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import frame_exists, promote_frame, write_frame
 from src.datahub.retry import retry_provider_query
+from src.utils.datahub_client import DataHubClient
 
 RAW_DIR = Path("data") / "micro_cap_timing_plus" / "raw"
 APIS = ["daily", "daily_basic", "moneyflow", "stock_st"]
@@ -69,7 +69,10 @@ def main() -> None:
     parser.add_argument("--end", default="2026-10-23")
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
-    with closing(DataHubClient(token=os.environ["TUSHARE_TOKEN"])) as client:
+    token = resolve_tushare_token(dotenv_path=Path(".env"))
+    if not token:
+        raise ValueError("请设置 TUSHARE_TOKEN 环境变量或在 .env 中配置 TUSHARE_TOKEN")
+    with closing(DataHubClient(token=token)) as client:
         dates = fetch_daily_dates(client, args.start, args.end)
         with atomic_file(RAW_DIR.parent / "trade_cal.csv") as staged:
             staged.write_text("\n".join(dates), encoding="utf-8")

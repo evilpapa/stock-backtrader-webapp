@@ -441,6 +441,36 @@ def test_repository_consumer_guard_rejects_aliases_keyword_and_indirect_construc
         assert not _repository_runtime_references(path)
 
 
+def test_risk_package_is_independent_of_application_layers():
+    allowed = sys.stdlib_module_names | {"", "backtrader", "pandas"}
+    violations = {
+        (module.relative_to(SOURCE_ROOT.parent).as_posix(), name)
+        for module in (SOURCE_ROOT / "risk").rglob("*.py")
+        for name in _imports(module)
+        if name.split(".")[0] not in allowed
+    }
+    assert not violations
+
+
+def test_research_fetchers_use_shared_tushare_token_resolver():
+    repo = SOURCE_ROOT.parent
+    consumers = (
+        SOURCE_ROOT / "utils" / "turnover_stability_backtest.py",
+        repo / "examples" / "free_cash_flow.py",
+        repo / "scripts" / "fetch_micro_cap_data.py",
+        repo / "scripts" / "fetch_free_cash_flow_data.py",
+    )
+    for path in consumers:
+        assert "src.datahub.config.resolve_tushare_token" in _imports(path), path
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        direct_env_reads = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and node.value == "TUSHARE_TOKEN"
+        ]
+        assert not direct_env_reads, (path, direct_env_reads)
+
+
 def test_streamlit_pages_use_supported_width_parameter():
     app = SOURCE_ROOT.parent / "app.py"
     modules = [app, *(SOURCE_ROOT / "frames").rglob("*.py")]

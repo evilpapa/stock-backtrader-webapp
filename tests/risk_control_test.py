@@ -413,6 +413,41 @@ class RiskPipelineTest(unittest.TestCase):
 			self.assertGreater(len(risk_events), 0)
 			self.assertIn("规则", set(risk_events.columns))
 
+	def test_importing_risk_package_does_not_load_file_logger(self):
+		"""导入 src.risk 不应间接加载 src.utils.logs 或注册文件日志 sink。"""
+		import subprocess
+		import sys
+		from pathlib import Path
+
+		repo_root = Path(__file__).resolve().parents[1]
+		result = subprocess.run(
+			[
+				sys.executable,
+				"-c",
+				"import sys, src.risk; assert 'src.utils.logs' not in sys.modules; assert 'loguru' not in sys.modules",
+			],
+			cwd=repo_root,
+			capture_output=True,
+			text=True,
+			check=False,
+		)
+		self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+	def test_evaluation_exception_logs_via_stdlib_logging_and_disables_risk(self):
+		"""风控评估抛出异常时通过标准 logging 记录并禁用后续评估，不中断回测。"""
+		from unittest.mock import patch
+
+		with patch.object(RiskManager, "evaluate", side_effect=RuntimeError("boom")):
+			with self.assertLogs("src.risk.mixin", level="ERROR") as captured:
+				strategy, final_value = run_backtest(
+					BuyAndHoldStrategy,
+					[100.0, 102.0, 104.0],
+					risk_config=RiskConfig(enabled=True, max_drawdown=0.1),
+				)
+		self.assertTrue(strategy._risk_disabled)
+		self.assertGreater(final_value, 0)
+		self.assertTrue(any("风控评估失败" in line for line in captured.output))
+
 
 if __name__ == "__main__":
 	unittest.main()

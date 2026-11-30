@@ -158,3 +158,32 @@ def test_research_cli_waits_for_other_workers_before_closing_after_failure(scrip
     assert not task.is_alive()
     assert outcomes == [failure]
     client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("script", [fetch_micro_cap_data, fetch_free_cash_flow_data])
+def test_research_cli_resolves_token_from_dotenv_and_fails_fast_when_missing(script, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
+    monkeypatch.setattr(sys, "argv", [script.__name__, "--workers", "1"])
+    factory = Mock()
+    monkeypatch.setattr(script, "DataHubClient", factory)
+
+    with pytest.raises(ValueError, match="TUSHARE_TOKEN"):
+        script.main()
+    factory.assert_not_called()
+
+    (tmp_path / ".env").write_text("TUSHARE_TOKEN=dotenv-secret\n", encoding="utf-8")
+    client = Mock()
+    factory.return_value = client
+    monkeypatch.setattr(script, "fetch_daily_dates", Mock(return_value=[]))
+    monkeypatch.setattr(script, "fetch_reference", Mock())
+    if script is fetch_micro_cap_data:
+        monkeypatch.setattr(script, "RAW_DIR", tmp_path / "raw")
+    else:
+        monkeypatch.setattr(script, "DAILY_RAW_DIR", tmp_path / "raw")
+        monkeypatch.setattr(script, "fetch_financials", Mock())
+
+    script.main()
+
+    factory.assert_called_once_with(token="dotenv-secret")
+    client.close.assert_called_once_with()

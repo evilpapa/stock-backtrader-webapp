@@ -47,7 +47,7 @@
 | `strategy` | `constants`、`datahub`、`risk`、`strategy_evaluation`、`trading`、`utils` |
 | `trading` | `datahub`、`strategy`、`strategy_evaluation`、`utils` |
 | `datahub` | `trading`，主要通过 QMT 交易适配引用订单模型 |
-| `risk` | `utils`，需按具体工具区分基础能力与反向业务依赖 |
+| `risk` | 无跨包内部依赖（仅标准库、`backtrader` 与 `pandas`），已移除对 `src.utils.logs` 的导入 |
 | `utils` | `examples`、`datahub`、`risk`、`strategy`、`strategy_evaluation` |
 | `examples` | `charts`、`constants`、`datahub`、`risk`、`strategy`、`strategy_evaluation`、`trading`、`utils` |
 | `scripts` | `examples`、`constants`、`datahub`、`strategy`、`utils` |
