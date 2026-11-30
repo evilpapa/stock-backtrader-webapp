@@ -81,7 +81,9 @@ def test_research_cli_closes_client_after_each_failure_stage(script, stage, monk
         original_write = Path.write_text
 
         def fail_calendar_write(path, *args, **kwargs):
-            if path == raw.parent / "trade_cal.csv":
+            if path == raw.parent / "trade_cal.csv" or (
+                path.parent.parent == raw.parent and path.parent.name.startswith(".trade_cal-")
+            ):
                 raise failure
             return original_write(path, *args, **kwargs)
 
@@ -93,6 +95,8 @@ def test_research_cli_closes_client_after_each_failure_stage(script, stage, monk
     assert raised.value is failure
     factory.assert_called_once_with(token="mock-token")
     client.close.assert_called_once_with()
+    if stage == "calendar_output":
+        assert not (raw.parent / "trade_cal.csv").exists()
 
 
 @pytest.mark.parametrize("script", [fetch_micro_cap_data, fetch_free_cash_flow_data])
