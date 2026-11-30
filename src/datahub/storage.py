@@ -17,6 +17,7 @@ from .duckdb_frames import frame_exists, frame_paths, read_frame, read_frame_wit
 from .exceptions import StorageError
 from .models import BAR_DATA_KINDS, DataKind, DataRequest, DataResult
 from .normalizer import filter_financial_as_of
+from .resource_lifecycle import close_on_error
 
 
 _BAR_CONTEXT = {"frequency": "__request_frequency", "adjust": "__request_adjust"}
@@ -134,20 +135,21 @@ class SQLiteRepository:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.connection = sqlite3.connect(self.path)
-            self.connection.execute("""
-                CREATE TABLE IF NOT EXISTS data_records (
-                    record_key TEXT PRIMARY KEY,
-                    data_kind TEXT NOT NULL,
-                    source TEXT NOT NULL,
-                    symbol TEXT,
-                    event_time TEXT,
-                    version TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    request_key TEXT NOT NULL,
-                    saved_at REAL NOT NULL
-                )
-            """)
-            self.connection.commit()
+            with close_on_error((self.connection,)):
+                self.connection.execute("""
+                    CREATE TABLE IF NOT EXISTS data_records (
+                        record_key TEXT PRIMARY KEY,
+                        data_kind TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        symbol TEXT,
+                        event_time TEXT,
+                        version TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        request_key TEXT NOT NULL,
+                        saved_at REAL NOT NULL
+                    )
+                """)
+                self.connection.commit()
         except sqlite3.Error as exc:
             raise StorageError(f"SQLite 初始化失败: {exc}") from exc
 

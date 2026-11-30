@@ -9,6 +9,7 @@ import json
 import math
 import re
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
@@ -85,7 +86,7 @@ def submit_plan(broker: Broker, plan: dict, journal: Path, *, now: datetime, con
         raise ValueError('账户存在持仓或当日委托，不能按空仓计划买入；请先人工核对')
     journal.parent.mkdir(parents=True, exist_ok=True)
     results = []
-    with sqlite3.connect(journal) as db:
+    with closing(sqlite3.connect(journal)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS plans (digest TEXT PRIMARY KEY, account_id TEXT NOT NULL, trade_date TEXT NOT NULL, created TEXT NOT NULL, status TEXT NOT NULL, UNIQUE(account_id, trade_date))')
         db.execute('CREATE TABLE IF NOT EXISTS orders (digest TEXT, idx INTEGER, symbol TEXT, quantity INTEGER, price REAL, status TEXT, broker_id TEXT, detail TEXT, PRIMARY KEY (digest, idx))')
         try:

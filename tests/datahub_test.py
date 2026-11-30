@@ -1489,6 +1489,17 @@ class RouteConfigurationTest(unittest.TestCase):
         self.assertEqual(config.routing["financial"], RoutePolicy(("xtquant",), retries=0, fallback_on_empty=False))
         self.assertEqual(config.routing["tick"], RoutePolicy(("xtquant",), retries=2, fallback_on_empty=False))
 
+    def test_sqlite_repository_closes_connection_when_schema_init_fails(self):
+        import sqlite3
+        from src.datahub.exceptions import StorageError
+
+        connection = Mock()
+        connection.execute.side_effect = sqlite3.DatabaseError("corrupt header")
+        with TemporaryDirectory() as directory, patch("src.datahub.storage.sqlite3.connect", return_value=connection):
+            with self.assertRaises(StorageError):
+                SQLiteRepository(Path(directory) / "cache.sqlite")
+        connection.close.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

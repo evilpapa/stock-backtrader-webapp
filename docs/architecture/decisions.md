@@ -576,3 +576,11 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 - `src/risk/mixin.py` 移除对 `src.utils.logs.logger` 的唯一跨包导入，改为标准库 `logging.getLogger(__name__)`（与 `src/datahub/router.py`、`src/datahub/realtime.py` 一致）。自此整个 `src/risk/` 包不再依赖任何内部 `src.*` 模块，导入 `src.risk` 也不会触发 Loguru 进程级文件 sink 注册副作用。
 - 将 `src/utils/turnover_stability_backtest.py`、`examples/free_cash_flow.py`、`scripts/fetch_micro_cap_data.py` 与 `scripts/fetch_free_cash_flow_data.py` 中零散的 `os.environ["TUSHARE_TOKEN"]` / `os.environ.get("TUSHARE_TOKEN")` 统一收敛至 `src/datahub/config.py::resolve_tushare_token(dotenv_path=Path(".env"))`；两个拉取脚本在凭证缺失时快速抛出明确 `ValueError` 而不再裸抛 `KeyError`。
 - `tests/architecture_test.py` 新增 AST 约束限制 `src/risk/` 仅依赖标准库、`backtrader` 与 `pandas`，并约束上述四处取数入口使用共享令牌解析器。
+
+## 067 收口 `src/` 内剩余 SQLite 连接释放边界
+
+日期为 2026-12-01，状态为已采纳。
+
+- `src/datahub/storage.py::SQLiteRepository.__init__()` 在建表或提交失败时通过 `close_on_error((self.connection,))` 立即关闭已建立的 SQLite 连接，与 `PortfolioLedger` 及 `LocalMinuteRepository` 的初始化失败清理策略一致。
+- `src/trading/qmt_paper.py::submit_plan()` 将 `with sqlite3.connect(journal) as db:` 改为 `with closing(sqlite3.connect(journal)) as db, db:`，确保退出时既处理事务提交/回滚也释放连接句柄（Python `sqlite3.Connection.__exit__` 仅管理事务，不关闭连接）。
+- `tests/architecture_test.py` 新增 `test_sqlite_with_blocks_in_src_close_connections()`，禁止在 `src/` 内直接使用不带 `closing()` 的 `with sqlite3.connect(...)`。

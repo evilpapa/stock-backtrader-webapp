@@ -471,6 +471,26 @@ def test_research_fetchers_use_shared_tushare_token_resolver():
         assert not direct_env_reads, (path, direct_env_reads)
 
 
+def test_sqlite_with_blocks_in_src_close_connections():
+    violations = []
+    for module in SOURCE_ROOT.rglob("*.py"):
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.With):
+                continue
+            for item in node.items:
+                expr = item.context_expr
+                if (
+                    isinstance(expr, ast.Call)
+                    and isinstance(expr.func, ast.Attribute)
+                    and isinstance(expr.func.value, ast.Name)
+                    and expr.func.value.id == "sqlite3"
+                    and expr.func.attr == "connect"
+                ):
+                    violations.append((module.relative_to(SOURCE_ROOT.parent).as_posix(), node.lineno))
+    assert not violations
+
+
 def test_streamlit_pages_use_supported_width_parameter():
     app = SOURCE_ROOT.parent / "app.py"
     modules = [app, *(SOURCE_ROOT / "frames").rglob("*.py")]

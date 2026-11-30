@@ -86,6 +86,40 @@ class PaperTest(unittest.TestCase):
                 submit_plan(b, p, Path(d) / 'j.db', now=NOW, confirmation='', simulation_verified=False)
             self.assertFalse(b.calls)
 
+    @patch('src.trading.qmt_paper._SUBMISSION_ENABLED', True)
+    def test_submit_plan_closes_sqlite_connection_on_success_and_failure(self):
+        import sqlite3
+        from unittest.mock import MagicMock
+
+        for fail in (False, True):
+            opened = []
+            real_connect = sqlite3.connect
+
+            def track_connect(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                closed = [False]
+                proxy = MagicMock(wraps=conn)
+                proxy.__enter__.side_effect = lambda: conn.__enter__()
+                proxy.__exit__.side_effect = lambda *exc: conn.__exit__(*exc)
+
+                def close_conn():
+                    closed[0] = True
+                    return conn.close()
+
+                proxy.close.side_effect = close_conn
+                opened.append(closed)
+                return proxy
+
+            b, p = FakeBroker(fail=fail), plan()
+            with tempfile.TemporaryDirectory() as d, patch('src.trading.qmt_paper.sqlite3.connect', side_effect=track_connect):
+                j = Path(d) / 'journal.db'
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, '未知'):
+                        submit_plan(b, p, j, now=NOW, confirmation=plan_digest(p), simulation_verified=True)
+                else:
+                    submit_plan(b, p, j, now=NOW, confirmation=plan_digest(p), simulation_verified=True)
+            self.assertEqual(opened, [[True]])
+
 
 if __name__ == '__main__':
     unittest.main()

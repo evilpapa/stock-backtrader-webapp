@@ -492,3 +492,8 @@
 - 在 `9a346d5` 上移除 `src/risk/mixin.py` 对 `src.utils.logs.logger` 的跨包导入，改用标准库 `logging.getLogger(__name__)`，彻底消除 `src/risk -> src/utils` 依赖边及导入时注册 Loguru 文件 sink 的副作用。
 - 将 `src/utils/turnover_stability_backtest.py`、`examples/free_cash_flow.py`、`scripts/fetch_micro_cap_data.py` 与 `scripts/fetch_free_cash_flow_data.py` 统一迁移至 `src/datahub/config.py::resolve_tushare_token(dotenv_path=Path(".env"))`，移除四处仅用于环境变量读取的 `os` 导入，并在拉取脚本缺失凭证时明确报错。
 - 新增 `tests/architecture_test.py` 两项 AST 约束、`tests/risk_control_test.py` 干净子进程导入与标准 `logging` 异常日志回归，以及 `tests/research_daily_calendar_test.py` 的 `.env` 解析与缺失快速失败回归；定向回归通过 98 项，5 份生产及 2 份新增测试文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-12-01 收口 `src/` 内剩余 SQLite 连接释放边界
+
+- 在 `38000f2` 上修复全库扫描检出的两处剩余 SQLite 连接泄漏：`src/datahub/storage.py::SQLiteRepository.__init__()` 接入 `close_on_error((self.connection,))`，`src/trading/qmt_paper.py::submit_plan()` 改用 `with closing(sqlite3.connect(journal)) as db, db:`。
+- 新增 `tests/datahub_test.py`、`tests/qmt_paper_test.py` 专项释放回归及 `tests/architecture_test.py::test_sqlite_with_blocks_in_src_close_connections` AST 约束；定向回归通过 282 项及 28 项子测试，5 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
