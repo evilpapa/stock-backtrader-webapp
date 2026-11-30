@@ -86,6 +86,7 @@ def timing_targets(positions, constituents, calendar):
 def write_native_weights(weights_by_date, path):
     """Export unshifted native portfolios, preserving all-cash signal dates."""
     from pathlib import Path
+    from src.atomic_file import atomic_file
 
     rows = []
     for day, weights in weights_by_date.items():
@@ -98,8 +99,8 @@ def write_native_weights(weights_by_date, path):
     if frame.duplicated(["date", "symbol"]).any():
         raise ValueError("duplicate native target/date")
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(path, index=False)
+    with atomic_file(path) as staged:
+        frame.to_csv(staged, index=False)
     return frame
 
 

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from src.atomic_file import atomic_file_batch
 from src.datahub import DataRequest, create_repository_service
 from src.datahub.duckdb_frames import frame_paths
 from src.datahub.models import DataKind
@@ -153,14 +154,15 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
             "Fees use ChinaStockCommission, minimum once per order across partial fills. "
             "Missing target marks omitted without renormalizing remaining weights."
         } | evaluation.metrics | evaluation.scoring
-        pd.DataFrame(orders).to_csv(output / "orders.csv", index=False)
-        pd.DataFrame.from_records(fills.rows, columns=fills.columns).to_csv(output / "fills.csv", index=False)
-        pd.DataFrame.from_records(adjustments.rows, columns=adjustments.columns).to_csv(
-            output / "corporate_action_proxies.csv", index=False,
-        )
-        frame.to_csv(output / "nav.csv", index=False)
-        pd.DataFrame(final["positions"]).to_csv(output / "latest_holdings.csv", index=False)
-        pd.DataFrame(batches).to_csv(output / "rebalances.csv", index=False)
-        (output / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
-        (output / "data_versions.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n")
+        with atomic_file_batch(output) as batch:
+            pd.DataFrame(orders).to_csv(batch.path("orders.csv"), index=False)
+            pd.DataFrame.from_records(fills.rows, columns=fills.columns).to_csv(batch.path("fills.csv"), index=False)
+            pd.DataFrame.from_records(adjustments.rows, columns=adjustments.columns).to_csv(
+                batch.path("corporate_action_proxies.csv"), index=False,
+            )
+            pd.DataFrame(final["positions"]).to_csv(batch.path("latest_holdings.csv"), index=False)
+            pd.DataFrame(batches).to_csv(batch.path("rebalances.csv"), index=False)
+            frame.to_csv(batch.path("nav.csv"), index=False)
+            batch.path("data_versions.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2) + "\n")
+            batch.path("metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
         return metrics

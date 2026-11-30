@@ -550,3 +550,13 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 - `scripts/prepare_intraday_refresh.py::main()` 将 `create_service(repository=repo)` 移入 `try:` 并在 `finally:` 调用 `close_resources([service] if service is not None else [repo])`，避免服务创建失败泄漏 `SQLiteRepository`；
 - `examples/intraday_factors.py::main()` 在 `try:` 内移除并关闭未选中的 Provider，避免 `pop` 后的实例脱离 `service.close()`；
 - `examples/intraday_execution.py::main()` 与 `examples/qmt_order_lifecycle.py::main()` 将 `PortfolioLedger` 构造和输出目录创建纳入或前置于资源保护范围，并在 `finally:` 通过 `close_resources()` 全尝试释放 `engine/broker`、`ledger` 与 `service`，避免首个关闭异常跳过后续句柄释放。
+
+## 064 交易回放、目标导出与非白名单脚本清单统一原子暂存发布
+
+日期为 2026-11-30，状态为已采纳。
+
+将剩余的核心交易与研究落盘路径统一迁移至 `src/atomic_file.py`：
+- `src/trading/replay.py::run_replay()` 的 8 份审计产物改由 `atomic_file_batch()` 暂存，在末尾依次替换 `nav.csv`、`data_versions.json` 与 `metrics.json`；
+- `src/execution_targets.py::write_targets()` 与 `src/trading/strategies.py::write_native_weights()` 经 `atomic_file()` 暂存发布，避免目标权重 CSV 写入中断留下截断文件；
+- `scripts/audit_intraday_refresh.py` 在全部审计校验通过后通过 `atomic_file_batch()` 一并发布 `factor_versions.csv`、`duplicate_cleanup.csv` 与 `audit.json`；`scripts/fetch_micro_cap_data.py`、`scripts/catalog_auction_ticks.py`、`scripts/prepare_intraday_refresh.py`、`scripts/validate_citic_industry_by_stock.py` 与 `scripts/preview_free_cash_flow_selection.py`（保留 `replace=False` 禁覆写）均迁移至 `atomic_file()`。
+- 不修改 `INTRADAY_CODE_COMPATIBILITY` 白名单内的日内构建与刷新脚本。`tests/architecture_test.py` 扩展 AST 约束覆盖 `replay.py`、`execution_targets.py` 与 `trading/strategies.py`。多文件替换仍非内核跨文件原子事务。

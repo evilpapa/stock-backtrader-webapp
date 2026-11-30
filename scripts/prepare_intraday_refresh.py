@@ -11,6 +11,7 @@ import pandas as pd
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.atomic_file import atomic_file
 from src.datahub import create_service, DataRequest
 from src.datahub.duckdb_frames import frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind
@@ -82,14 +83,15 @@ def main():
         if not frame_exists(snapshot_path) or not snapshots.equals(read_frame(snapshot_path)):
             write_frame(snapshot_path, snapshots)
         write_frame(dst / "observed_changes.duckdb", changes_between_snapshots(snapshots))
-        (dst / "manifest.json").write_text(json.dumps(dict(
-            source="tushare", interface="index_weight", snapshot_lag_days=31,
-            start=str(dates.min().date()), end=str(dates.max().date()), snapshot_count=len(counts),
-            unique_stocks=int(snapshots.con_code.nunique()), pending_months=sorted(map(str, pending)),
-            parent_inputs={str(old_path): sha(old_path), str(new_path): sha(new_path)},
-            snapshot_sha256=sha(snapshot_path),
-            limitations="月末权重滞后31自然日近似，非精确生效和公告日期。"
-        ), ensure_ascii=False, indent=2))
+        with atomic_file(dst / "manifest.json") as staged:
+            staged.write_text(json.dumps(dict(
+                source="tushare", interface="index_weight", snapshot_lag_days=31,
+                start=str(dates.min().date()), end=str(dates.max().date()), snapshot_count=len(counts),
+                unique_stocks=int(snapshots.con_code.nunique()), pending_months=sorted(map(str, pending)),
+                parent_inputs={str(old_path): sha(old_path), str(new_path): sha(new_path)},
+                snapshot_sha256=sha(snapshot_path),
+                limitations="月末权重滞后31自然日近似，非精确生效和公告日期。"
+            ), ensure_ascii=False, indent=2), encoding="utf-8")
         basic = reference / "reference/stock_basic.duckdb"
         base_basic = promote_frame(base_reference / "reference/stock_basic.duckdb")
         basics = read_frame(base_basic)
@@ -152,13 +154,14 @@ def main():
             raise ValueError("基准未覆盖所有回测日")
         bench_path = reference / "reference/index_000905.SH.duckdb"
         write_frame(bench_path, benchmark)
-        (args.root / "input_manifest.json").write_text(json.dumps(dict(
-            factor_end=args.end, valuation_end=str(valuation_end.date()), next_session=str(next_day.date()),
-            calendar_dates=len(cal),
-            benchmark_sha256=sha(bench_path), basic_sha256=sha(basic), snapshots_sha256=sha(snapshot_path),
-            calendar_sha256=sha(calendar),
-            retrieval_date=str(datetime.now(ZoneInfo("Asia/Shanghai")).date()),
-        ), ensure_ascii=False, indent=2))
+        with atomic_file(args.root / "input_manifest.json") as staged:
+            staged.write_text(json.dumps(dict(
+                factor_end=args.end, valuation_end=str(valuation_end.date()), next_session=str(next_day.date()),
+                calendar_dates=len(cal),
+                benchmark_sha256=sha(bench_path), basic_sha256=sha(basic), snapshots_sha256=sha(snapshot_path),
+                calendar_sha256=sha(calendar),
+                retrieval_date=str(datetime.now(ZoneInfo("Asia/Shanghai")).date()),
+            ), ensure_ascii=False, indent=2), encoding="utf-8")
         print("因子截止", args.end, "下一开市日", next_day.date(), "股票集合", snapshots.con_code.nunique(), flush=True)
     finally:
         close_resources([service] if service is not None else [repo])

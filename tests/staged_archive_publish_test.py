@@ -245,3 +245,72 @@ def test_turtle_save_outputs_preserves_archive_on_mid_publish_error(tmp_path, mo
 
     assert _snapshot_files(tmp_path) == before
     assert _no_staging_dirs(tmp_path)
+
+
+def test_trading_replay_publishes_audit_files_via_atomic_batch_and_commits_metrics_last(tmp_path, monkeypatch):
+    from src.datahub.duckdb_frames import write_frame
+    from src.trading import replay
+
+    ref_dir = tmp_path / "ref"
+    targets_csv = tmp_path / "targets.csv"
+    out_dir = tmp_path / "replay_out"
+    pd.DataFrame({
+        "signal_date": ["2026-11-20"],
+        "trade_date": ["2026-11-23"],
+        "symbol": ["000001.SZ"],
+        "target_weight": [0.5],
+        "strategy_id": ["intraday46"],
+    }).to_csv(targets_csv, index=False)
+    write_frame(
+        ref_dir / "raw" / "daily" / "20261123.duckdb",
+        pd.DataFrame({
+            "ts_code": ["000001.SZ"],
+            "trade_date": ["20261123"],
+            "open": [10.0],
+            "close": [10.2],
+            "pre_close": [10.0],
+            "vol": [100000],
+        }),
+    )
+
+    replaced: list[str] = []
+    original_replace = Path.replace
+
+    def track_replace(self: Path, target: Path):
+        if Path(target).parent == out_dir:
+            replaced.append(Path(target).name)
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", track_replace)
+    metrics = replay.run_replay(targets_csv, ref_dir, out_dir, initial_cash=100_000.0)
+    assert metrics["orders"] >= 1
+    assert _no_staging_dirs(out_dir)
+    assert replaced[-3:] == ["nav.csv", "data_versions.json", "metrics.json"]
+    assert set(replaced) == {
+        "orders.csv", "fills.csv", "corporate_action_proxies.csv",
+        "latest_holdings.csv", "rebalances.csv", "nav.csv",
+        "data_versions.json", "metrics.json",
+    }
+
+
+def test_write_targets_and_native_weights_preserve_existing_file_on_write_failure(tmp_path, monkeypatch):
+    from src.execution_targets import TargetPortfolio, write_targets
+    from src.trading.strategies import write_native_weights
+
+    target_file = tmp_path / "targets.csv"
+    target_file.write_text("original_targets\n", encoding="utf-8")
+    native_file = tmp_path / "native.csv"
+    native_file.write_text("original_native\n", encoding="utf-8")
+
+    def boom_csv(self, *args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", boom_csv)
+    portfolio = TargetPortfolio("intraday46", "2026-11-20", "2026-11-23", {"000001.SZ": 1.0})
+    with pytest.raises(OSError, match="disk full"):
+        write_targets([portfolio], target_file)
+    assert target_file.read_text(encoding="utf-8") == "original_targets\n"
+
+    with pytest.raises(OSError, match="disk full"):
+        write_native_weights({"2026-11-20": {"000001.SZ": 1.0}}, native_file)
+    assert native_file.read_text(encoding="utf-8") == "original_native\n"

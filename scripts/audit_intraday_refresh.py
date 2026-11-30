@@ -12,6 +12,7 @@ import pandas as pd
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.atomic_file import atomic_file_batch
 from src.datahub import DataRequest, create_repository_service
 from src.datahub.duckdb_frames import promote_frame, read_frame
 from src.datahub.models import DataKind
@@ -72,8 +73,6 @@ def main():
                                                retained_rows=len(raw), policy=raw.attrs["duplicate_policy"]))
     finally:
         service.close()
-    pd.DataFrame(versions).to_csv(args.results / "factor_versions.csv", index=False)
-    pd.DataFrame(duplicates).to_csv(args.results / "duplicate_cleanup.csv", index=False)
     coverage = promote_frame(args.results / "auction_history/coverage.duckdb")
     cov = read_frame(coverage)
     cov["date"] = pd.to_datetime(cov.date)
@@ -143,7 +142,10 @@ def main():
         duplicate_cleanup=duplicates, auction_repository_sha256=sha("src/datahub/auction_tick_repository.py"),
         metrics_sha256=sha(out / "metrics.json"), coverage_sha256=sha(coverage)
     )
-    (args.results / "audit.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+    with atomic_file_batch(args.results) as batch:
+        pd.DataFrame(versions).to_csv(batch.path("factor_versions.csv"), index=False)
+        pd.DataFrame(duplicates).to_csv(batch.path("duplicate_cleanup.csv"), index=False)
+        batch.path("audit.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

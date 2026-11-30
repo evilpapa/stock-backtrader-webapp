@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import pandas as pd
 
+from src.atomic_file import atomic_file
 from src.datahub.duckdb_frames import read_frame
 from src.strategy.free_cash_flow import FreeCashFlowParams, candidate_pool
 from src.strategy.free_cash_flow_execution import constrained_weights, select_with_buffer
@@ -42,10 +43,10 @@ def main():
     output['target_weight'] = weights
     output['information_cutoff'] = cutoff.date().isoformat()
     output.index.name = 'symbol'
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.output.exists():
         raise FileExistsError(f'为避免覆盖已有数据，请指定新输出文件: {args.output}')
-    output.to_csv(args.output)
+    with atomic_file(args.output, replace=False) as staged:
+        output.to_csv(staged)
     print(f'仅研究用途，行情及财务可见截止日 {cutoff.date()}，候选池 {len(pool)}，选中 {len(output)}；未生成订单')
     print(output.to_string())
     print(f'已保存: {args.output}')

@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from scripts.fetch_citic_industry_by_stock import REF, OUTPUT
+from src.atomic_file import atomic_file
 from src.datahub.duckdb_frames import read_frame, write_frame
 from src.utils.industry_history import build_industry_matrix
 
@@ -39,7 +40,8 @@ def main():
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     write_frame(out / 'industry_matrix_by_stock.duckdb', by_stock.reset_index())
-    pd.DataFrame(rows).to_csv(out / 'year_end_coverage.csv', index=False)
+    with atomic_file(out / 'year_end_coverage.csv') as staged:
+        pd.DataFrame(rows).to_csv(staged, index=False)
     print(pd.DataFrame(rows).to_string(index=False))
 
 

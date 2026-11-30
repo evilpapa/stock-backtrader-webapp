@@ -475,3 +475,9 @@
 
 - 在 `48ab0f3` 上复用 `close_on_error()` / `close_resources()` 修复五处剩余资源泄漏：`scripts/sync_qmt_minute.py::build_service()` 组装失败释放 Provider、`scripts/prepare_intraday_refresh.py` 在 `create_service()` 失败时释放 `SQLiteRepository`、`examples/intraday_factors.py` 关闭从 Router 弹出的未选中 Provider、`examples/intraday_execution.py` 与 `examples/qmt_order_lifecycle.py` 在多资源关闭失败或账本构造失败时释放全部剩余句柄。
 - `tests/script_lifecycle_and_publish_test.py` 新增 5 项模拟回归，在修复前基线 5/5 复现失败，修复后全部通过；定向回归通过 122 项及 27 项子测试，6 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-11-30 交易回放、目标导出与研究脚本原子暂存发布
+
+- 在 `824b16c` 上将 `src/trading/replay.py` 8 份回放审计文件与 `scripts/audit_intraday_refresh.py` 3 份审计文件迁移至 `atomic_file_batch()` 暂存发布（`audit_intraday_refresh` 全部校验通过后才落盘）；将 `src/execution_targets.py::write_targets()`、`src/trading/strategies.py::write_native_weights()` 及 5 份非白名单研究脚本清单/CSV 写入迁移至 `atomic_file()`。
+- `tests/staged_archive_publish_test.py` 新增回放提交顺序与目标导出故障保旧回归，`tests/architecture_test.py` 扩展 AST 约束覆盖 `replay.py`、`execution_targets.py` 与 `trading/strategies.py`。
+- 定向回归通过 109 项及 22 项子测试，11 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。

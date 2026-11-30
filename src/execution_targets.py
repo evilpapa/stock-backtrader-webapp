@@ -9,6 +9,7 @@ from typing import Mapping
 
 import pandas as pd
 
+from src.atomic_file import atomic_file
 from src.datahub.ticker import TickerMapper
 from src.strategy_catalog import STRATEGIES as STRATEGIES
 from src.strategy_catalog import StrategySpec as StrategySpec
@@ -101,8 +102,8 @@ def write_targets(portfolios, path: str | Path) -> pd.DataFrame:
         raise ValueError("one strategy per target file is required")
     frame = validate_targets(frame)
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(path, index=False)
+    with atomic_file(path) as staged:
+        frame.to_csv(staged, index=False)
     return frame
 
 

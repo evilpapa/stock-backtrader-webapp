@@ -208,6 +208,7 @@ def test_backtest_archive_writers_use_atomic_file_batch():
         SOURCE_ROOT / "utils" / "turtle_backtest.py": {"save_outputs"},
         SOURCE_ROOT / "utils" / "small_cap_backtest.py": {"run_small_cap_page_backtest"},
         SOURCE_ROOT / "utils" / "mysterious_spiral_backtest.py": {"run_mysterious_spiral_backtest"},
+        SOURCE_ROOT / "trading" / "replay.py": {"run_replay"},
     }
     for path, names in writers.items():
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -216,6 +217,18 @@ def test_backtest_archive_writers_use_atomic_file_batch():
         for name in names:
             calls = [node.func for node in ast.walk(functions[name]) if isinstance(node, ast.Call)]
             assert any(isinstance(fn, ast.Name) and fn.id == "atomic_file_batch" for fn in calls), (path, name)
+
+
+def test_target_exporters_use_atomic_file_publish():
+    exporters = (
+        (SOURCE_ROOT / "execution_targets.py", "write_targets"),
+        (SOURCE_ROOT / "trading" / "strategies.py", "write_native_weights"),
+    )
+    for path, fn_name in exporters:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == fn_name)
+        calls = [node.func for node in ast.walk(fn) if isinstance(node, ast.Call)]
+        assert any(isinstance(callee, ast.Name) and callee.id == "atomic_file" for callee in calls), (path, fn_name)
 
 
 def test_industry_asof_has_single_canonical_implementation():

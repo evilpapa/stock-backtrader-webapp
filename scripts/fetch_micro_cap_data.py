@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.atomic_file import atomic_file
 from src.utils.datahub_client import DataHubClient
 from src.datahub.duckdb_frames import frame_exists, promote_frame, write_frame
 from src.datahub.retry import retry_provider_query
@@ -70,8 +71,8 @@ def main() -> None:
     args = parser.parse_args()
     with closing(DataHubClient(token=os.environ["TUSHARE_TOKEN"])) as client:
         dates = fetch_daily_dates(client, args.start, args.end)
-        RAW_DIR.parent.mkdir(parents=True, exist_ok=True)
-        (RAW_DIR.parent / "trade_cal.csv").write_text("\n".join(dates), encoding="utf-8")
+        with atomic_file(RAW_DIR.parent / "trade_cal.csv") as staged:
+            staged.write_text("\n".join(dates), encoding="utf-8")
         fetch_reference(client, args.start, args.end)
         jobs = [(api, d) for d in dates for api in APIS]
         with ThreadPoolExecutor(args.workers) as pool:

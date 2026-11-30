@@ -9,6 +9,7 @@ import pandas as pd
 if str(Path(__file__).resolve().parent) in sys.path:
     sys.path.remove(str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.atomic_file import atomic_file
 from src.datahub import DataRequest, create_service
 from src.datahub.duckdb_frames import inspect_frame, promote_frame, write_frame
 
@@ -51,7 +52,8 @@ def main():
               'months':int(frame.date.str[:6].nunique()), 'trading_days':len(dates),
               'missing_trading_dates':sorted(dates-observed), 'extra_dates':sorted(observed-dates),
               'limitations':'日历比较仅验证日期存在，不验证每只股票完整性、逐笔更新或行情准确性；保留原始数值，未进行有效报价筛选。'}
-    (args.directory/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2,default=str),encoding='utf-8')
+    with atomic_file(args.directory/'manifest.json') as staged:
+        staged.write_text(json.dumps(manifest,ensure_ascii=False,indent=2,default=str),encoding='utf-8')
     print(json.dumps(manifest,ensure_ascii=False,indent=2,default=str))
 
 
