@@ -51,6 +51,31 @@ def test_index_timing_calculation_is_independent_and_shared():
         assert shared <= _imports(consumer)
 
 
+def test_financial_announcement_cutoff_is_shared_by_normalizer_and_repositories():
+    storage = SOURCE_ROOT / "datahub" / "storage.py"
+    normalizer = SOURCE_ROOT / "datahub" / "normalizer.py"
+    assert ".normalizer.filter_financial_as_of" in _imports(storage)
+    consumers = {
+        normalizer: {"Normalizer": "_normalize_financial"},
+        storage: {"DuckDBRepository": "query", "SQLiteRepository": "query"},
+    }
+    for path, methods in consumers.items():
+        classes = {
+            node.name: node for node in ast.parse(path.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.ClassDef)
+        }
+        for class_name, method_name in methods.items():
+            function = next(
+                node for node in classes[class_name].body
+                if isinstance(node, ast.FunctionDef) and node.name == method_name
+            )
+            assert any(
+                isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id == "filter_financial_as_of"
+                for node in ast.walk(function)
+            ), function.name
+
+
 def test_persisted_backtest_pages_share_session_result_ownership():
     consumers = {
         SOURCE_ROOT.parent / "app.py": {"render_etf_momentum_page", "render_rotation_page", "render_turtle_page"},

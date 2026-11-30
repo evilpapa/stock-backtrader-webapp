@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .exceptions import DataValidationError
-from .models import Adjust, BarTimestamp, DataKind, DataRequest, DataResult
+from .models import BAR_DATA_KINDS, Adjust, BarTimestamp, DataKind, DataRequest, DataResult
 from .ticker import TickerMapper
 
 
@@ -65,7 +65,7 @@ class Normalizer:
 
     def normalize(self, result: DataResult, request: DataRequest) -> DataResult:
         frame = result.data.copy() if isinstance(result.data, pd.DataFrame) else pd.DataFrame(result.data)
-        is_bar = result.data_kind in {DataKind.DAILY, DataKind.MINUTE, DataKind.TICK, DataKind.REALTIME, DataKind.LEVEL2}
+        is_bar = result.data_kind in BAR_DATA_KINDS
         if is_bar:
             frame = self._normalize_bars(frame, result, request)
         elif result.data_kind == DataKind.STOCK_BASIC:
@@ -114,7 +114,7 @@ class Normalizer:
         frame["symbol"] = frame["symbol"].map(self.ticker_mapper.normalize)
         if "datetime" not in frame:
             raise DataValidationError(f"{result.source} 行情缺少时间字段")
-        frame["datetime"] = self._datetime(frame["datetime"])
+        frame["datetime"] = _datetime(frame["datetime"], self.timezone)
         unit_key = f"{result.source}_{result.data_kind.value}"
         if request.options.get("postclose") and result.data_kind == DataKind.DAILY:
             unit_key = f"{result.source}_postclose_daily"
@@ -164,7 +164,7 @@ class Normalizer:
                 frame[column] = pd.NA
         frame["exchange"] = frame["exchange"].fillna(frame["symbol"].map(self.ticker_mapper.to_exchange))
         for column in ("list_date", "delist_date"):
-            frame[column] = self._datetime(frame[column])
+            frame[column] = _datetime(frame[column], self.timezone)
         frame["source"] = result.source
         return frame.drop_duplicates(subset=["symbol"], keep="last")[BASIC_COLUMNS]
 
@@ -190,10 +190,8 @@ class Normalizer:
                 frame[column] = pd.NA
         frame["symbol"] = frame["symbol"].map(self.ticker_mapper.normalize)
         for column in ("end_date", "ann_date", "f_ann_date"):
-            frame[column] = self._datetime(frame[column])
-        if request.as_of is not None:
-            as_of = self._datetime(pd.Series([request.as_of])).iloc[0]
-            frame = frame[frame["ann_date"].isna() | (frame["ann_date"] <= as_of)]
+            frame[column] = _datetime(frame[column], self.timezone)
+        frame = filter_financial_as_of(frame, request, timezone=self.timezone)
         frame["source"] = result.source
         return frame.drop_duplicates(subset=["symbol", "end_date", "ann_date", "report_type"], keep="last").sort_values(
             ["symbol", "end_date"]
@@ -203,7 +201,7 @@ class Normalizer:
         frame = self._rename(frame, {"ts_code": "symbol", "trade_date": "datetime"})
         if "symbol" in frame:
             frame["symbol"] = frame["symbol"].map(self.ticker_mapper.normalize)
-        frame["datetime"] = self._datetime(frame["datetime"])
+        frame["datetime"] = _datetime(frame["datetime"], self.timezone)
         frame["adj_factor"] = pd.to_numeric(frame.get("adj_factor"), errors="coerce")
         frame["source"] = result.source
         return frame[["symbol", "datetime", "adj_factor", "source"]].drop_duplicates(
@@ -214,35 +212,6 @@ class Normalizer:
     def _rename(frame: pd.DataFrame, aliases: Mapping[str, str]) -> pd.DataFrame:
         existing = {key: value for key, value in aliases.items() if key in frame.columns and value not in frame.columns}
         return frame.rename(columns=existing)
-
-    def _datetime(self, values: pd.Series) -> pd.Series:
-        if values.empty:
-            return pd.to_datetime(values)
-        # 已经解析成 datetime 的无时区行情时间是本地交易所时间；
-        # 不应先转整数再当作 UTC epoch，造成整体偏移八小时。
-        if pd.api.types.is_datetime64_any_dtype(values.dtype):
-            if values.dt.tz is None:
-                return values.dt.tz_localize(self.timezone)
-            return values.dt.tz_convert(self.timezone)
-        numeric = pd.to_numeric(values, errors="coerce")
-        if numeric.notna().all() and numeric.abs().between(10_000_000, 99_999_999).all():
-            return pd.to_datetime(numeric.astype("Int64").astype(str), format="%Y%m%d", errors="coerce").dt.tz_localize(self.timezone)
-        # XtQuant K 线索引也可能是 YYYYMMDDhhmmss 格式，而非毫秒 epoch。
-        text = values.astype(str).str.replace(r"\.0$", "", regex=True)
-        if text.str.fullmatch(r"\d{14}").all():
-            return pd.to_datetime(text, format="%Y%m%d%H%M%S", errors="coerce").dt.tz_localize(self.timezone)
-        # DuckDB/Pandas 读取 DATE/TIMESTAMP 可能暴露为微秒或纳秒整数；
-        # 不能把它们误当成毫秒，否则会全部变成 NaT，并在去重时只剩一行。
-        if numeric.notna().all() and numeric.abs().median() > 1e17:
-            return pd.to_datetime(numeric, unit="ns", utc=True, errors="coerce").dt.tz_convert(self.timezone)
-        if numeric.notna().all() and numeric.abs().median() > 1e14:
-            return pd.to_datetime(numeric, unit="us", utc=True, errors="coerce").dt.tz_convert(self.timezone)
-        if numeric.notna().all() and numeric.abs().median() > 1e10:
-            return pd.to_datetime(numeric, unit="ms", utc=True, errors="coerce").dt.tz_convert(self.timezone)
-        parsed = pd.to_datetime(values.astype(str).str.replace(r"\.0$", "", regex=True), errors="coerce")
-        if getattr(parsed.dt, "tz", None) is None:
-            return parsed.dt.tz_localize(self.timezone)
-        return parsed.dt.tz_convert(self.timezone)
 
     @staticmethod
     def _validate_ohlc(frame: pd.DataFrame, source: str) -> None:
@@ -262,3 +231,45 @@ class Normalizer:
         payload = frame.to_json(orient="split", date_format="iso", date_unit="ns")
         encoded = json.dumps({"source": source, "request": request.cache_key(source), "data": payload}, sort_keys=True).encode()
         return hashlib.sha256(encoded).hexdigest()[:20]
+
+
+def filter_financial_as_of(
+    frame: pd.DataFrame, request: DataRequest, *, timezone: str = "Asia/Shanghai",
+) -> pd.DataFrame:
+    """按既有公告截止规则筛选财务帧，保留未知公告日及原始列表示。"""
+
+    if request.as_of is None or "ann_date" not in frame or frame.empty:
+        return frame
+    announcements = _datetime(frame["ann_date"], timezone)
+    cutoff = _datetime(pd.Series([request.as_of]), timezone).iloc[0]
+    return frame.loc[announcements.isna() | announcements.le(cutoff)]
+
+
+def _datetime(values: pd.Series, timezone: str) -> pd.Series:
+    if values.empty:
+        return pd.to_datetime(values)
+    if pd.api.types.is_datetime64_any_dtype(values.dtype):
+        if values.dt.tz is None:
+            return values.dt.tz_localize(timezone)
+        return values.dt.tz_convert(timezone)
+    numeric = pd.to_numeric(values, errors="coerce")
+    if numeric.notna().all() and numeric.abs().between(10_000_000, 99_999_999).all():
+        return pd.to_datetime(numeric.astype("Int64").astype(str), format="%Y%m%d", errors="coerce").dt.tz_localize(timezone)
+    text = values.astype(str).str.replace(r"\.0$", "", regex=True)
+    if text.str.fullmatch(r"\d{14}").all():
+        return pd.to_datetime(text, format="%Y%m%d%H%M%S", errors="coerce").dt.tz_localize(timezone)
+    if numeric.notna().all() and numeric.abs().median() > 1e17:
+        return pd.to_datetime(numeric, unit="ns", utc=True, errors="coerce").dt.tz_convert(timezone)
+    if numeric.notna().all() and numeric.abs().median() > 1e14:
+        return pd.to_datetime(numeric, unit="us", utc=True, errors="coerce").dt.tz_convert(timezone)
+    if numeric.notna().all() and numeric.abs().median() > 1e10:
+        return pd.to_datetime(numeric, unit="ms", utc=True, errors="coerce").dt.tz_convert(timezone)
+    parsed = pd.to_datetime(text, format="mixed", errors="coerce")
+    if isinstance(parsed.dtype, pd.DatetimeTZDtype):
+        return parsed.dt.tz_convert(timezone)
+    if pd.api.types.is_datetime64_any_dtype(parsed.dtype):
+        return parsed.dt.tz_localize(timezone)
+    localized = parsed.map(
+        lambda value: pd.Timestamp(value).tz_localize(timezone) if pd.notna(value) and value.tzinfo is None else value
+    )
+    return pd.to_datetime(localized, utc=True).dt.tz_convert(timezone)

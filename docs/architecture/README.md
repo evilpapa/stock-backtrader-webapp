@@ -18,6 +18,7 @@
 | `src/trading` | `ExecutionEngine`、`Broker`、`PortfolioLedger` 和回放 | 券商持有实际订单和成交。Ledger 持有虚拟组合归属、现金、持仓及执行对账，并为策略管理和回放提供一致的读取接口。QMT 测试盘另有 SQLite 批次日志和重复提交约束 |
 | `src/trading/liquidation_journal.py` | 逐仓清仓计划、委托登记和对账 | Journal 独占 `asset_liquidations` 表。它与账户快照共用 SQLite 文件，并在同一写事务中读取手动确认所需持仓 |
 | `src/datahub` | `MarketDataService`、`DataRequest`、`DataResult`、`RealtimeDataService` | Router 持有路由与请求追踪。`MemoryCache` 持有进程内缓存，Repository 管理持久化和版本。行情服务负责释放 Repository 和各 Provider。实时服务负责逻辑登记、共享连接完成状态、观察者错误隔离及 Provider 关闭时机。XtQuant Adapter 持有并清理 SDK 句柄 |
+| `src/datahub/models.py`、`src/datahub/storage.py` | 标准行情类型与通用仓库的周期、复权隔离 | `BAR_DATA_KINDS` 是标准行情类型的权威集合。两个后端共用口径校验与筛选；DuckDB 去重包含周期和复权，SQLite 来源与版本取筛选后记录。旧行缺口径时不命中，不猜默认值，也不改变原始扩展表契约 |
 | `src/datahub/resource_lifecycle.py` | DataHub 组装失败与关闭时的资源释放 | 不同的资源实例只尝试关闭一次。组装失败保留原始异常，成功组装后将资源交给服务 |
 | `src/datahub/bootstrap.py` | 配置驱动服务及只读仓库服务的组装 | `create_repository_service()` 不建立远程 Provider，在组装开始时接管本地 Repository。`create_service()` 继续在成功返回后取得外部 Repository 的所有权 |
 | `src/strategy/intraday_artifacts.py` | 日内因子文件的版本、行级及来源校验 | 同一处声明已核验行为等价的源码版本。旧分钟、刷新及 Parquet 读取保持来源校验，未知版本不因生命周期重构获准 |
@@ -61,6 +62,13 @@
 DataHub 的 QMT 交易 Adapter 与执行层共享 `broker_contracts`，导入 Adapter 不会加载交易运行时。交易侧行情服务继续使用 DataHub 请求协议。
 
 ## 运行约束
+
+财务公告截止由 `src/datahub/normalizer.py::filter_financial_as_of()` 统一实现，
+Normalizer 与 SQLite、DuckDB Repository 共用。已知 `ann_date` 晚于 `as_of` 的记录
+不进入结果，来源与版本在筛选后选择；Repository 不重新标准化已存帧。日期解析
+共用同一函数，保留上海本地时间与带时区时点的区别。两个通用 Repository 按请求的
+`table` 和 `report_type` 精确划分财务缓存，缺少可证请求口径的旧记录不命中。
+未知公告日仍保留，`f_ann_date` 与修订选择属于待决策的严格 PIT 政策。
 
 12 个持久化回测页面共用 `src/frames/backtest_result.py` 管理 runner 返回后的会话结果。成功帧保存在非控件键，编辑输入、切换图表视图与失败不重读共享文件；明确点击「重新读取已保存结果」并成功加载后恢复文件模式，加载异常保留快照。ETF/QB 和两种轮动分别使用独立结果键，原加载器仍决定局部结果的有效性。46 因子另保留目录选择：切换到另一目录显式放弃当前快照，不建立按目录缓存；当前会话结果即使归档净值已删除仍可展示，纯归档选择缺失时沿用候选回退。
 

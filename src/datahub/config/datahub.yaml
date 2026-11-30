@@ -55,6 +55,9 @@ retry:
   timeout_seconds: 30
 
 storage:
+  # 通用行情仓库按请求周期与复权隔离；缺少口径的旧行不命中，不自动重建。
+  # 通用财务仓库按原始 table、report_type 隔离；旧通用财务缓存不命中。
+  # 财务查询与标准化共用 ann_date 截止规则，未知公告日保留；不保证严格 PIT。
   backend: sqlite
   directory: "data/datahub"
 

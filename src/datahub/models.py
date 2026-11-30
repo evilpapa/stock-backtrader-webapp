@@ -45,6 +45,11 @@ class DataKind(StrEnum):
     INSTRUMENT = "instrument"  # Unabridged instrument/price-limit metadata for execution.
 
 
+BAR_DATA_KINDS = frozenset({
+    DataKind.DAILY, DataKind.MINUTE, DataKind.TICK, DataKind.REALTIME, DataKind.LEVEL2,
+})
+
+
 class Adjust(StrEnum):
     """统一复权口径。"""
 
@@ -64,8 +69,8 @@ class BarTimestamp(StrEnum):
 class DataRequest:
     """历史行情/基础数据通用请求。
 
-    ``as_of`` 用于财务数据的 point-in-time 查询：只有公告时间不晚于该时点
-    的记录才允许进入回测数据。
+    ``as_of`` 在标准化及 Repository 查询时剔除已知 ``ann_date`` 晚于
+    截止时点的财务记录。未知公告日仍保留，不代表严格 point-in-time 保证。
     """
 
     symbols: tuple[str, ...] = ()

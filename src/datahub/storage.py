@@ -13,9 +13,13 @@ from typing import Any, Protocol
 import pandas as pd
 from filelock import FileLock
 
-from .duckdb_frames import frame_exists, frame_paths, read_frame, write_frame
+from .duckdb_frames import frame_exists, frame_paths, read_frame, read_frame_with_metadata, write_frame
 from .exceptions import StorageError
-from .models import DataKind, DataRequest, DataResult
+from .models import BAR_DATA_KINDS, DataKind, DataRequest, DataResult
+from .normalizer import filter_financial_as_of
+
+
+_BAR_CONTEXT = {"frequency": "__request_frequency", "adjust": "__request_adjust"}
 
 
 class DataRepository(Protocol):
@@ -55,24 +59,30 @@ class MemoryCache:
 
 
 class DuckDBRepository:
-    """按 data_kind/provider/symbol 分区的 DuckDB Repository。"""
+    """按数据类型与查询口径、来源、证券分区的 DuckDB Repository。"""
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
     def save(self, result: DataResult, request: DataRequest) -> str:
-        frame = result.data.copy()
+        frame = _stored_frame(result, request)
         version = str(frame.attrs.get("data_version") or _version(frame, result.source, request))
         frame["__data_version"] = version
+        directory = self.root / _storage_kind(result.data_kind, request) / result.source
         try:
             groups = frame.groupby("symbol", dropna=False) if "symbol" in frame.columns else [(None, frame)]
             with FileLock(str(self.root / ".write.lock")):
                 for symbol, group in groups:
-                    path = self._path(result, request, symbol)
+                    path = directory / _symbol_partition(request, symbol) / "data.duckdb"
                     if frame_exists(path):
                         group = pd.concat([read_frame(path), group], ignore_index=True)
                     keys = [column for column in ("symbol", "datetime", "trade_date", "end_date", "ann_date") if column in group]
+                    if result.data_kind in BAR_DATA_KINDS:
+                        group = _bar_context(group)
+                        keys.extend(_BAR_CONTEXT.values())
+                    elif result.data_kind == DataKind.FINANCIAL:
+                        keys.extend(column for column in ("table", "report_type") if column in group)
                     if keys:
                         group = group.drop_duplicates(keys, keep="last")
                     write_frame(path, group, metadata={
@@ -86,12 +96,14 @@ class DuckDBRepository:
 
     def query(self, data_kind: DataKind | str, request: DataRequest, *, source: str | None = None) -> DataResult | None:
         kind = DataKind(str(data_kind))
-        directory = self.root / kind.value
+        directory = self.root / _storage_kind(kind, request)
         candidates = frame_paths(directory / source if source else directory, "**/data")
         frames = []
         for path in candidates:
             try:
-                frames.append(read_frame(path))
+                stored, metadata = read_frame_with_metadata(path)
+                stored["__repository_source"] = metadata.get("source", stored.get("source", "storage"))
+                frames.append(stored)
             except Exception as exc:
                 raise StorageError(f"DuckDB 读取失败 {path}: {exc}") from exc
         if not frames:
@@ -99,20 +111,20 @@ class DuckDBRepository:
         frame = pd.concat(frames, ignore_index=True)
         if "symbol" in frame and request.symbols:
             frame = frame[frame["symbol"].isin(request.symbols)]
+        if kind in BAR_DATA_KINDS:
+            frame = _filter_bar_context(frame, request)
+        elif kind == DataKind.FINANCIAL:
+            frame = filter_financial_as_of(frame, request)
         frame = _filter_dates(frame, request)
+        if frame.empty:
+            return None
         version = str(frame["__data_version"].iloc[0]) if "__data_version" in frame and not frame.empty else ""
-        frame = frame.drop(columns=["__data_version"], errors="ignore")
-        actual_source = source or (str(frame["source"].iloc[0]) if "source" in frame and not frame.empty else "storage")
+        actual_source = source or str(frame["__repository_source"].iloc[0])
+        frame = frame.drop(columns=["__data_version", "__repository_source", *_BAR_CONTEXT.values()], errors="ignore")
         return DataResult(frame, actual_source, kind, metadata={"storage": "duckdb", "data_version": version})
 
     def close(self) -> None:
         return None
-
-    def _path(self, result: DataResult, request: DataRequest, symbol: Any | None = None) -> Path:
-        value = request.symbol if symbol is None or pd.isna(symbol) else symbol
-        partition = str(value or "_market").replace(".", "_")
-        return self.root / result.data_kind.value / result.source / f"symbol={partition}" / "data.duckdb"
-
 
 class SQLiteRepository:
     """不依赖额外驱动的 SQLite Repository，支持幂等写入和版本追溯。"""
@@ -140,15 +152,18 @@ class SQLiteRepository:
             raise StorageError(f"SQLite 初始化失败: {exc}") from exc
 
     def save(self, result: DataResult, request: DataRequest) -> str:
+        frame = _stored_frame(result, request)
         version = str(result.data.attrs.get("data_version") or _version(result.data, result.source, request))
+        storage_kind = _storage_kind(result.data_kind, request)
+        request_key = request.cache_key(result.source)
         try:
-            for row in result.data.to_dict(orient="records"):
+            for row in frame.to_dict(orient="records"):
                 symbol = str(row.get("symbol", ""))
                 event_time = str(row.get("datetime") or row.get("trade_date") or row.get("end_date") or "")
-                record_key = hashlib.sha256(json.dumps({"kind": result.data_kind.value, "source": result.source, "symbol": symbol, "time": event_time, "row": row}, sort_keys=True, default=str).encode()).hexdigest()
+                record_key = hashlib.sha256(json.dumps({"kind": storage_kind, "source": result.source, "symbol": symbol, "time": event_time, "row": row}, sort_keys=True, default=str).encode()).hexdigest()
                 self.connection.execute(
                     "INSERT OR REPLACE INTO data_records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (record_key, result.data_kind.value, result.source, symbol, event_time, version, json.dumps(row, ensure_ascii=False, default=str), request.cache_key(result.source), time.time()),
+                    (record_key, storage_kind, result.source, symbol, event_time, version, json.dumps(row, ensure_ascii=False, default=str), request_key, time.time()),
                 )
             self.connection.commit()
         except (sqlite3.Error, TypeError, ValueError) as exc:
@@ -159,7 +174,7 @@ class SQLiteRepository:
     def query(self, data_kind: DataKind | str, request: DataRequest, *, source: str | None = None) -> DataResult | None:
         kind = DataKind(str(data_kind))
         where = ["data_kind = ?"]
-        params: list[Any] = [kind.value]
+        params: list[Any] = [_storage_kind(kind, request)]
         if source:
             where.append("source = ?")
             params.append(source)
@@ -173,15 +188,74 @@ class SQLiteRepository:
         if not rows:
             return None
         frame = pd.DataFrame([json.loads(row[2]) for row in rows])
+        frame["__data_version"] = [row[1] for row in rows]
+        frame["__repository_source"] = [row[0] for row in rows]
+        if kind in BAR_DATA_KINDS:
+            frame = _filter_bar_context(frame, request)
+        elif kind == DataKind.FINANCIAL:
+            frame = filter_financial_as_of(frame, request)
         frame = _filter_dates(frame, request)
         if frame.empty:
             return None
-        frame.attrs["data_version"] = rows[0][1]
+        version = frame["__data_version"].iloc[0]
+        actual_source = frame["__repository_source"].iloc[0]
+        frame = frame.drop(columns=["__data_version", "__repository_source", *_BAR_CONTEXT.values()], errors="ignore")
+        frame.attrs["data_version"] = version
         frame.attrs["storage"] = "sqlite"
-        return DataResult(frame, rows[0][0], kind, metadata=dict(frame.attrs))
+        return DataResult(frame, actual_source, kind, metadata=dict(frame.attrs))
 
     def close(self) -> None:
         self.connection.close()
+
+
+def _stored_frame(result: DataResult, request: DataRequest) -> pd.DataFrame:
+    frame = result.data.copy()
+    if result.data_kind in BAR_DATA_KINDS:
+        for column, internal in _BAR_CONTEXT.items():
+            expected = request.frequency if column == "frequency" else request.adjust.value
+            if column in frame:
+                if not (frame[column].notna() & frame[column].eq(expected)).all():
+                    raise StorageError(f"行情 {column} 与存储请求不一致")
+            else:
+                frame[internal] = expected
+    return frame
+
+
+def _storage_kind(kind: DataKind, request: DataRequest) -> str:
+    if kind != DataKind.FINANCIAL:
+        return kind.value
+    context = json.dumps([request.table, request.report_type]).encode("utf-8")
+    return f"{kind.value}-context={hashlib.sha256(context).hexdigest()}"
+
+
+def _symbol_partition(request: DataRequest, symbol: Any | None) -> str:
+    value = request.symbol if symbol is None or pd.isna(symbol) else symbol
+    return f"symbol={str(value or '_market').replace('.', '_')}"
+
+
+def _bar_context(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    for column, internal in _BAR_CONTEXT.items():
+        if internal not in frame:
+            frame[internal] = pd.NA
+        if column in frame:
+            frame[internal] = frame[internal].fillna(frame[column])
+    return frame
+
+
+def _filter_bar_context(frame: pd.DataFrame, request: DataRequest) -> pd.DataFrame:
+    frame = _bar_context(frame)
+    frame = frame.loc[
+        frame["__request_frequency"].eq(request.frequency)
+        & frame["__request_adjust"].eq(request.adjust.value)
+    ].reset_index(drop=True)
+    for column, internal in _BAR_CONTEXT.items():
+        if column in frame:
+            if frame[column].isna().all():
+                frame = frame.drop(columns=column)
+            else:
+                frame[column] = frame[column].fillna(frame[internal])
+    return frame
 
 
 def _version(frame: pd.DataFrame, source: str, request: DataRequest) -> str:
