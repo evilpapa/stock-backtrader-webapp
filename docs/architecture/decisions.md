@@ -532,3 +532,11 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 旧通用财务记录保留原处，缺少可证请求口径时普通缓存查询未命中。分区最后一次请求哈希
 和公开列均不足以认定旧行的请求口径。可重新取数写入新空间。严格 PIT 的未知公告日、
 实际公告日和修订身份沿用决策 060 的边界。
+
+## 062 DataHub 默认路由策略单一真相源
+
+日期为 2026-11-30，状态为已采纳。
+
+`DataRouter.DEFAULT_POLICIES` 定义全部 26 个 `DataKind` 的默认 Provider 顺序，`RoutePolicy.from_mapping()` 统一字典到策略对象的解析，消除 `src/datahub/config.py` 与 `src/datahub/router.py` 两处重复解析及 `datahub.yaml` 对 26 条默认路由的全文抄写。
+
+`load_config()` 在配置文件显式声明 `inherit_default_routes: true` 时先继承 `DataRouter.DEFAULT_POLICIES`，再叠加 `routing` 中的字段覆盖，并对未显式给 `retries` 的路由应用全局 `retry.count`。`src/datahub/config/datahub.yaml` 开启继承并只保留生产差异（`daily`/`minute` 重试、`sector_list`/`instrument` 关闭重试、`sector_member` 仅走 `xtquant`）；`src/datahub/config/trading.yaml` 未开启继承，继续严格限制为其三条显式 QMT 路由。架构测试约束 `DEFAULT_POLICIES` 覆盖全部 `DataKind` 且默认配置不回退到全量抄写。

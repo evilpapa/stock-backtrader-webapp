@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from .normalizer import UnitConfig
-from .router import RoutePolicy
+from .router import DataRouter, RoutePolicy
 from .ticker import TickerMapper
 
 
@@ -57,14 +57,22 @@ def load_config(path: str | Path | None = None) -> DataHubConfig:
     providers = dict(raw.get("providers", {}))
     providers.setdefault("tushare", {})["token"] = os.getenv("TUSHARE_TOKEN", providers.get("tushare", {}).get("token", ""))
     providers.setdefault("xtquant", {})["qmt_path"] = os.getenv("QMT_PATH", providers.get("xtquant", {}).get("qmt_path", ""))
-    routing = {}
-    for key, value in raw.get("routing", {}).items():
-        routing[key] = RoutePolicy(
-            tuple(value.get("providers", ())), int(value.get("retries", raw.get("retry", {}).get("count", 0))), bool(value.get("fallback_on_empty", False))
-        )
+    retry = dict(raw.get("retry", {}))
+    route_values: dict[str, dict[str, Any]] = {}
+    if raw.get("inherit_default_routes", False):
+        route_values = {
+            kind.value: {"providers": policy.providers, "fallback_on_empty": policy.fallback_on_empty}
+            for kind, policy in DataRouter.DEFAULT_POLICIES.items()
+        }
+    for kind, overrides in (raw.get("routing") or {}).items():
+        route_values[kind] = {**route_values.get(kind, {}), **(overrides or {})}
+    routing = {
+        kind: RoutePolicy.from_mapping(values, default_retries=retry.get("count", 0))
+        for kind, values in route_values.items()
+    }
     units = {name: UnitConfig(**values) for name, values in raw.get("units", {}).items()}
     return DataHubConfig(
         providers=providers, routing=routing, storage=dict(raw.get("storage", {})),
         cache=dict(raw.get("cache", {})), xtquant_formats=dict(raw.get("ticker", {}).get("xtquant_formats", {})),
-        units=units, retry=dict(raw.get("retry", {})),
+        units=units, retry=retry,
     )

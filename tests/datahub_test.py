@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from src.datahub import DataHubConfig, create_service
-from src.datahub.config import resolve_tushare_token
+from src.datahub.config import load_config, resolve_tushare_token
 from src.datahub.exceptions import DataValidationError, SubscriptionError, TickerMappingError
 from src.datahub.factory import ProviderFactory
 from src.datahub.models import DataKind, DataRequest, DataResult
@@ -1443,6 +1443,51 @@ class RealtimeTest(unittest.TestCase):
         provider.close.assert_called_once()
         with self.assertRaises(SubscriptionError):
             service.subscribe_quote(["000003.SZ"], Mock())
+
+
+class RouteConfigurationTest(unittest.TestCase):
+    def test_default_yaml_inherits_router_defaults_and_applies_production_overrides(self):
+        config = load_config()
+        self.assertEqual(set(config.routing), {kind.value for kind in DataKind})
+        for kind, default_policy in DataRouter.DEFAULT_POLICIES.items():
+            resolved = config.routing[kind.value]
+            if kind == DataKind.SECTOR_MEMBER:
+                self.assertEqual(resolved, RoutePolicy(("xtquant",), retries=1))
+            elif kind in {DataKind.SECTOR_LIST, DataKind.INSTRUMENT}:
+                self.assertEqual(resolved, RoutePolicy(default_policy.providers, retries=0))
+            else:
+                self.assertEqual(resolved, RoutePolicy(default_policy.providers, retries=1, fallback_on_empty=default_policy.fallback_on_empty))
+
+    def test_trading_yaml_does_not_inherit_default_routes(self):
+        config = load_config("src/datahub/config/trading.yaml")
+        self.assertEqual(
+            config.routing,
+            {
+                "realtime": RoutePolicy(("xtquant",), retries=0),
+                "instrument": RoutePolicy(("xtquant",), retries=0),
+                "trade_calendar": RoutePolicy(("xtquant",), retries=0),
+            },
+        )
+
+    def test_route_policy_from_mapping_and_custom_yaml_override(self):
+        self.assertEqual(
+            RoutePolicy.from_mapping({"providers": ["xtquant"], "fallback_on_empty": True}, default_retries=2),
+            RoutePolicy(("xtquant",), retries=2, fallback_on_empty=True),
+        )
+        with TemporaryDirectory() as directory:
+            cfg_path = Path(directory) / "custom.yaml"
+            cfg_path.write_text(
+                "inherit_default_routes: true\n"
+                "retry:\n  count: 2\n"
+                "routing:\n"
+                "  daily: {fallback_on_empty: true}\n"
+                "  financial: {providers: [xtquant], retries: 0}\n",
+                encoding="utf-8",
+            )
+            config = load_config(cfg_path)
+        self.assertEqual(config.routing["daily"], RoutePolicy(("tushare", "xtquant"), retries=2, fallback_on_empty=True))
+        self.assertEqual(config.routing["financial"], RoutePolicy(("xtquant",), retries=0, fallback_on_empty=False))
+        self.assertEqual(config.routing["tick"], RoutePolicy(("xtquant",), retries=2, fallback_on_empty=False))
 
 
 if __name__ == "__main__":

@@ -464,3 +464,9 @@
 - DuckDB 和 SQLite 按原始表名与报告类型划分存储空间，同口径继续支持证券、日期和公告截止子集。旧通用财务记录保留原处，普通查询视为未命中。逐行标签方案出现了跨口径列和类型污染，最终方案在合帧前隔离。
 - 新增财务缓存口径模拟回归 70 项。独立复审的定向套件通过 228 项及 9 项子测试，另通过 16 个独立模拟场景，覆盖反向写入、旧分区原样保存、列和类型隔离、精度和来源版本。合回后的定向 Pyrefly 检查为零错误。
 - 实际公告日和历史修订身份仍待定义，混合时区 FutureWarning 留作 pandas 升级检查。整体治理仍粗估约 88%。
+
+## 2026-11-30 DataHub 默认路由策略单一真相源
+
+- 在 `0a5b3ad` 上将 `DataRouter.DEFAULT_POLICIES` 与 `RoutePolicy.from_mapping()` 确立为 DataHub 默认路由与映射解析的唯一权威来源；`load_config()` 支持 `inherit_default_routes: true` 合并生产覆盖，移除 `src/datahub/config/datahub.yaml` 中 21 条与默认完全重复的路由声明，同时保持 `trading.yaml` 无隐式继承。
+- 对比基线快照核验全部 26 条默认路由与 3 条交易路由解析结果逐项完全一致；新增 `tests/datahub_test.py::RouteConfigurationTest` 与 `tests/architecture_test.py::test_datahub_default_route_policies_have_single_source_of_truth`。
+- 定向回归通过 123 项及 28 项子测试，4 份修改 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。

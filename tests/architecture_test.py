@@ -226,6 +226,22 @@ def test_industry_asof_has_single_canonical_implementation():
     assert not (SOURCE_ROOT / "utils" / "colors.py").exists()
 
 
+def test_datahub_default_route_policies_have_single_source_of_truth():
+    import yaml
+
+    from src.datahub.models import DataKind
+    from src.datahub.router import DataRouter
+
+    assert set(DataRouter.DEFAULT_POLICIES) == set(DataKind)
+    raw = yaml.safe_load((SOURCE_ROOT / "datahub" / "config" / "datahub.yaml").read_text(encoding="utf-8"))
+    assert raw.get("inherit_default_routes") is True
+    assert len(raw.get("routing", {})) < len(DataKind)
+    for rel in ("datahub/config.py", "datahub/router.py"):
+        tree = ast.parse((SOURCE_ROOT / rel).read_text(encoding="utf-8"))
+        attrs = {node.func.attr for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
+        assert "from_mapping" in attrs, rel
+
+
 def test_strategy_catalog_is_independent_of_strategy_and_interface_runtimes():
     imports = {name.split(".")[0] for name in _imports(SOURCE_ROOT / "strategy_catalog.py")}
     assert imports <= sys.stdlib_module_names

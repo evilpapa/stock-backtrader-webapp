@@ -99,9 +99,12 @@ index_daily = client.query(
 
 ## 路由与切换
 
-默认路由在 `src/datahub/config/datahub.yaml`：日线优先 Tushare，分钟/Tick/实时
-优先 XtQuant；主源不可用或超时才按顺序尝试备用源。权限错误、参数错误和数据质量
-错误不会被静默切换。每次尝试都记录在 `DataRouter.traces`，并包含 request_id、
+默认 Provider 顺序统一定义在 `DataRouter.DEFAULT_POLICIES`：日线优先 Tushare，分钟/Tick/实时
+优先 XtQuant；主源不可用或超时才按顺序尝试备用源。`src/datahub/config/datahub.yaml` 通过
+`inherit_default_routes: true` 继承该默认路由，并仅声明生产覆盖（如 `sector_member` 仅走
+`xtquant`、`sector_list`/`instrument` 关闭重试与全局 `retry.count`）。专用配置文件（如
+`src/datahub/config/trading.yaml`）未开启继承时只加载其显式声明的路由。权限错误、参数错误
+和数据质量错误不会被静默切换。每次尝试都记录在 `DataRouter.traces`，并包含 request_id、
 provider、duration、record_count、status 和 error。
 
 长时研究任务可以使用 `src.datahub.retry.retry_provider_query` 在路由返回

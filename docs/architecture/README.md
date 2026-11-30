@@ -81,6 +81,6 @@ Normalizer 与 SQLite、DuckDB Repository 共用。已知 `ann_date` 晚于 `as_
 | 行情 | `DataHub` 请求记录来源、周期、复权和版本。财务查询需保留 `as_of`。本地 ETF DuckDB 日线为不复权。微盘与自由现金流共用标准交易日历生成日频分片日期。Provider 回退和交易行情取数有各自的路由配置 |
 | 存储 | 行情持久化、日线同步库、历史研究帧、账本及资产快照各有读写约定。同步 CLI 按目标分发行情，命令退出时关闭 DataHub 及已打开的存储连接。旧路径、序列的时间索引和 CSV 列名由既有消费者使用 |
 | 交易 | 本地回放、模拟券商、QMT 测试盘和资产查询具有不同的权限与状态。订单生命周期和重复提交规则需通过模拟测试验证 |
-| 配置和身份 | DataHub YAML 管理路由、单位、重试和缓存。同步 CLI 的 `--account-id` 作为显式 Tushare Token 传给 DataHub，其余凭证入口包括环境变量和局部 `.env`。资产页面有独立的 MCP 凭证 |
+| 配置和身份 | `DataRouter.DEFAULT_POLICIES` 是 DataHub 默认 Provider 顺序的唯一来源，`datahub.yaml` 经 `inherit_default_routes: true` 仅声明生产覆盖，`trading.yaml` 保持独立显式路由。同步 CLI 的 `--account-id` 作为显式 Tushare Token 传给 DataHub，其余凭证入口包括环境变量和局部 `.env`。资产页面有独立的 MCP 凭证 |
 | 可观测性 | Router 使用标准 `logging` 与路由追踪。研究批次与 Router 共享可重试异常分类，调用方保留任务所需的等待间隔。`src/utils/logs.py` 的 Loguru 文件在首条 INFO 或更高级别消息写入时创建，示例 CLI 通过标准输出给出执行信息 |
 | 测试 | 常规测试应使用模拟数据。基线发现有旧测试在设置阶段隐式取行情。外部集成测试依赖已配置的服务，单独执行 |

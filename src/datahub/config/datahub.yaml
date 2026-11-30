@@ -8,47 +8,14 @@ providers:
     timeout: 10
     qmt_path: ""
 
+# 继承 DataRouter.DEFAULT_POLICIES 的 Provider 顺序，仅声明生产覆盖。
+inherit_default_routes: true
 routing:
-  daily:
-    providers: [tushare, xtquant]
-    retries: 1
-  minute:
-    providers: [xtquant, tushare]
-    retries: 1
-  # 标准 Tick 附带 last 及买卖一档字段。
-  tick:
-    providers: [xtquant]
-  realtime:
-    providers: [xtquant]
-  stock_basic:
-    providers: [tushare, xtquant]
-  trade_calendar:
-    providers: [tushare, xtquant]
-  financial:
-    providers: [tushare]
-  adj_factor:
-    providers: [tushare, xtquant]
-  level2:
-    providers: [xtquant]
-  # 研究脚本使用的扩展数据仍由 DataHub 统一路由和缓存。
-  etf_basic: {providers: [tushare]}
-  etf_share: {providers: [tushare]}
-  fund_daily: {providers: [tushare]}
-  fund_adj: {providers: [tushare]}
-  index_daily: {providers: [tushare]}
-  index_member: {providers: [tushare]}
-  index_weight: {providers: [tushare]}
-  ci_daily: {providers: [tushare]}
-  daily_basic: {providers: [tushare]}
-  money_flow: {providers: [tushare]}
-  st: {providers: [tushare, xtquant]}
-  hot_rank: {providers: [tushare]}
-  board_member: {providers: [tushare]}
-  sector_list: {providers: [xtquant], retries: 0}
+  daily: {retries: 1}
+  minute: {retries: 1}
+  sector_list: {retries: 0}
   sector_member: {providers: [xtquant]}
-  daily_bulk: {providers: [tushare]}
-  # 保留涨跌停价、最小价位等原始合约字段，独立于精简的stock_basic。
-  instrument: {providers: [xtquant], retries: 0}
+  instrument: {retries: 0}
 
 retry:
   count: 1

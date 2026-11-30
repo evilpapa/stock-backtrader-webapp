@@ -23,6 +23,14 @@ class RoutePolicy:
     retries: int = 0
     fallback_on_empty: bool = False
 
+    @classmethod
+    def from_mapping(cls, values: Mapping[str, Any], *, default_retries: int = 0) -> RoutePolicy:
+        return cls(
+            tuple(values.get("providers", ())),
+            int(values.get("retries", default_retries)),
+            bool(values.get("fallback_on_empty", False)),
+        )
+
 
 @dataclass(frozen=True)
 class RequestTrace:
@@ -83,9 +91,7 @@ class DataRouter:
         self.policies = dict(self.DEFAULT_POLICIES)
         for key, value in (policies or {}).items():
             kind = key if isinstance(key, DataKind) else DataKind(str(key))
-            self.policies[kind] = value if isinstance(value, RoutePolicy) else RoutePolicy(
-                tuple(value.get("providers", ())), int(value.get("retries", 0)), bool(value.get("fallback_on_empty", False))
-            )
+            self.policies[kind] = value if isinstance(value, RoutePolicy) else RoutePolicy.from_mapping(value)
         self.traces: list[RequestTrace] = []
 
     def route(self, data_kind: DataKind | str, request: DataRequest) -> DataResult:
