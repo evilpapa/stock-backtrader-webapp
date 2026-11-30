@@ -13,7 +13,7 @@
 | P1 | 财务与行情凭证 | 指数择时、双轮研究及同步 CLI 的显式凭证按服务注入。同步 CLI 配置错误通过现有退出码和错误输出报告。资产 MCP 继续使用独立授权，传输和会话超时由适配器归类。QMT 测试盘配置集中解析，资产刷新与只读对账共享客户端，清仓提交重新核对授权 |
 | P1 | 日频研究资料契约 | 微盘与自由现金流共用 DataHub 交易日历，量稳与自由现金流共用 `free_cash_flow_data.industry_asof()`；已删除无调用方的旧占位 `tushare_client.py` 与 `colors.py`。研究基础资料消费 `ts_code` 和字符串日期，DataHub 返回 `symbol` 和时间戳。历史特殊代码的发布策略见待决策 |
 | P1 | 资产、交易与市场数据边界 | 独立券商契约移除 DataHub 对交易运行时的依赖。账户快照、清仓日志、组合账本各自负责持久化状态。架构测试约束 SDK 与账本的访问边界。QMT 运维 CLI 共用技能脚本，已验证根入口和独立技能目录 |
-| P1 | DataHub 资源所有权 | 行情服务、Provider 工厂和客户端组装共用资源释放规则。本地仓库服务的八处生产组装已迁移到共享工厂，日内刷新、`sync_qmt_minute`、`fetch_csi500_history` 与 `fetch_citic_industry_by_stock` 均已覆盖部分初始化或全部资源关闭失败。研究取数和 QMT 教程关闭自建客户端。DuckDB/KDB-X 同步的标的发现借用任务客户端。资产 MCP 的嵌套资源作用域已复核，模拟验证覆盖超时与一般故障退出 |
+| P1 | DataHub 资源所有权 | 行情服务、Provider 工厂和客户端组装共用资源释放规则。本地仓库服务的八处生产组装已迁移到共享工厂，日内刷新、`sync_qmt_minute`（含 `build_service`）、`prepare_intraday_refresh`、`fetch_csi500_history`、`fetch_citic_industry_by_stock` 以及 `intraday_factors`、`intraday_execution`、`qmt_order_lifecycle` 均已覆盖部分初始化或全部资源关闭失败。研究取数和 QMT 教程关闭自建客户端。DuckDB/KDB-X 同步的标的发现借用任务客户端。资产 MCP 的嵌套资源作用域已复核，模拟验证覆盖超时与一般故障退出 |
 | P1 | Small Cap 数据准备 | 页面和 CLI 共用起点股票池过滤及行情准备，CLI 默认代码和路径由共享入口提供。多日快照和借入客户端接口继续支持既有调用方 |
 | P1 | 回测评价接口 | 回测评分、回撤、索提诺和胜率由评价层提供，`PerformanceCalculator` 保留原公开数值规则。量稳的历史比率字段迁移见待决策 |
 | P1 | 通用行情仓库口径隔离 | SQLite 与 DuckDB 共用标准行情的周期、复权校验和筛选，DuckDB 去重保留同时间点各口径，裸帧通过内部字段保留请求口径。旧明确标注行可读，缺口径行不命中；原始扩展表与较宽日期/证券子集查询保留。财务契约另列后续 |

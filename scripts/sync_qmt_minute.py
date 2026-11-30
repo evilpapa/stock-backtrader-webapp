@@ -28,7 +28,7 @@ from src.datahub import (
     Normalizer, ProviderFactory, TickerMapper, load_config,
 )
 from src.datahub.exceptions import ProviderCapacityError
-from src.datahub.resource_lifecycle import close_resources
+from src.datahub.resource_lifecycle import close_on_error, close_resources
 
 LOGGER = logging.getLogger("qmt-minute-sync")
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -50,8 +50,9 @@ SCHEMA = pa.schema([
 def build_service() -> MarketDataService:
     config = load_config()
     provider = ProviderFactory.create("xtquant", config, require_bridge=True)
-    normalizer = Normalizer(ticker_mapper=config.ticker_mapper, unit_configs=config.units)
-    return MarketDataService(DataRouter({"xtquant": provider}), normalizer)
+    with close_on_error((provider,)):
+        normalizer = Normalizer(ticker_mapper=config.ticker_mapper, unit_configs=config.units)
+        return MarketDataService(DataRouter({"xtquant": provider}), normalizer)
 
 
 def latest_due(now: datetime) -> date:

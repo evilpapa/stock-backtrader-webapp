@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.datahub.bootstrap import create_service
 from src.datahub.providers.qmt_trading import QmtTradingProvider
+from src.datahub.resource_lifecycle import close_resources
 from src.trading.execution import ExecutionEngine
 from src.trading.market import live_quotes
 from src.trading.portfolio import PortfolioLedger
@@ -100,10 +101,11 @@ def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "ta
     if args.command in {"execute", "cancel"} and not args.enable_orders:
         parser.error("dispatch is disabled; use plan/watch or explicitly pass --enable-orders")
     broker = QmtTradingProvider(args.account, enable_orders=args.enable_orders)
-    ledger = PortfolioLedger(args.ledger)
+    ledger = None
     service = None
     engine = None
     try:
+        ledger = PortfolioLedger(args.ledger)
         now = datetime.now(SHANGHAI)
         if args.command == "watch":
             # Listening needs no initialized strategy wallet and never sends.
@@ -167,13 +169,7 @@ def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "ta
                 break
             time.sleep(min(args.interval, max(0., deadline - time.monotonic())))
     finally:
-        if engine:
-            engine.close()
-        else:
-            broker.close()
-        ledger.close()
-        if service:
-            service.close()
+        close_resources([resource for resource in (engine or broker, ledger, service) if resource is not None])
 
 
 if __name__ == "__main__":

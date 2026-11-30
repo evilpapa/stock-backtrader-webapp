@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from src.datahub.bootstrap import create_service
 from src.datahub.providers.qmt_trading import QmtTradingProvider
+from src.datahub.resource_lifecycle import close_resources
 from src.trading import ExecutionEngine, PortfolioLedger
 from src.trading.market import live_quotes
 from src.trading.models import TERMINAL
@@ -62,9 +63,9 @@ def main(argv=None):
         parser.error("--execute requires --enable-orders")
     if not 1 <= args.passive_ticks <= 100 or not 0 < args.seconds <= 60:
         parser.error("passive-ticks must be 1..100; seconds must be (0,60]")
+    args.output_dir.mkdir(parents=True, exist_ok=True)
     broker = QmtTradingProvider(enable_orders=args.execute and args.enable_orders)
     service, ledger, engine = None, None, None
-    args.output_dir.mkdir(parents=True, exist_ok=True)
     report = {"mode": "execute" if args.execute else "preflight", "symbol": "510300.SH",
               "side": "buy", "quantity": 100, "strategy_id": args.strategy, "observations": []}
 
@@ -157,14 +158,7 @@ def main(argv=None):
         save()
         raise
     finally:
-        if engine:
-            engine.close()
-        else:
-            broker.close()
-        if ledger:
-            ledger.close()
-        if service:
-            service.close()
+        close_resources([resource for resource in (engine or broker, ledger, service) if resource is not None])
 
 
 if __name__ == "__main__":

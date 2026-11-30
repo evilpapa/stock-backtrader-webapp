@@ -470,3 +470,8 @@
 - 在 `0a5b3ad` 上将 `DataRouter.DEFAULT_POLICIES` 与 `RoutePolicy.from_mapping()` 确立为 DataHub 默认路由与映射解析的唯一权威来源；`load_config()` 支持 `inherit_default_routes: true` 合并生产覆盖，移除 `src/datahub/config/datahub.yaml` 中 21 条与默认完全重复的路由声明，同时保持 `trading.yaml` 无隐式继承。
 - 对比基线快照核验全部 26 条默认路由与 3 条交易路由解析结果逐项完全一致；新增 `tests/datahub_test.py::RouteConfigurationTest` 与 `tests/architecture_test.py::test_datahub_default_route_policies_have_single_source_of_truth`。
 - 定向回归通过 123 项及 28 项子测试，4 份修改 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-11-30 运维脚本与交易示例剩余资源生命周期收口
+
+- 在 `48ab0f3` 上复用 `close_on_error()` / `close_resources()` 修复五处剩余资源泄漏：`scripts/sync_qmt_minute.py::build_service()` 组装失败释放 Provider、`scripts/prepare_intraday_refresh.py` 在 `create_service()` 失败时释放 `SQLiteRepository`、`examples/intraday_factors.py` 关闭从 Router 弹出的未选中 Provider、`examples/intraday_execution.py` 与 `examples/qmt_order_lifecycle.py` 在多资源关闭失败或账本构造失败时释放全部剩余句柄。
+- `tests/script_lifecycle_and_publish_test.py` 新增 5 项模拟回归，在修复前基线 5/5 复现失败，修复后全部通过；定向回归通过 122 项及 27 项子测试，6 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。

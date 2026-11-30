@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.datahub import create_service, DataRequest
 from src.datahub.duckdb_frames import frame_exists, promote_frame, read_frame, write_frame
 from src.datahub.models import DataKind
+from src.datahub.resource_lifecycle import close_resources
 from src.datahub.storage import SQLiteRepository
 from scripts.fetch_csi500_history import changes_between_snapshots
 from src.strategy.intraday_artifacts import sha
@@ -43,18 +44,20 @@ def main():
     base_reference = args.base_root / "reference_data" if args.base_root else Path("data/micro_cap_timing_plus")
     raw = reference / "raw"
     repo = SQLiteRepository(args.root / "reference_downloads.sqlite")
-    service = create_service(repository=repo)
+    service = None
 
     def get(kind, request):
         cached = repo.query(kind, request, source="tushare")
         if cached is not None:
             return cached.data
+        assert service is not None
         frame = service.query(kind, request, persist=True)
         if frame.attrs.get("source") != "tushare":
             raise ValueError(f"参考数据来源不是 Tushare: {kind}")
         return frame
 
     try:
+        service = create_service(repository=repo)
         end = pd.Timestamp(args.end)
         cal = get(DataKind.TRADE_CALENDAR, DataRequest(
             start="20210104", end=(end + pd.Timedelta(days=14)).strftime("%Y%m%d"),
@@ -158,7 +161,7 @@ def main():
         ), ensure_ascii=False, indent=2))
         print("因子截止", args.end, "下一开市日", next_day.date(), "股票集合", snapshots.con_code.nunique(), flush=True)
     finally:
-        service.close()
+        close_resources([service] if service is not None else [repo])
 
 
 if __name__ == "__main__":

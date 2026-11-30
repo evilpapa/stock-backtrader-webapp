@@ -33,9 +33,11 @@ def main() -> None:
     if args.data_source == 'xtquant' and args.bar_time is None:
         parser.error('使用 xtquant 时必须通过 --bar-time 指定已核验的分钟时间语义')
     service = create_service()
-    # 显式来源只允许该 Provider，避免发生静默切换。
-    service.router.providers.pop('xtquant' if args.data_source == 'tushare' else 'tushare', None)
     try:
+        # 显式来源只允许该 Provider，避免发生静默切换，同时释放移除的 Provider。
+        unselected = service.router.providers.pop('xtquant' if args.data_source == 'tushare' else 'tushare', None)
+        if unselected is not None:
+            unselected.close()
         day = pd.Timestamp(args.date)
         end = (day + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)).strftime('%Y%m%d%H%M%S')
         bars = service.get_minute(DataRequest(symbols=(args.symbol,), start=args.date,
