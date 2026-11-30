@@ -206,6 +206,25 @@ class WeightAndBacktestTest(unittest.TestCase):
         np.testing.assert_allclose(result["return"].to_numpy(), [0.1, 0.1, 0.1, 0, 0])
         self.assertEqual(result["turnover"].loc[idx[3]], 2.0)
 
+        from src.strategy.turnover_stability import backtest_weights as ts_backtest_weights
+
+        pd.testing.assert_frame_equal(
+            backtest_weights(returns, targets, commission=0.001),
+            ts_backtest_weights(returns, targets, commission=0.001),
+        )
+        empty = backtest_weights(returns, {})
+        self.assertTrue(empty.empty)
+        self.assertEqual(list(empty.columns), ["return", "turnover"])
+
+    def test_load_daily_table_raises_file_not_found_for_missing_cache(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from src.utils.free_cash_flow_data import load_daily_table
+
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(FileNotFoundError):
+                load_daily_table("daily", ["ts_code", "trade_date"], "2024-01-01", daily_dir=Path(tmp))
+
 
 class TushareFinancialPeriodTest(unittest.TestCase):
     def test_vip_pagination_and_revision_order(self):

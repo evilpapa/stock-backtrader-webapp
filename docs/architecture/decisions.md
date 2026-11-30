@@ -560,3 +560,11 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 - `src/execution_targets.py::write_targets()` 与 `src/trading/strategies.py::write_native_weights()` 经 `atomic_file()` 暂存发布，避免目标权重 CSV 写入中断留下截断文件；
 - `scripts/audit_intraday_refresh.py` 在全部审计校验通过后通过 `atomic_file_batch()` 一并发布 `factor_versions.csv`、`duplicate_cleanup.csv` 与 `audit.json`；`scripts/fetch_micro_cap_data.py`、`scripts/catalog_auction_ticks.py`、`scripts/prepare_intraday_refresh.py`、`scripts/validate_citic_industry_by_stock.py` 与 `scripts/preview_free_cash_flow_selection.py`（保留 `replace=False` 禁覆写）均迁移至 `atomic_file()`。
 - 不修改 `INTRADAY_CODE_COMPATIBILITY` 白名单内的日内构建与刷新脚本。`tests/architecture_test.py` 扩展 AST 约束覆盖 `replay.py`、`execution_targets.py` 与 `trading/strategies.py`。多文件替换仍非内核跨文件原子事务。
+
+## 065 归一权重漂移回测与本地日频分片读取
+
+日期为 2026-11-30，状态为已采纳。
+
+消除自由现金流与量稳换手率两套平行实现：
+- 新增零框架依赖的 `src/strategy/_weights.py::backtest_weights()` 作为按调仓目标权重漂移计收益与双边换手的唯一权威实现。`src/strategy/free_cash_flow.py` 直接重导出（默认 `commission=0.0`），`src/strategy/turnover_stability.py` 保留 `DEFAULT_COMMISSION` 默认参数包装并删除重复循环。两者不互相导入，也不引入 Backtrader/DataHub 依赖。
+- `src/utils/free_cash_flow_data.py::load_daily_table()` 增加可选 `daily_dir` 参数及缺失目录的 `FileNotFoundError` 校验；`src/utils/turnover_stability_backtest.py` 删除重复 `_load_daily_table()` 并直接复用它。`tests/architecture_test.py` 约束 `_weights.py` 依赖边界与两处复用关系。

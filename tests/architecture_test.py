@@ -239,6 +239,19 @@ def test_industry_asof_has_single_canonical_implementation():
     assert not (SOURCE_ROOT / "utils" / "colors.py").exists()
 
 
+def test_drifting_weight_backtest_and_daily_table_loader_are_canonical():
+    weights_module = SOURCE_ROOT / "strategy" / "_weights.py"
+    assert {name.split(".")[0] for name in _imports(weights_module)} <= sys.stdlib_module_names | {"numpy", "pandas"}
+    for rel in ("strategy/free_cash_flow.py", "strategy/turnover_stability.py"):
+        assert "._weights.backtest_weights" in _imports(SOURCE_ROOT / rel), rel
+    ts_bt = SOURCE_ROOT / "utils" / "turnover_stability_backtest.py"
+    assert "src.utils.free_cash_flow_data.load_daily_table" in _imports(ts_bt)
+    defined_fns = {
+        node.name for node in ast.parse(ts_bt.read_text(encoding="utf-8")).body if isinstance(node, ast.FunctionDef)
+    }
+    assert "_load_daily_table" not in defined_fns
+
+
 def test_datahub_default_route_policies_have_single_source_of_truth():
     import yaml
 

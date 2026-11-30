@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from src.atomic_file import atomic_file_batch
-from src.datahub.duckdb_frames import frame_exists, frame_paths, read_frame, write_frame
+from src.datahub.duckdb_frames import frame_exists, read_frame, write_frame
 from src.strategy.turnover_stability import (
     ALL_FACTOR_NAMES,
     FACTOR_NAMES,
@@ -29,7 +29,7 @@ from src.strategy.turnover_stability import (
     yearly_factor_table,
 )
 from src.strategy_evaluation import summarize_research_returns
-from src.utils.free_cash_flow_data import industry_asof
+from src.utils.free_cash_flow_data import industry_asof, load_daily_table
 
 DAILY_DIR = Path("data") / "micro_cap_timing_plus" / "raw"
 REF_DIR = Path("data") / "free_cash_flow" / "reference"
@@ -56,25 +56,15 @@ PARAM_X_GRID = (20, 30, 40, 50, 60)
 # ---------------------------------------------------------------------------
 
 
-def _load_daily_table(api: str, columns: list[str], start: str) -> pd.DataFrame:
-    start_key = start.replace("-", "")
-    files = [path for path in frame_paths(DAILY_DIR / api) if path.stem >= start_key]
-    if not files:
-        raise FileNotFoundError(f"未找到本地日频缓存: {DAILY_DIR / api}")
-    frames = [read_frame(path, columns=columns) for path in files]
-    frame = pd.concat([f for f in frames if not f.empty], ignore_index=True)
-    frame["trade_date"] = pd.to_datetime(frame["trade_date"])
-    return frame
-
-
 def load_market_panels(data_start: str) -> dict[str, pd.DataFrame]:
-    daily = _load_daily_table("daily", ["ts_code", "trade_date", "pct_chg"], data_start)
-    basic = _load_daily_table(
+    daily = load_daily_table("daily", ["ts_code", "trade_date", "pct_chg"], data_start, daily_dir=DAILY_DIR)
+    basic = load_daily_table(
         "daily_basic",
         ["ts_code", "trade_date", "turnover_rate", "total_mv", "pb", "pe_ttm"],
         data_start,
+        daily_dir=DAILY_DIR,
     )
-    st = _load_daily_table("stock_st", ["ts_code", "trade_date"], data_start)
+    st = load_daily_table("stock_st", ["ts_code", "trade_date"], data_start, daily_dir=DAILY_DIR)
 
     def pivot(frame: pd.DataFrame, col: str) -> pd.DataFrame:
         return frame.pivot_table(index="trade_date", columns="ts_code", values=col, aggfunc="last").sort_index()

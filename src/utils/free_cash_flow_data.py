@@ -25,8 +25,14 @@ BENCHMARKS = {
 }
 
 
-def load_daily_table(api: str, columns: list[str], start: str) -> pd.DataFrame:
-    files = [path for path in frame_paths(DAILY_DIR / api) if path.stem >= start.replace("-", "")]
+def load_daily_table(
+    api: str, columns: list[str], start: str, *, daily_dir: Path | None = None,
+) -> pd.DataFrame:
+    base_dir = DAILY_DIR if daily_dir is None else daily_dir
+    start_key = start.replace("-", "")
+    files = [path for path in frame_paths(base_dir / api) if path.stem >= start_key]
+    if not files:
+        raise FileNotFoundError(f"未找到本地日频缓存: {base_dir / api}")
     frames = [read_frame(path, columns=columns) for path in files]
     frame = pd.concat([frame for frame in frames if not frame.empty], ignore_index=True)
     frame["trade_date"] = pd.to_datetime(frame["trade_date"])

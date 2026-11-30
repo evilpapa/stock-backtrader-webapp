@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from src.strategy_evaluation import summarize_research_returns
+from ._weights import backtest_weights as backtest_weights
 
 FINANCE_REAL_ESTATE = frozenset({"银行", "非银行金融", "综合金融", "房地产"})
 FACTORS = ("fcf_yield1", "fcf_ebitda", "capex_roepb")
@@ -246,41 +247,6 @@ def rebalance_dates(trading_days: pd.DatetimeIndex, start: str, end: str) -> lis
 def selection_cutoff(trading_days: pd.DatetimeIndex, rebalance_day: pd.Timestamp) -> pd.Timestamp:
     """定样数据截止日：调样月上月最后一个交易日（与官方成分对账，重合度 82% vs 当日 80%）。"""
     return trading_days[trading_days < rebalance_day.replace(day=1)][-1]
-
-
-def backtest_weights(
-    returns: pd.DataFrame, targets: dict[pd.Timestamp, pd.Series], commission: float = 0.0
-) -> pd.DataFrame:
-    """定样日收盘按目标权重建仓，期间权重随价格漂移；返回逐日收益与换手。
-
-    ``returns``：日期 × 股票 的日收益（停牌/缺失按 0）。
-    """
-    dates = sorted(targets)
-    out_ret = pd.Series(np.nan, index=returns.index)
-    turnover = pd.Series(0.0, index=returns.index)
-    holdings = pd.Series(dtype=float)
-    for i, day in enumerate(dates):
-        target = targets[day]
-        end = dates[i + 1] if i + 1 < len(dates) else returns.index[-1]
-        period = returns.loc[(returns.index > day) & (returns.index <= end)]
-        if period.empty:
-            continue
-        aligned = pd.concat([holdings, target], axis=1).fillna(0.0)
-        trade = (aligned.iloc[:, 1] - aligned.iloc[:, 0]).abs().sum() if not holdings.empty else target.abs().sum()
-        turnover.loc[period.index[0]] = trade
-        if target.empty:
-            out_ret.loc[period.index] = 0.0
-            holdings = pd.Series(dtype=float)
-            continue
-        r = period.reindex(columns=target.index).fillna(0.0)
-        value = (1 + r).cumprod().mul(target, axis=1)
-        nav = value.sum(axis=1)
-        prev = pd.concat([pd.Series([1.0], index=[day]), nav.iloc[:-1]])
-        daily = nav.to_numpy() / prev.to_numpy() - 1
-        daily[0] -= trade * commission
-        out_ret.loc[period.index] = daily
-        holdings = value.iloc[-1] / nav.iloc[-1]
-    return pd.DataFrame({"return": out_ret, "turnover": turnover}).dropna(subset=["return"])
 
 
 def performance(returns: pd.Series, periods: int = 252) -> dict:

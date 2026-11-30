@@ -21,6 +21,7 @@ import pandas as pd
 
 from src.strategy_evaluation import drawdown_from_nav
 from src.utils.commission import ChinaStockCommission
+from ._weights import backtest_weights as _backtest_weights
 
 DEFAULT_COMMISSION: float = float(ChinaStockCommission.params.commission)
 FACTOR_NAMES: tuple[str, ...] = ("turn20", "pct_turn20", "str", "scr")
@@ -444,40 +445,7 @@ def backtest_weights(
 
     返回列：``return``（日收益率）、``turnover``（调仓当日双边换手率，非调仓日为 0）。
     """
-    dates = sorted(targets)
-    if not dates:
-        return pd.DataFrame(columns=["return", "turnover"], dtype=float)
-
-    out_ret = pd.Series(np.nan, index=returns.index, dtype=float)
-    turnover = pd.Series(0.0, index=returns.index, dtype=float)
-    holdings = pd.Series(dtype=float)
-
-    for i, day in enumerate(dates):
-        target = targets[day]
-        end = dates[i + 1] if i + 1 < len(dates) else returns.index[-1]
-        period = returns.loc[(returns.index > day) & (returns.index <= end)]
-        if period.empty:
-            continue
-
-        aligned = pd.concat([holdings.rename("prev"), target.rename("next")], axis=1).fillna(0.0)
-        trade = float((aligned["next"] - aligned["prev"]).abs().sum()) if not holdings.empty else float(target.abs().sum())
-        turnover.loc[period.index[0]] = trade
-
-        if target.empty:
-            out_ret.loc[period.index] = 0.0
-            holdings = pd.Series(dtype=float)
-            continue
-
-        r = period.reindex(columns=target.index).fillna(0.0)
-        value = (1.0 + r).cumprod().mul(target, axis=1)
-        nav = value.sum(axis=1)
-        prev_nav = np.concatenate([[1.0], nav.iloc[:-1].to_numpy(dtype=float)])
-        daily = nav.to_numpy(dtype=float) / prev_nav - 1.0
-        daily[0] -= trade * commission
-        out_ret.loc[period.index] = daily
-        holdings = value.iloc[-1] / float(nav.iloc[-1])
-
-    return pd.DataFrame({"return": out_ret, "turnover": turnover}).dropna(subset=["return"])
+    return _backtest_weights(returns, targets, commission=commission)
 
 
 def period_forward_returns(

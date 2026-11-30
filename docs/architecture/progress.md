@@ -481,3 +481,8 @@
 - 在 `824b16c` 上将 `src/trading/replay.py` 8 份回放审计文件与 `scripts/audit_intraday_refresh.py` 3 份审计文件迁移至 `atomic_file_batch()` 暂存发布（`audit_intraday_refresh` 全部校验通过后才落盘）；将 `src/execution_targets.py::write_targets()`、`src/trading/strategies.py::write_native_weights()` 及 5 份非白名单研究脚本清单/CSV 写入迁移至 `atomic_file()`。
 - `tests/staged_archive_publish_test.py` 新增回放提交顺序与目标导出故障保旧回归，`tests/architecture_test.py` 扩展 AST 约束覆盖 `replay.py`、`execution_targets.py` 与 `trading/strategies.py`。
 - 定向回归通过 109 项及 22 项子测试，11 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
+
+## 2026-11-30 权重漂移回测与日频分片读取归一
+
+- 在 `29b5344` 上提取零框架依赖的 `src/strategy/_weights.py::backtest_weights()`，消除 `src/strategy/free_cash_flow.py` 与 `src/strategy/turnover_stability.py` 两处逐行重复的权重漂移回测循环，保留两者既有默认佣金签名；扩展 `src/utils/free_cash_flow_data.py::load_daily_table()` 并删除 `src/utils/turnover_stability_backtest.py::_load_daily_table()`。
+- 在 `tests/free_cash_flow_test.py` 补充等价性、空目标与缺失目录异常回归，在 `tests/architecture_test.py` 新增依赖与唯一实现防回归约束；定向回归通过 92 项，7 份 Python 文件 Pyrefly `basic` 0 错误，`git diff --check` 通过。
