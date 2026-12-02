@@ -10,45 +10,9 @@ from scripts import fetch_citic_industry_history
 from scripts import fetch_csi500_history
 from scripts import prepare_intraday_refresh
 from scripts import sector_rotation_dual_weekly
-from scripts import sync_qmt_minute
 from examples import intraday_execution
 from examples import intraday_factors
 from examples import qmt_order_lifecycle
-
-
-def test_sync_qmt_minute_closes_sqlite_when_service_build_fails_or_service_close_fails(tmp_path, monkeypatch):
-    # Case 1: build_service() raises -> sqlite db must still be closed
-    closed = []
-
-    class FakeDB:
-        def executescript(self, sql):
-            pass
-
-        def close(self):
-            closed.append("db")
-
-    monkeypatch.setattr(sync_qmt_minute.sqlite3, "connect", lambda path: FakeDB())
-    monkeypatch.setattr(sync_qmt_minute, "build_service", Mock(side_effect=RuntimeError("bridge down")))
-    monkeypatch.setattr(sys, "argv", ["sync_qmt_minute.py", "--state-dir", str(tmp_path / "state"), "--output-dir", str(tmp_path / "out")])
-
-    with pytest.raises(RuntimeError, match="bridge down"):
-        sync_qmt_minute.main()
-    assert closed == ["db"]
-
-    # Case 2: service.close() raises -> db.close() must still execute and first error propagates
-    closed.clear()
-
-    class FailingCloseService:
-        def close(self):
-            closed.append("service")
-            raise OSError("service close boom")
-
-    monkeypatch.setattr(sync_qmt_minute, "build_service", lambda: FailingCloseService())
-    monkeypatch.setattr(sync_qmt_minute, "run", lambda args, db, service: 0)
-
-    with pytest.raises(OSError, match="service close boom"):
-        sync_qmt_minute.main()
-    assert closed == ["service", "db"]
 
 
 def test_fetch_citic_industry_by_stock_closes_all_clients_even_when_first_close_fails(tmp_path):
@@ -122,20 +86,6 @@ def test_script_manifests_and_weekly_state_use_atomic_file_publish(tmp_path, mon
         tree = ast.parse(source)
         calls = [n.func for n in ast.walk(tree) if isinstance(n, ast.Call)]
         assert any(isinstance(fn, ast.Name) and fn.id == "atomic_file" for fn in calls), mod.__name__
-
-
-def test_sync_qmt_minute_build_service_releases_provider_on_assembly_failure(monkeypatch):
-    provider = Mock()
-    provider.close.side_effect = OSError("close failed")
-    failure = RuntimeError("normalizer assembly boom")
-    monkeypatch.setattr(sync_qmt_minute, "load_config", lambda: Mock(ticker_mapper=Mock(), units={}))
-    monkeypatch.setattr(sync_qmt_minute.ProviderFactory, "create", lambda *args, **kwargs: provider)
-    monkeypatch.setattr(sync_qmt_minute, "Normalizer", Mock(side_effect=failure))
-
-    with pytest.raises(RuntimeError) as exc_info:
-        sync_qmt_minute.build_service()
-    assert exc_info.value is failure
-    provider.close.assert_called_once_with()
 
 
 def test_prepare_intraday_refresh_closes_sqlite_repo_when_create_service_fails(tmp_path, monkeypatch):

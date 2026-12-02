@@ -9,7 +9,7 @@ import pytest
 
 
 REPO = Path(__file__).resolve().parents[1]
-SKILL_CLI = Path(".agents/skills/xtquant-big-convert/scripts/qmt.py")
+SKILL_CLI = Path(".agents/skills/bigqmt-adapter/scripts/qmt.py")
 
 
 def write_file(path: Path, contents: str) -> None:

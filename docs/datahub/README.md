@@ -334,22 +334,8 @@ XtQuant 实时报价除统一 OHLCV 列外，通过 `DataFrame.attrs["execution_
 执行专用 `src/datahub/config/trading.yaml` 关闭缓存，未改变历史行情列及价格/数量单位。
 `live_quotes()` 优先使用当前盘口状态，避免静态 `IsTrading=false` 误阻止交易。
 详情见[订单生命周期](../trading/order_lifecycle.md)。
-## Big QMT 收盘分钟归档
+## Big QMT 行情同步与收盘归档
 
-`scripts.sync_qmt_minute` 通过 DataHub 的 XtQuant Adapter，以 `subscribe=False`、`fill_data=False` 读取 Big QMT 已缓存的沪深京 A 股当日不复权 `1m` 数据，再补下载缺失或未通过校验的股票。下载后读取超时时，下次运行会先检查已落入 QMT 缓存的数据。沪深京总板块与分市场板块必须一致。任务逐股检查当日交易时段、重复键、OHLC、成交量和成交额，并与 QMT 日线对账。只有日线确认零成交且带停牌标志的股票才可缺少分钟记录，名单写入 Parquet 元数据。
-
-每次行情请求最多 16 只股票。QMT 返回内存分配错误时，脚本对读取请求继续拆分，单只股票仍失败时由定时任务重试。对至少 8 只股票的批次，整批零成交的旧断点需要重新核验。整批缺少有效成交日线时先补下载日线，仍无有效成交则标记该批校验失败，防止把 QMT 填充的占位行情当成停牌。
-
-两套原始 QMT 成交量均按 YAML 配置从手转股。日线 OHLC 与有成交的分钟对账，归档保留原始零成交分钟。日线对账允许最多 100 股的成交量取整差，以及 300 元和当日成交额 0.05% 中较大的成交额误差。日分区路径为 `data/tick_1m_parquet/year=YYYY/month=MM/day=DD/YYYYMMDD.parquet`。先校验全部批次和 Parquet 回读，再原子发布。目标目录若已有其他来源的同名文件，先保留带内容摘要的 `.previous-*` 原文件。
-
-用户级 systemd 定时器按北京时间每天 16:00 启动。休市日由 QMT 交易日历跳过，失败后 5 分钟重启，已通过校验的批次从本地状态库继续。待补交易日会保留，用户级 systemd 启动后会检查积压。桥接或校验故障写入 journal，图形会话可用时同一交易日首次失败会弹出通知。若积压日此前从未取得股票池，需由桥接提供该日的历史板块快照。
-
-```bash
-systemctl --user link "$PWD/scripts/systemd/qmt-minute-sync@.service" \
-  "$PWD/scripts/systemd/qmt-minute-sync@.timer"
-instance=$(systemd-escape --path "$PWD")
-systemctl --user enable --now "qmt-minute-sync@$instance.timer"
-journalctl --user -u "qmt-minute-sync@$instance.service" -f
-```
-
-手动指定交易日可运行 `.venv/bin/python -m scripts.sync_qmt_minute --date YYYY-MM-DD`。该命令执行单次尝试，默认分区与定时任务相同。
+- 原位于本仓库 `scripts/` 下的全部独立行情同步工具——包括 1 分钟收盘归档（`sync_qmt_minute` + `systemd` 定时器）、DuckDB/KDB-X 同步脚本（`scripts/duckdb/`、`scripts/kdb/`、`scripts/targets.py`、`scripts/releases.md`）与 `qmt_tutor` 单标的检查脚本——均已彻底迁出并收敛至独立同级项目 `../qmt-sync`（零依赖本仓库 `src/datahub`）。
+- `../qmt-sync` 的 `qmt-market-sync` 通过 `--data-source qmt|tushare` 同时支持 Big QMT（默认，`data/qmt`、`QMT_DUCKDB_DIR`、`QMT_SYNC_*`、`source='xtquant'`）与 Tushare Pro（`data/tushare` 或 `TUSHARE_DUCKDB_DIR`/`DUCKDB_DIR`、`TUSHARE_TOKEN`、`TUSHARE_SYNC_*`、`--tushare-token`/`--account-id`、`source='tushare'`），并在 DuckDB 与 KDB-X 中强制执行双向来源隔离与 `Asia/Shanghai` 原生 `DATE` 时区安全规范化。如需继续增量维护本仓库原 `data/*.duckdb` 中的 `tushare` 库，可在 `../qmt-sync` 中显式使用 `--data-source tushare --duckdb-dir ../stock-backtrader-webapp/data`。
+- 本仓库 `src/datahub` 中专供收盘归档的 `postclose` 分支与 `xtquant_postclose_daily` 配置已同步移除；研究与回测层仍通过 `data/tick_1m_parquet` 与 `data/etf.duckdb` 只读消费本地归档数据。

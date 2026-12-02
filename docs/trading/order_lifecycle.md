@@ -1,8 +1,7 @@
 # QMT 下单、查单、撤单与原子提交
 
-所有现金多头策略共用 `ExecutionEngine` 和同一个物理账户的
-`data/trading/portfolios.sqlite`。权重策略继续调用 `rebalance()`；
-直接产生订单意图的策略调用 `submit_order()`，不需要自行拼 QMT 参数。
+所有现金多头策略共用 `ExecutionEngine` 和同一个物理账户的 `data/trading/portfolios.sqlite`。
+权重策略继续调用 `rebalance()`；直接产生订单意图的策略调用 `submit_order()`，不需要自行拼 QMT 参数。
 券商 SDK 只在 `src/datahub/providers/` 内调用。
 
 ## 单笔委托接口
@@ -17,9 +16,9 @@ state = engine.order_status("yourDurableIntentId", refresh=True)
 state = engine.cancel("yourDurableIntentId")
 ```
 
-`quote` 从 `live_quotes(MarketDataService, symbols, now)` 获取，必须为新鲜的
-XtQuant 报价。引擎检查账户、策略预算、日期、连续竞价时段、涨跌停价、价格步长、
-买入整手、可卖持仓及现有订单。同一策略存在未决委托时，单笔入口拒绝新意图。
+`quote` 从 `live_quotes(MarketDataService, symbols, now)` 获取，必须为新鲜的 XtQuant 报价。
+引擎检查账户、策略预算、日期、连续竞价时段、涨跌停价、价格步长、买入整手、可卖持仓及现有订单。
+同一策略存在未决委托时，单笔入口拒绝新意图。
 已有订单使用相同身份和参数调用时只恢复状态；改动参数将报错。
 
 | 返回字段 | 判定 |

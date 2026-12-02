@@ -39,7 +39,7 @@ Broker协议 ── PaperBroker / QmtTradingProvider
 | `tests/trading_execution_test.py` | Mock Broker、Fake SDK和合成日线验证，不依赖真实账户 |
 
 使用当前环境已有的Python、pandas、SQLite、ChinaStockCommission及
-`xtquant-big-convert>=0.3.78`，没有新增第三方依赖。`src.trading`已加入安装包列表。
+`bigqmt-adapter>=0.3.78`，没有新增第三方依赖。`src.trading`已加入安装包列表。
 
 ## 公共持仓模块约定
 

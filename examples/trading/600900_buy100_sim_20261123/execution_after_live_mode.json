@@ -1,6 +1,6 @@
 {
   "account": "***1736",
-  "client_source": "/data1/xtquant-big-convert/src",
+  "client_source": "/data1/bigqmt-adapter/src",
   "strategy": "manual_sim_600900_buy100",
   "remark": "sim60090010020261123",
   "symbol": "600900.SH",

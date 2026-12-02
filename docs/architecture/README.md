@@ -32,7 +32,7 @@
 | `src/datahub/providers` | Tushare、XtQuant、本地缓存、同花顺账本和 QMT 交易适配 | Provider 处理外部字段、认证及连接。同花顺适配器持有 HTTP 客户端、传输和会话，并向页面统一报告查询超时。实际资产由外部账户系统持有 |
 | `src/datahub/account_assets.py` | 规范化账户快照、每日历史与持仓保护 | 保存快照时在同一事务更新持仓高点和止损线。账户存储负责初始化与只读连接，为清仓记录提供同一份最新快照 |
 | `src/utils` | 数据兼容、回测编排、绩效表导出、策略配置读取和佣金 | `DataHubClient` 供旧调用方使用。`backtest_common.py` 提供共享回测与结果表，示例层负责控制台和绘图。既有产物使用原有列名和文件位置 |
-| `qmt.py`、`.agents/skills/xtquant-big-convert/scripts/qmt.py` | QMT 桥接运维 CLI | 仓库根入口在同一进程启动技能脚本。技能脚本拥有命令、SDK 发现和输出格式，也可在独立安装的技能目录里运行 |
+| `qmt.py`、`.agents/skills/bigqmt-adapter/scripts/qmt.py` | QMT 桥接运维 CLI | 仓库根入口在同一进程启动技能脚本。技能脚本拥有命令、SDK 发现和输出格式，也可在独立安装的技能目录里运行 |
 | `scripts`、`examples` | 数据同步和研究/回测 CLI | 独立查询入口关闭自建 DataHub 客户端。同步 CLI 管理共享客户端，标的发现和行情读取借用同一实例。研究产物依赖 CSV、DuckDB、kdb+、JSON 和图片，部署另有参数、环境变量和 systemd 单元约束 |
 | `tests`、`pyproject.toml`、`.pre-commit-config.yaml` | 模拟用例、单独的集成测试、依赖和开发工具 | `uv.lock` 锁定依赖，桥接库使用相邻目录的 editable 安装。安装 pre-commit 后，每次提交执行项目的架构测试 |
 

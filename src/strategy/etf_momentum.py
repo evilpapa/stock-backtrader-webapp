@@ -1,13 +1,7 @@
 """
-ETF动量轮动策略 (Python版本)
+ETF动量轮动策略
 基于风险调整动量的多资产轮动策略
 
-原始策略来源: strategy/etf_momentum/strategy.r
-R包到Python包的映射:
-- quantmod → QMT 数据服务和 QMT 数据客户端 (金融数据获取)
-- PerformanceAnalytics → 外部性能指标库和自定义计算 (绩效分析)
-- dplyr/tidyr → pandas (数据处理)
-- ggplot2/patchwork → matplotlib (绘图)
 
 策略逻辑:
 1. 计算每个ETF的20日动量（平均收益率）

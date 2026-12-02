@@ -507,3 +507,9 @@
   - `tests/architecture_test.py::test_risk_package_is_independent_of_application_layers` 补充拦截 `..` 相对父包导入；
   - `tests/free_cash_flow_test.py` 与 `tests/staged_archive_publish_test.py` 补充默认佣金差异、空索引类型与 `exist_ok=False` 回归。
 - 最终验证在隔离分支 `refactor/architecture-governance-v2` 完成：Python 3.13 全量离线测试套件、全量变更生产/脚本/示例文件 Pyrefly `basic` 检查、`git diff --check` 及干净 `git archive` 构建的 wheel 逐字节核验；主工作目录 `/data1/stock-backtrader-webapp` 未被修改，真实 QMT/Tushare/KDB-X 外部联调与待决策事项保持原边界。
+
+## 2026-12-02 拆分 QMT 同步工具至独立项目 `../qmt-sync`
+
+- 将 `scripts/sync_qmt_minute.py`、`scripts/systemd/`、`scripts/duckdb/`、`scripts/kdb/`、`scripts/targets.py`、`scripts/releases.md`、`scripts/qmt_tutor/` 及对应测试全部彻底迁出本仓库，收敛至独立同级项目 `/data1/qmt-sync`（零依赖本仓库）。
+- `/data1/qmt-sync` 中的 `qmt-market-sync` 通过 `--data-source qmt|tushare` 同时支持 Big QMT（`data/qmt`、`QMT_DUCKDB_DIR` / `QMT_SYNC_*`）与 Tushare Pro（`data/tushare` / `DUCKDB_DIR`、`TUSHARE_TOKEN` / `TUSHARE_SYNC_*` / `--account-id`），并内置双向 DuckDB/KDB-X 来源隔离、`Asia/Shanghai` 原生 `DATE` 时区安全规范化与同批重复键 `keep="last"` 幂等去重；`qmt-minute-sync` 增加 `--preserve-existing` 防覆盖保护并已启用用户级 `systemd` 定时器。
+- 本仓库清理 `src/datahub/{exceptions.py,normalizer.py,providers/xtquant.py,config/datahub.yaml}` 中仅服务于收盘同步的 `postclose` / `require_bridge` / `ProviderCapacityError` / `xtquant_postclose_daily` 逻辑，保留 `BigQmtClientTest` 及 `data/tick_1m_parquet`、`data/etf.duckdb` 研究层只读消费契约。

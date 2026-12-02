@@ -36,7 +36,7 @@ dependencies = [
     "tables>=3.10.2",
     "tabulate>=0.10.0",
     "tushare>=1.4.19",
-    "xtquant-big-convert[valkey]",
+    "bigqmt-adapter[valkey]",
 ]
 
 [tool.setuptools]
@@ -55,7 +55,7 @@ src = ["config/*.yaml"]
 package = true
 
 [tool.uv.sources]
-xtquant-big-convert = { path = "../xtquant-big-convert", editable = true }
+bigqmt-adapter = { path = "../bigqmt-adapter", editable = true }
 qmt-parser = { path = "../qmt-parser/python", editable = true }
 
 [dependency-groups]

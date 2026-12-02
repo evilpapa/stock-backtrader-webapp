@@ -169,6 +169,36 @@ wheels = [
 ]
 
 [[package]]
+name = "bigqmt-adapter"
+version = "0.7.0"
+source = { editable = "../bigqmt-adapter" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "pandas" },
+    { name = "pytest" },
+    { name = "python-dotenv" },
+]
+
+[package.optional-dependencies]
+valkey = [
+    { name = "valkey" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=50.0.2" },
+    { name = "msgpack", marker = "extra == 'msgpack'", specifier = ">=1.0.0" },
+    { name = "pandas", specifier = "==2.3.3" },
+    { name = "pyserial", marker = "extra == 'serial'", specifier = ">=3.5,<4" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
+    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0.0" },
+    { name = "python-dotenv", specifier = ">=1.0,<2" },
+    { name = "valkey", marker = "extra == 'valkey'", specifier = ">=6.1,<7" },
+]
+provides-extras = ["valkey", "serial", "msgpack", "dev"]
+
+[[package]]
 name = "bleach"
 version = "6.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3347,6 +3377,7 @@ version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "backtrader" },
+    { name = "bigqmt-adapter", extra = ["valkey"] },
     { name = "duckdb" },
     { name = "empyrical-reloaded" },
     { name = "filelock" },
@@ -3373,7 +3404,6 @@ dependencies = [
     { name = "tables" },
     { name = "tabulate" },
     { name = "tushare" },
-    { name = "xtquant-big-convert", extra = ["valkey"] },
 ]
 
 [package.dev-dependencies]
@@ -3387,6 +3417,7 @@ qmt-tools = [
 [package.metadata]
 requires-dist = [
     { name = "backtrader", specifier = "==1.9.78.123" },
+    { name = "bigqmt-adapter", extras = ["valkey"], editable = "../bigqmt-adapter" },
     { name = "duckdb", specifier = "==2.0.1" },
     { name = "empyrical-reloaded", specifier = ">=0.5.12" },
     { name = "filelock" },
@@ -3413,7 +3444,6 @@ requires-dist = [
     { name = "tables", specifier = ">=3.10.2" },
     { name = "tabulate", specifier = ">=0.10.0" },
     { name = "tushare", specifier = ">=1.4.19" },
-    { name = "xtquant-big-convert", extras = ["valkey"], editable = "../xtquant-big-convert" },
 ]
 
 [package.metadata.requires-dev]
@@ -4220,31 +4250,3 @@ sdist = { url = "https://files.pythonhosted.org/packages/b3/8f/705086c9d734d3b66
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/07/c6fe3ad3e685340704d314d765b7912993bcb8dc198f0e7a89382d37974b/win32_setctime-1.2.0-py3-none-any.whl", hash = "sha256:95d644c4e708aba81dc3704a116d8cbc974d70b3bdb8be1d150e36be6e9d1390", size = 4083, upload-time = "2024-12-07T15:28:26.465Z" },
 ]
-
-[[package]]
-name = "xtquant-big-convert"
-version = "0.5.3"
-source = { editable = "../xtquant-big-convert" }
-dependencies = [
-    { name = "pandas" },
-    { name = "pytest" },
-    { name = "python-dotenv" },
-]
-
-[package.optional-dependencies]
-valkey = [
-    { name = "valkey" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "msgpack", marker = "extra == 'msgpack'", specifier = ">=1.0.0" },
-    { name = "pandas", specifier = "==2.3.3" },
-    { name = "pyserial", marker = "extra == 'serial'", specifier = ">=3.5,<4" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.0.0" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0.0" },
-    { name = "python-dotenv", specifier = ">=1.0,<2" },
-    { name = "valkey", marker = "extra == 'valkey'", specifier = ">=6.1,<7" },
-]
-provides-extras = ["valkey", "serial", "msgpack", "dev"]

@@ -2,7 +2,7 @@
   "started_at": "2026-11-20T11:25:37.602773+08:00",
   "command": [
     ".venv/bin/python",
-    "/home/lijing/.claude/skills/xtquant-big-convert/scripts/qmt.py",
+    "/home/lijing/.claude/skills/bigqmt-adapter/scripts/qmt.py",
     "buy",
     "600900.SH",
     "100",

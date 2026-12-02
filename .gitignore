@@ -174,3 +174,4 @@ sync.sh
 .mcp.json.backup.*
 .pi/mcp.json
 .pi/mcp.json.backup.*
+GOAL.txt

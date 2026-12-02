@@ -27,30 +27,30 @@ from src.utils.schemas import DataSourceParams
 
 
 def _build_parser() -> argparse.ArgumentParser:
-	parser = argparse.ArgumentParser(description="运行 ETF 动量策略回测")
-	parser.add_argument(
-		"--data-source", choices=("tushare", "qmt", "cache"),
-		default=os.getenv("DATAHUB_DATA_SOURCE", "tushare"),
-		help="通过 DataHub 选择数据源：Tushare、QMT/XtQuant 或本地 DuckDB cache",
-	)
-	parser.add_argument(
-		"--cache-path", default=os.getenv("DATAHUB_CACHE_PATH", "data/etf.duckdb"),
-		help="cache 模式使用的本地 DuckDB 文件",
-	)
-	parser.add_argument(
-		"--dividend-type", choices=("none", "front", "back", "qfq", "hfq"),
-		default=os.getenv("DATAHUB_DIVIDEND_TYPE", "front"),
-		help="复权口径；当前 data/etf.duckdb 仅保存 none，因此 cache 模式请使用 none",
-	)
-	parser.add_argument("--start", default="2025-01-01", help="回测开始日期，YYYY-MM-DD")
-	parser.add_argument("--end", default=default_backtest_end(), help="回测结束日期，YYYY-MM-DD")
-	parser.add_argument("--output-dir", default="", help="结果目录；默认按数据源分目录保存")
-	parser.add_argument("--tushare-token", default=os.getenv("TUSHARE_TOKEN", ""))
-	parser.add_argument("--tushare-timeout", type=float, default=float(os.getenv("TUSHARE_TIMEOUT_SECONDS", "30")))
-	parser.add_argument("--bigqmt-account-id", default=str(os.getenv("BIGQMT_ACCOUNT_ID", "")), help=argparse.SUPPRESS)
-	parser.add_argument("--bigqmt-timeout", type=float, default=None, help=argparse.SUPPRESS)
-	add_risk_arguments(parser)
-	return parser
+    parser = argparse.ArgumentParser(description="运行 ETF 动量策略回测")
+    parser.add_argument(
+        "--data-source", choices=("tushare", "qmt", "cache"),
+        default=os.getenv("DATAHUB_DATA_SOURCE", "tushare"),
+        help="通过 DataHub 选择数据源：Tushare、QMT/XtQuant 或本地 DuckDB cache",
+    )
+    parser.add_argument(
+        "--cache-path", default=os.getenv("DATAHUB_CACHE_PATH", "data/etf.duckdb"),
+        help="cache 模式使用的本地 DuckDB 文件",
+    )
+    parser.add_argument(
+        "--dividend-type", choices=("none", "front", "back", "qfq", "hfq"),
+        default=os.getenv("DATAHUB_DIVIDEND_TYPE", "front"),
+        help="复权口径；当前 data/etf.duckdb 仅保存 none，因此 cache 模式请使用 none",
+    )
+    parser.add_argument("--start", default="2025-01-01", help="回测开始日期，YYYY-MM-DD")
+    parser.add_argument("--end", default=default_backtest_end(), help="回测结束日期，YYYY-MM-DD")
+    parser.add_argument("--output-dir", default="", help="结果目录；默认按数据源分目录保存")
+    parser.add_argument("--tushare-token", default=os.getenv("TUSHARE_TOKEN", ""))
+    parser.add_argument("--tushare-timeout", type=float, default=float(os.getenv("TUSHARE_TIMEOUT_SECONDS", "30")))
+    parser.add_argument("--bigqmt-account-id", default=str(os.getenv("BIGQMT_ACCOUNT_ID", "")), help=argparse.SUPPRESS)
+    parser.add_argument("--bigqmt-timeout", type=float, default=None, help=argparse.SUPPRESS)
+    add_risk_arguments(parser)
+    return parser
 
 
 def parse_data_source_params(argv: Sequence[str] | None = None) -> DataSourceParams:

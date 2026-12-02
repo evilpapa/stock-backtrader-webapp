@@ -1,6 +1,6 @@
 # QMT API 参考手册
 
-本文档是 `xtquant-big-convert` skill 的完整 API 参考。当 SKILL.md 的速查不够用时，查阅本文件获取
+本文档是 `bigqmt-adapter` skill 的完整 API 参考。当 SKILL.md 的速查不够用时，查阅本文件获取
 参数细节、返回值结构和已知陷阱。
 
 ---

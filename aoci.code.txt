@@ -10,9 +10,9 @@ CODE_SKILLS.md[SQ4L]: F:指导用 Python 控制流、数据结构、迭代、数
 README.md[SG5M]: F:说明策略回测应用的安装、DataHub 数据接入、账户资产及策略页面的日常使用 | R:code:app.py,code:docs/datahub/README.md,code:docs/trading/README.md,code:src/asset_qmt_config.py,code:src/strategy_evaluation.py | A:应用启动、数据接入、资产刷新和策略评分说明 | S:实盘清仓入口记录待手动执行计划。QMT 测试盘资产与委托刷新共用桥接，查询无需派单授权；提交须配置同一仿真账户并开放桥接委托。
 STOP_LOSS_RULES.md[SB4T]: F:记录个股、基金与组合整体回撤的分层止损讨论和风险预算纪律 | R:code:README.md | A:个股止损、ETF 风险、账户回撤动作 | S:连续跌停可让实际亏损超过预设止损线。
 app.py[EU8L]: F:编排Streamlit策略回测、资产与策略管理，选择专用页面或单标的引擎并渲染结果 | R:code:src/strategy_catalog.py,code:src/frames/backtest_result.py,code:src/frames/asset_management.py,code:src/frames/strategy_management.py,code:src/backtest_ohlcv.py,code:src/utils/processing.py | A:main,render_single_symbol_strategy,render_strategy_result_frames,render_etf_momentum_page,render_rotation_page,render_turtle_page | S:ETF与QB、两种轮动和海龟各自保存成功返回帧，编辑及失败不重读共享文件，明确重读才恢复文件模式。共用绘图前校验Date列且非空，缺列不崩溃。单标的扫描缓存含评分版本，空证券不取数，转换显式允许同日多行，参数日志排除令牌。
-pyproject.toml[FV5T]: F:声明量化应用的构建元数据、运行依赖、包资源及开发工具组 | R:code:AGENTS.md | A:build-system,project,setuptools包与资源,uv.sources,dependency-groups,pytest标记 | S:桥接客户端依赖邻接目录的可编辑安装；qmt-parser仅列入qmt-tools组。元数据允许Python3.12与开发指南3.13要求不同，声明本身不证明低版本或真实集成可运行。
-qmt.py[EN5T]: F:以仓库根命令入口在同一进程启动独立技能的QMT运维CLI | R:code:.agents/skills/xtquant-big-convert/scripts/qmt.py,code:docs/architecture/decisions.md | A:python qmt.py,python -m qmt | S:部署根入口必须随附相对路径中的技能脚本，单文件分发使用技能脚本；此模块导入不执行CLI也不再提供原命令函数。SDK发现、参数和交易错误由技能脚本处理。
-uv.lock[FV5L]: F:锁定项目及开发工具依赖解析、环境标记和发行包哈希，记录根包及本地可编辑依赖 | R:code:pyproject.toml | A:锁格式版本与修订,Python解析标记,package依赖及哈希,dev与qmt-tools组 | S:声明Python至少3.12并分3.13至3.15解析；不证明已安装环境或项目低版本运行验收。桥接客户端及qmt-parser来自邻接可编辑目录，其版本号不是源代码不可变证明；qmt-parser只在qmt-tools组，不应当作核心已安装依赖。
+pyproject.toml[FV5T]: F:声明量化应用的构建元数据、运行依赖、包资源、本地可编辑源及开发工具组 | R:code:AGENTS.md | A:build-system,project,setuptools包与资源,uv.sources,dependency-groups,pytest标记 | S:bigqmt-adapter[valkey]依赖邻接../bigqmt-adapter可编辑安装；qmt-parser仅列入qmt-tools组。元数据允许Python>=3.12与指南3.13不同，声明不证明低版本或真实集成可运行。
+qmt.py[EN5T]: F:以仓库根命令入口在同一进程启动bigqmt-adapter独立技能的QMT运维CLI | R:code:.agents/skills/bigqmt-adapter/scripts/qmt.py,code:docs/architecture/decisions.md | A:python qmt.py,python -m qmt | S:部署根入口必须随附相对路径的bigqmt-adapter技能脚本，单文件分发使用技能脚本；此模块仅在__main__执行，导入不跑CLI也不提供命令函数。SDK发现与错误由技能脚本处理。
+uv.lock[FV5L]: F:锁定项目及开发工具依赖解析、环境标记和发行包哈希，记录根包及bigqmt-adapter等本地可编辑依赖 | R:code:pyproject.toml | A:锁格式版本与修订,Python解析标记,package依赖及哈希,dev与qmt-tools组 | S:声明Python>=3.12并按3.13至3.15分标记解析，不证明低版本运行验收。bigqmt-adapter(含valkey)及qmt-parser指向邻接可编辑目录，锁中版本号不保证源码不可变；qmt-parser只在qmt-tools组，非核心必装依赖。
 
 ===/<repository>/.agents/skills/qmt-parser/===
 SKILL.md[XD4S]: F:引导离线解析 QMT 分笔、K 线、财务、分红和本地资料，说明 datadir 布局和单位语义 | R:code:.agents/skills/qmt-parser/scripts/qmt_parser_cli.py,code:.agents/skills/qmt-parser/references/api_reference.md | A:本地解析命令及 Python 示例 | S:运行中分红 LevelDB 需要从备份目录读取。
@@ -33,15 +33,6 @@ _meta.json[FV2T]: F:声明 Tushare 技能分发所用的发布者标识、slug�
 ===/<repository>/.agents/skills/tushare-data/scripts/===
 fund_data_demo.py[XA3T]: F:展示基金基础资料、首个上市基金近月净值及基金经理的 Tushare 查询 | R:code:.agents/skills/tushare-data/SKILL.md | A:get_fund_list,get_fund_nav,get_fund_manager,main | S:导入时按环境令牌或 SDK 本地令牌建客户端。
 stock_data_demo.py[XA3T]: F:展示上市股票列表、首只股票近月日线与上一年度第四季度财务指标的 Tushare 查询 | R:code:.agents/skills/tushare-data/SKILL.md | A:get_stock_list,get_daily_data,get_financial_data,main | S:列表查询失败返回 None，示例空表仍不能取首行。
-
-===/<repository>/.agents/skills/xtquant-big-convert/===
-SKILL.md[XN5M]: F:说明大 QMT 桥接部署、连通性验证、行情与账户交互，以及交易命令的人工操作纪律 | R:code:.agents/skills/xtquant-big-convert/scripts/qmt.py,code:.agents/skills/xtquant-big-convert/references/api_reference.md | A:部署流程、命令速查、排错 | S:服务端交易权限默认关闭。提交超时可能已产生委托，先查询状态再决定后续操作。
-
-===/<repository>/.agents/skills/xtquant-big-convert/references/===
-api_reference.md[SN5L]: F:汇总大 QMT RPC 兼容层的配置优先级、行情与账户返回、交易限制和常量 | R:code:.agents/skills/xtquant-big-convert/SKILL.md,code:.agents/skills/xtquant-big-convert/scripts/qmt.py | A:市场数据、账户查询、委托、事件及 RPC 方法索引 | S:全推行情为增量。复权请求依赖服务端已备妥原始行情。
-
-===/<repository>/.agents/skills/xtquant-big-convert/scripts/===
-qmt.py[EN5L]: F:通过大 QMT 兼容桥执行 CLI 行情、账户查询和显式交易命令，将对象投影为 JSON 或表格 | R:code:.agents/skills/xtquant-big-convert/SKILL.md,code:.agents/skills/xtquant-big-convert/references/api_reference.md | A:build_parser,main | S:本地 QMT 配置目录后置，防止旧桥接包遮蔽已选客户端。交易干跑输出后立即返回，超时提示查询确认，不自动重报。
 
 ===/<repository>/.agents/skills/xtquant-xtdata/===
 SKILL.md[XD4S]: F:指导用官方 XtData 文档定位行情、财务、合约、下载、订阅及公式接口并保留原始返回结构 | R:code:.agents/skills/xtquant-xtdata/references/00-index.md | A:XtData 请求与返回值检索工作流 | S:终端决定权限与数据来源，主动读取依赖数据已下载。
@@ -69,9 +60,9 @@ SKILL.md[XB4M]: F:引导从官方 XtTrader 文档查询连接、账户订阅、�
 概述.md[SB4T]: F:解释 XtTrader 同 MiniQmt 的会话与账户主推关系，概括同步、异步和响应时序 | R:code:.agents/skills/xtquant-xttrade/references/3-系统与操作接口.md | A:连接初始化、账户订阅、主推接收 | S:并行策略的 session_id 需避免冲突。
 
 ===/<repository>/docs/architecture/===
-README.md[SG6T]: F:记录应用入口、模块所有权、依赖迁移与运行约束 | R:code:docs/architecture/backlog.md,code:docs/architecture/decisions.md,code:docs/architecture/progress.md,code:src/datahub/storage.py | A:入口与所有权,源码依赖,运行约束 | S:依赖表含历史基线，risk已零内部依赖。12页持有会话结果，四类runner返回当前帧，11个loader区分缺文件与空核心。DataRouter.DEFAULT_POLICIES为默认路由唯一源；多文件发布非内核事务。财务按表和报告类型隔离，已知ann_date共用截止，未知日保留。
+README.md[SG6T]: F:记录应用入口、模块所有权、依赖迁移与运行约束 | R:code:docs/architecture/backlog.md,code:docs/architecture/decisions.md,code:docs/architecture/progress.md,code:src/datahub/storage.py | A:入口与所有权,源码依赖,运行约束 | S:依赖表含历史基线，risk已零内部依赖；根qmt.py同进程启动bigqmt-adapter技能脚本。12页持有会话结果，四类runner返当前帧，11个loader分缺文件与空核心。DEFAULT_POLICIES为默认路由唯一源；多文件发布非内核事务。财务按表和报告类型隔离，未知ann_date保留。
 backlog.md[SW5T]: F:跟踪架构治理的已完成迁移、查询契约和待决策事项 | R:code:docs/architecture/decisions.md,code:docs/architecture/progress.md,code:src/datahub/storage.py | A:治理任务池,待决策 | S:默认路由、凭证解析、权重回测、风控解耦、SQLite释放与原子发布已收敛并加AST约束。旧通用财务缓存需证实来源，严格PIT公告与修订、SQLite多版本最新选择、FCF重合度、历史指标、编码与外部联调仍待决策。
-decisions.md[SG6L]: F:记录回测评价、资源所有权、研究发布、路由配置及行情与财务查询的架构决策 | R:code:docs/architecture/README.md,code:docs/architecture/backlog.md,code:src/datahub/normalizer.py,code:src/datahub/storage.py | A:决策001至067 | S:财务按表与报告类型在合帧前隔离，公告截止含边界且未知日保留。决策062至067确立默认路由单一源、脚本与SQLite连接释放、回放目标原子暂存、权重回测与日频分片归一、风控日志解耦及令牌统一解析。
+decisions.md[SG6L]: F:记录回测评价、资源所有权、QMT运维入口、研究发布、路由配置及行情财务查询的架构决策 | R:code:docs/architecture/README.md,code:docs/architecture/backlog.md,code:src/datahub/normalizer.py,code:src/datahub/storage.py | A:决策001至067 | S:决策048规定bigqmt-adapter技能脚本持有QMT运维CLI，根入口同进程启动。财务按表与报告类型合帧前隔离，公告截止含边界且未知日保留。决策062至067确立默认路由单一源、连接释放、原子暂存、权重回测与日频分片归一、风控日志解耦及令牌统一解析。
 observed_evidence_review.md[SQ5T]: F:记录 34 项 Observe 变更的源码复核、基线提交和历史 QMT 路径内容证据 | R:code:docs/architecture/decisions.md,code:docs/architecture/progress.md | A:新增测试、修改测试、已不存在的观察路径 | S:确认事务另刷新一条仅换行变化的指纹，不能用此记录代替正式索引。
 progress.md[SW5L]: F:逐批记录架构治理、独立复审、隔离工作与主目录合回的验证证据 | R:code:docs/architecture/README.md,code:docs/architecture/decisions.md,code:docs/architecture/backlog.md | A:治理批次验收,主目录内容合回,离线验证与限制 | S:记录至067批及独立复审收尾，涵盖默认路由单一源、资源与SQLite连接收口、原子暂存、权重回测归一、风控解耦和令牌统一；模拟验证不替代真实QMT、Tushare或KDB-X联调，混合时区警告留待pandas升级核查。
 
@@ -95,7 +86,7 @@ README.md[SA5T]: F:说明沪深300的MA与RSRS固定研报复现、发表后对�
 README.md[SA6L]: F:说明46因子的取数、周频研究、刷新、组合计算发布和页面结果选择 | R:code:src/strategy/intraday_artifacts.py,code:scripts/refresh_intraday_factors.py,code:src/utils/intraday_all_factor_backtest.py | A:数据口径,运行命令,产物入口,验证限制,页面结果选择 | S:月快照加31日为近似，240分钟含15:00且缺日不补；缓存只认核验源码。writer经atomic_file_batch末尾替换净值与指标仍非内核事务；缺nav.csv返None，空或无净值列抛ValueError且不丢快照。
 SESSION_HANDOFF.md[SA4M]: F:交接46因子研究的数据布局、计算规则、刷新步骤与历史验证证据 | R:code:docs/intraday_factors/README.md,code:docs/intraday_factors/refresh_20261030.md | A:历史研究交接、续更检查清单 | S:旧日因子为硬链接，参考数据含符号链接，独立目录不是独立备份；不可原地修改共享文件。正文主要为历史记录，开头最新产物指针不使旧日期和限制自动成为当前事实。
 auction_tick_data.md[SD5T]: F:规定集合竞价CSV及历史日分区缓存的字段、整理校验和来源审计口径 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:19列数据说明、日分区命名与整理命令 | S:min/max是价格上下限而非阶段极值；盘口数量存在小数，不可取整。日历齐全不证明逐股或阶段完整；单边产物与partial须检查，不以覆盖或删除绕过来源冲突。
-execution_20261116.md[SO4T]: F:归档46因子目标经公共账本与订单引擎回放、单期模拟和QMT只读联通的验证结果 | R:code:src/trading/replay.py,code:docs/trading/README.md | A:执行模拟结果、重现命令、未验收环节 | S:整数股执行与原连续份额研究并非同一成交口径，权益差额不能解释为策略改善；只读联通和Fake SDK覆盖不构成真实受理、成交、撤单或投产验收。
+execution_20261116.md[SO4T]: F:归档46因子目标经公共账本与订单引擎回放、单期模拟和QMT只读联通的验证结果 | R:code:src/trading/replay.py,code:docs/trading/README.md | A:实现范围,历史模拟结果,单独模拟,已执行验证,重现命令,尚未验证和已知限制 | S:参考bigqmt-adapter及桥接0.3.78，未改服务端禁派。整数股执行与连续份额研究口径不同，差额非策略改善；只读联通与Fake SDK不构成实盘验收。
 refresh_20261030.md[SA4S]: F:记录共同因子截止2026-10-30的刷新来源、组合规则、48只历史目标及回测审计 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py | A:覆盖表、历史名单、回测指标、重现命令 | S:11月2日仅为下一执行估值日；旧因子校验后硬链接复用，不是独立备份。月度快照延迟非已核实公告时点，adjusted_shares为公司行为代理份额而非券商股数。
 refresh_20261123.md[SA4T]: F:记录因子及参考数据补至2026-11-23的刷新、47只目标与独立单期模拟 | R:code:scripts/refresh_intraday_factors.py,code:docs/trading/strategies.md | A:历史信号日期、回测验证、刷新命令 | S:11月20日信号对应11月23日执行；在11月25日自动执行会因非当日目标被拒。研究使用连续份额和近似开盘成交，单期Paper结果不代表QMT真实委托。
 
@@ -129,8 +120,8 @@ review.md[SA6S]: F:审查双轮行业ETF报告歧义、数据代理、DTW失效�
 README.md[SB6T]: F:说明Small2策略迁移、股票池状态映射、时点快照、防前视及客户端所有权 | R:code:src/strategy/small_cap.py,code:src/utils/datahub_universe.py,code:src/utils/small_cap_backtest.py | A:DatahubUniverseClient、StockUniverseSnapshot、load_small_cap_inputs | S:缺失流通股本不伪造市值，市场NHNL等因子须显式传入；仅用当日或更早快照。起点装配关闭自建客户端，逐期快照的借入客户端由调用者关闭。文内QMT接口表是迁移映射说明，不代表当前会直接调用这些SDK。
 
 ===/<repository>/docs/trading/===
-README.md[SB7M]: F:说明策略目标、公共资金持仓账本、券商执行、历史回放和安全运行边界 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/qmt_trading.py,code:docs/trading/order_lifecycle.md | A:公共账本约定、交易CLI、策略接入与验收限制 | S:同一物理账户必须共用账本，策略预算分离，手工持仓不自动归属。受理不等于成交，终态缺成交仍冻结；unknown不自动重发。SQLite原子性不构成券商分布式事务，费用或公司行为对账差异须显式处理，不自动平摊或视模拟为投产验收。
-execution_20261118.md[SO5T]: F:记录唯一一次510300买入100份请求、查询证据、unknown修正与未完成验收 | R:code:src/datahub/providers/qmt_trading.py,code:src/trading/execution.py,code:docs/trading/order_lifecycle.md | A:请求记录、返回诊断、恢复文件、离线验证 | S:未取得真实合同编号；桥接合成状态57不证明券商拒单，原rejected报告已被修正，不可据此释放冻结。未盲撤或补单，模式诊断没有确认根因，真实成交和撤单未验收。
+README.md[SB7M]: F:说明策略目标、公共资金持仓账本、券商执行、历史回放和安全运行边界 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/qmt_trading.py,code:docs/trading/order_lifecycle.md | A:模块与数据流,公共持仓模块约定,新策略接入示例,当前策略运行命令,已验证与限制 | S:依赖bigqmt-adapter>=0.3.78，同物理账户须共用账本、策略预算分离，手工持仓不自动归属。受理非成交，终态缺成交仍冻结，unknown不自动重发。SQLite原子性不构成券商分布式事务，对账差异须显式处理，模拟不视作投产验收。
+execution_20261118.md[SO5T]: F:记录唯一一次510300买入100份请求、查询证据、unknown修正与未完成验收 | R:code:src/datahub/providers/qmt_trading.py,code:src/trading/execution.py,code:docs/trading/order_lifecycle.md | A:请求与检查,实际返回,策略接口与原子性,文件与验证 | S:运行于bigqmt-adapter环境与服务端0.3.78，未取得真实合同编号；桥接状态57不证券商拒单，原rejected已修正为unknown且保留冻结，未盲撤补单，真实成交和撤单未验收。
 order_lifecycle.md[SR7T]: F:定义公共限价委托、状态查询、撤单、防重和QMT生命周期示例的安全契约 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/qmt_trading.py | A:submit_order、order_status、cancel及状态结果字段 | S:本地先原子冻结再最多一次自动发送，不保证端到端exactly-once或篮子回滚。无合同编号的桥接查单失败仍unknown，终态缺成交继续冻结；撤单RPC受理不等于已撤，不能换身份重试。现金证券openInt交易状态不可套作期货持仓量。
 strategies.md[SB7M]: F:说明16个策略的原生信号适配、目标格式、输入清单和统一公共交易命令 | R:code:src/trading/strategies.py,code:src/trading/targets.py,code:examples/strategy_execution.py,code:src/trading/execution.py | A:list/generate、targets.csv、calendar.csv及各策略输入契约 | S:空代码零权重表示清仓，缺行表示不调仓；日历不得用工作日猜测。海龟必须显式禁做空，负权重和杠杆直接拒绝。开盘策略保留原执行日期不重复平移；微盘须有时点可交易成分，研究份额与收益不等同真实成交。
 
@@ -314,7 +305,7 @@ rebalance_history.json[PA4L]: F:保存 Small Cap 示例的 32 次历史调仓记
 universe_snapshot.csv[PD4T]: F:保存 Small Cap 冒烟样本的四只证券、上市状态、流通股本和市值快照 | R:code:examples/small_cap.py,code:src/utils/datahub_universe.py | A:code与name、上市退市日、ST与停牌退市标记、float_shares、float_market_cap | S:这是历史单点小样本；退市标志与含可疑哨兵的日期字段必须区分。
 
 ===/<repository>/examples/trading/600900_buy100_20261120/===
-qmt_cli_attempt_1125.json[PO4T]: F:归档 11 月 25 日 QMT CLI 提交的命令结果和此前请求仍未知的证据 | R:code:examples/trading/600900_buy100_20261120/qmt_cli_followup_1125.json | A:dispatch_count,prior_order_outcome,returncode,stdout与stderr | S:退出码 1 无法证明券商未受理，复用备注的去重亦未证实。
+qmt_cli_attempt_1125.json[PO4T]: F:归档11月20日经bigqmt-adapter CLI提交600900买100股的返回结果及此前请求仍未知的证据 | R:code:examples/trading/600900_buy100_20261120/qmt_cli_followup_1125.json | A:command,dispatch_count,prior_order_outcome,returncode,stdout,stderr | S:返回ORDER_REJECTED与退出码1无法证明券商未受理；same_remark_deduplication_proven为false，复用备注的去重未证实。
 qmt_cli_followup_1125.json[PO4S]: F:保存 QMT CLI 提交后查询委托、成交、持仓和资产的返回 | R:code:examples/trading/600900_buy100_20261120/qmt_cli_attempt_1125.json | A:queried_at,results内查询命令和返回 | S:查询退出码为零只说明查询成功，不能单独证明委托终态。
 qmt_cli_ledger_recovery_1126.json[PO5T]: F:归档后续 CLI 尝试后的共享账本委托、钱包和持仓恢复检查 | R:code:examples/trading/600900_buy100_20261120/report.json | A:cli_attempt_count,total_submissions_for_this_request,order,wallet,positions,available_cash | S:证据分别报告一次 CLI 尝试和两次累计提交，账本订单仍为 unknown。
 recovery.json[PO4T]: F:保存早期恢复检查中的未知委托、单次本地请求及券商回查证据 | R:code:examples/trading/600900_buy100_20261120/report.json | A:order,local_order_count,broker_orders与broker_positions,no_resubmission,next_check | S:no_resubmission 对应该次检查时点，后续 CLI 尝试另见归档。
@@ -322,8 +313,8 @@ report.json[PO5L]: F:归档 600900 单笔请求、派发前行情、状态观察
 
 ===/<repository>/examples/trading/600900_buy100_sim_20261123/===
 execution.json[PO4S]: F:保存仿真账户早期一次 CLI 订单请求的行情、预览、派发次数和失败响应 | R:code:examples/trading/600900_buy100_sim_20261123/final_status.json | A:tick,preview,dispatch_count,result,returncode | S:此文件的 ORDER_FAIL 属早期请求，独立于之后切换运行模式的验证。
-execution_after_live_mode.json[PO5M]: F:记录切换 QMT 运行模式后一次获准的仿真补充请求及订单查询证据 | R:code:examples/trading/600900_buy100_sim_20261123/final_after_live_mode.json,code:examples/trading/600900_buy100_sim_20261123/preflight_after_live_mode_130121.json | A:preflight,preview,dispatch_count,trigger,result与confirmed_order | S:运行模式切换和仿真账户口径是不同概念；本次报告有券商标识和 100 股已成交状态。
-execution_client051.json[PO4T]: F:保存客户端版本调整时预检失败且未派发的记录 | R:code:examples/trading/600900_buy100_sim_20261123/final_status.json | A:client_version,client_source,dispatch_count,state,previous_attempt,error | S:本文件 dispatch_count 为零，早期尝试单列。
+execution_after_live_mode.json[PO5M]: F:记录切换QMT运行模式后以bigqmt-adapter源码发起的一次获准仿真补充请求及订单查询证据 | R:code:examples/trading/600900_buy100_sim_20261123/final_after_live_mode.json,code:examples/trading/600900_buy100_sim_20261123/preflight_after_live_mode_130121.json | A:client_source,preflight,preview,dispatch_count,trigger,result | S:运行模式切换和仿真账户口径是不同概念；本次以bigqmt-adapter客户端报告合同号5040和100股SUCCEEDED已成交状态。
+execution_client051.json[PO4T]: F:保存bigqmt-adapter 0.5.1客户端预检失败且未派发委托的记录 | R:code:examples/trading/600900_buy100_sim_20261123/final_status.json | A:client_version,client_source,dispatch_count,state,previous_attempt,error | S:本文件dispatch_count为零，因600900.SH预检失败未派发，早期串口时间校验拒单另见前次尝试。
 execution_events.json[PO4T]: F:保存仿真请求回查发现的一条桥接订单错误事件 | R:code:examples/trading/600900_buy100_sim_20261123/final_status.json | A:checked_at,recent_execution_events内type与event | S:事件状态 57 不能单独证明已建立券商委托或确定交易所终态。
 execution_newclient.json[PO4S]: F:归档升级客户端后的行情、预览和一次仿真买入请求失败响应 | R:code:examples/trading/600900_buy100_sim_20261123/final_status.json | A:client_version,raw_tick,preview,dispatch_count,result | S:桥接返回 -1 及 ORDER_REJECTED，是否生成券商订单需结合后续查询。
 final_after_live_mode.json[PO5S]: F:汇总切换运行模式后的仿真补充请求成交核对、合同号、数量、金额和只读查询 | R:code:examples/trading/600900_buy100_sim_20261123/execution_after_live_mode.json | A:broker_id,requested_quantity,confirmed_trade_quantity,confirmed_trade_amount,average_fill_price,results | S:确认的是后续获准仿真补充请求的 100 股成交，不能替早期 unknown 请求判终态。
@@ -468,7 +459,7 @@ local_cache.py[ID6S]: F:以只读 DuckDB Adapter 读取同步库内的不复权�
 qmt_trading.py[IB8M]: F:适配 QMT 交易、事件订阅、轮询与测试账户只读快照，提供可由刷新流程复用的连接作用域 | R:code:src/broker_contracts.py,code:src/datahub/account_assets.py,code:src/datahub/ticker.py,code:src/trading/execution.py,code:src/frames/asset_management.py | A:QmtTradingProvider,open_test_account,read_test_account_assets,read_test_assets,read_orders | S:核对 Trader、ping、资产及持仓账户，测试 Trader 禁账户缓存回退；专用地址缺省交给 SDK。open_test_account 在退出时停止 Trader，含注入实例，单次查询包装沿用此所有权。派单和撤单受客户端开关；保留实际字符串合同号。桥接查单逾时合成拒绝可能仍未知；缺真实时间的成交不可用当前时间代补。
 tonghuashun_ledger.py[ID7S]: F:经同花顺股票账户 MCP 读取标准化持仓与收益，并支持导入外部快照 | R:code:src/datahub/account_assets.py,code:src/frames/asset_management.py | A:fetch_live_accounts,query_accounts,normalize_snapshot,import_chatgpt_snapshot | S:按普通、融资融券及手工账户分组填身份参数，收益用上海日期近30天，缺负债时净资产留空。导入核对分组后写本地库。直连结束先关闭会话、传输及 HTTP 客户端，再将 HTTPX/MCP 请求超时及纯超时组映射为 TimeoutError；混合失败及外部取消保持原样。
 tushare.py[ID8M]: F:将标准请求映射为 Tushare 日线、分钟、财务分页及研究扩展接口 | R:code:src/datahub/models.py,code:src/datahub/normalizer.py,code:src/datahub/exceptions.py,code:src/datahub/ticker.py | A:TushareProvider,get_daily,get_minute,get_financial,get_extension | S:场内基金日线用 fund_daily 与 fund_adj。stk_mins 仅不复权，达8000行拒绝作为完整结果。全市场财务每页3000行，剔除非标准代码，将更正记录排在后面以配合标准化去重。权限和参数错误分别翻译。
-xtquant.py[ID8L]: F:接入 XtQuant 或桥接 SDK，统一历史、实时、合约、板块和财务访问及实际订阅句柄 | R:code:src/datahub/provider.py,code:src/datahub/models.py,code:src/datahub/ticker.py,code:src/datahub/realtime.py | A:XtQuantProvider,get_local_data,get_extension,subscribe_quote,subscribe_tick,close | S:历史按能力禁用常驻订阅，补下载只重取欠缺证券；收盘归档要求桥接支持显式关闭订阅。现金证券状态优先 openInt。逻辑取消先停回调，失败只保留未释放句柄以备重试；关闭不主动断开注入的行情 SDK。
+xtquant.py[ID8L]: F:接入bigqmt-adapter桥接或官方XtQuant SDK，统一历史、实时、合约、板块、财务查询与实际订阅句柄 | R:code:src/datahub/provider.py,code:src/datahub/models.py,code:src/datahub/ticker.py,code:src/datahub/realtime.py | A:XtQuantProvider,get_local_data,get_extension,subscribe_quote,subscribe_tick,close | S:优先导入bigqmt_signal_trader.xtquant_compat，require_bridge为真时不回退官方xtquant。历史按签名禁用subscribe常驻订阅，截断非请求证券行，补下载仅重取欠缺证券；postclose要求桥接支持subscribe=False并关闭公式与自愈。现金状态优先openInt。逻辑取消先停回调，失败仅保留未释放句柄供重试；close不主动断开注入SDK。
 
 ===/<repository>/src/frames/===
 __init__.py[CU4T]: F:汇总应用的策略参数表单、行情输入、专用策略页、风控与绩效摘要入口 | R:code:src/frames/form.py,code:src/frames/sidebar.py,code:src/frames/strategy_pages.py,code:src/frames/summary.py | A:params_selector_ui,market_data_selector_ui,risk_control_ui,render_performance_summary,render_summary_from_metric_row | S:-
@@ -565,3 +556,15 @@ schemas.py[CC5T]: F:声明行情来源、单证券日期请求、Backtrader资�
 small_cap_backtest.py[AA6M]: F:装配Small2股票池快照和含金额日线，运行Backtrader并保存与读取页面研究结果 | R:code:src/atomic_file.py,code:src/utils/datahub_universe.py,code:src/strategy/small_cap.py,code:src/utils/commission.py,code:src/strategy_evaluation.py | A:build_small_cap_snapshots,prepare_small_cap_price_data,load_small_cap_inputs,run_small_cap_backtest,load_small_cap_results,run_small_cap_page_backtest | S:起点装配关闭自建客户端，逐期借入不关。输出经atomic_file_batch末尾提交指标CSV；三类核心文件全无返None，全空抛ValueError，调仓JSON忽略非字典项。页面关闭market_guard不补NHNL。
 turnover_stability_backtest.py[AA7L]: F:共享量稳缓存装配、因子及组合研究、参数网格和结果报告发布规则 | R:code:src/atomic_file.py,code:src/datahub/config.py,code:src/strategy/turnover_stability.py,code:src/utils/free_cash_flow_data.py,code:src/utils/datahub_client.py | A:load_market_panels,load_index_weights,calculate_turnover_stability,write_turnover_stability_results,TurnoverStabilityResult.report_tables,TurnoverStabilityResult.export_metadata | S:复用free_cash_flow_data.industry_asof与load_daily_table无重复实现，指数成分取数经resolve_tushare_token解析凭证。writer经atomic_file_batch末尾提交主指标与summary.json，不删旧可选CSV，非内核事务；网格用净值比且无成本。
 turtle_backtest.py[AA6M]: F:共享海龟参数、行情准备、单标的策略回测和权益成交指标图表的导出与加载 | R:code:src/atomic_file.py,code:src/strategy/turtle_trading.py,code:src/utils/backtest_common.py,code:src/strategy_evaluation.py,code:src/utils/schemas.py | A:TurtleBacktestConfig,TurtleFrames,run_turtle_strategy,load_turtle_results,run_turtle_backtest,run_configured_turtle_backtest | S:默认允空且一股为单位，非现金多头配置。save_outputs兼容三参并经atomic_file_batch末尾提交权益与指标CSV。缺权益或成交返None，空权益抛ValueError；空或无评分指标由权益重建，兼容空成交CSV。
+
+===/<repository>/.agents/skills/bigqmt-adapter/===
+SKILL.md[XN5M]: F:指导大模型经统一CLI驱动大QMT行情、账户和交易能力，并提供桥接安装、配置、验证与排错流程 | R:code:.agents/skills/bigqmt-adapter/scripts/qmt.py,code:.agents/skills/bigqmt-adapter/references/api_reference.md | A:部署引导,命令速查,期权Greeks与通用RPC,典型工作流,安全须知 | S:服务端下单开关默认关闭，超时须先查orders防重发；查询用空strategy查全量，redis与zmq后台线程开关反向配置会慢几十倍。
+
+===/<repository>/.agents/skills/bigqmt-adapter/references/===
+api_reference.md[SN5L]: F:提供bigqmt-adapter兼容层与直接RPC的配置优先级、行情账户下单回调API、陷阱、常量及白名单 | R:code:.agents/skills/bigqmt-adapter/SKILL.md,code:.agents/skills/bigqmt-adapter/scripts/qmt.py | A:初始化与配置,行情与账户API,下单撤单与回调,关键陷阱与常量,直接RPC与方法白名单 | S:全推行情为增量，复权缺原始数据会返回全0依赖下载自愈；QMT须实盘模式才能收完整回报，客户端默认strategy_name会过滤委托，期权分析在客户端本地算。
+
+===/<repository>/.agents/skills/bigqmt-adapter/scripts/===
+qmt.py[EN5L]: F:提供bigqmt-adapter大QMT行情、账户、期权分析、全推订阅、通用RPC及显式下单撤单的JSON/表格CLI | R:code:.agents/skills/bigqmt-adapter/SKILL.md,code:.agents/skills/bigqmt-adapter/references/api_reference.md | A:build_parser,main,cmd_ping,cmd_snapshot,cmd_option_greeks,cmd_rpc | S:将仓库src置顶避免真xtquant遮蔽，QMT本地目录后置防旧部署包遮蔽。dry-run打印后即返回；撤单按0成功-1失败判断并回读，下单超时提示先查委托。
+
+===/<repository>/.agents/rules/===
+worktree-auto-merge.md[SW4T]: F:规定隔离worktree或临时克隆在完成验证后自动合回主仓库分支、重跑校验及对齐AOCI的常驻规则 | R:code:AGENTS.md | A:always_on规则,ff-only合回,主目录收尾闭环,暂停边界,跨分区克隆约定 | S:合回不得覆盖主工作区无关本地修改，遇冲突、重叠或只读.git暂停；默认不git push。跨挂载分区克隆须用--no-hardlinks或worktree add防跨设备硬链接失败。

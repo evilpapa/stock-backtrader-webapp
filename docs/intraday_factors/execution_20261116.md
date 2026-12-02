@@ -9,7 +9,7 @@
 隔离的持久持仓、买卖调仓、资金/股份冻结、部分成交、T+1、委托/成交回调、查询补偿、
 撤单及超时防重发。PaperBroker与QMT Adapter共用同一公共持仓和订单引擎。
 
-本机未找到名为`xtquant-big-quant`的技能；实际参考已安装的`xtquant-big-convert`
+本机未找到名为`xtquant-big-quant`的技能；实际参考已安装的`bigqmt-adapter`
 技能及桥接包0.3.78的接口实现。QMT端禁用下单的配置没有改动，没有实发委托或撤单。
 
 ## 历史模拟结果

@@ -352,7 +352,7 @@ SDK 可以在开启操作返回前同步调用观察者，也可以等待其工�
 
 日期为 2026-11-30，状态为已采纳。
 
-`.agents/skills/xtquant-big-convert/scripts/qmt.py` 持有完整命令实现。技能可独立安装，安装后通过桥接客户端包发现 SDK。仓库根的 `python qmt.py` 用文件路径在同一进程执行技能脚本，沿用参数、标准输出和退出码。普通 Python 启动器适用于禁用符号链接的 Git 检出。部署仓库根入口时随附技能脚本。单文件分发使用技能脚本。
+`.agents/skills/bigqmt-adapter/scripts/qmt.py` 持有完整命令实现。技能可独立安装，安装后通过桥接客户端包发现 SDK。仓库根的 `python qmt.py` 用文件路径在同一进程执行技能脚本，沿用参数、标准输出和退出码。普通 Python 启动器适用于禁用符号链接的 Git 检出。部署仓库根入口时随附技能脚本。单文件分发使用技能脚本。
 
 仓库和独立技能均通过原有规则查找 SDK 及 QMT 本地配置。指定的 QMT 目录在导入搜索路径中后置，因为其中可能装有旧版本客户端。应用、DataHub 和日线同步继续通过各自的既有入口取数，运维 CLI 作为独立边界使用。
 
@@ -584,3 +584,11 @@ DuckDB 同口径去重同时考虑响应数据已有的 `table` 和 `report_type
 - `src/datahub/storage.py::SQLiteRepository.__init__()` 在建表或提交失败时通过 `close_on_error((self.connection,))` 立即关闭已建立的 SQLite 连接，与 `PortfolioLedger` 及 `LocalMinuteRepository` 的初始化失败清理策略一致。
 - `src/trading/qmt_paper.py::submit_plan()` 将 `with sqlite3.connect(journal) as db:` 改为 `with closing(sqlite3.connect(journal)) as db, db:`，确保退出时既处理事务提交/回滚也释放连接句柄（Python `sqlite3.Connection.__exit__` 仅管理事务，不关闭连接）。
 - `tests/architecture_test.py` 新增 `test_sqlite_with_blocks_in_src_close_connections()`，禁止在 `src/` 内直接使用不带 `closing()` 的 `with sqlite3.connect(...)`。
+
+## 068 拆分 QMT 行情同步与归档工具至独立项目 `../qmt-sync`
+
+日期为 2026-12-02，状态为已采纳。
+
+- 将原位于 `scripts/` 下的全部独立行情同步工具——1 分钟收盘归档（`scripts/sync_qmt_minute.py`、`scripts/systemd/qmt-minute-sync@.{service,timer}`）、DuckDB/KDB-X 同步工具（`scripts/duckdb/`、`scripts/kdb/`、`scripts/targets.py`、`scripts/releases.md`）与单标的检查脚本（`scripts/qmt_tutor/`）及其专项测试——彻底迁出至独立同级项目 `/data1/qmt-sync`，本仓库不再保留重复的 `scripts/duckdb/` 与 `scripts/kdb/`。
+- `/data1/qmt-sync` 零依赖 `stock-backtrader-webapp`；其中 `qmt-market-sync` 通过 `--data-source qmt|tushare` 同时支持 Big QMT（默认，`data/qmt`、`QMT_DUCKDB_DIR` / `QMT_SYNC_*`、`source='xtquant'`）与 Tushare Pro（`data/tushare` 或 `TUSHARE_DUCKDB_DIR` / `DUCKDB_DIR`、`TUSHARE_TOKEN` / `TUSHARE_SYNC_*` / `--account-id`、`source='tushare'`），并在 DuckDB/KDB-X 写入前执行双向来源隔离校验与 `Asia/Shanghai` 原生 `DATE` 时区安全幂等去重（`keep="last"`）。
+- 本仓库同步清理 `src/datahub` 中仅服务于收盘归档的 `postclose` 分支、`require_bridge` 参数、`ProviderCapacityError` 异常类及 `datahub.yaml` 中的 `xtquant_postclose_daily` 单位配置；保留正常回测/交易所需的 `XtQuantProvider` 与 `xtquant_minute` 配置以及 `data/tick_1m_parquet`、`data/etf.duckdb` 本地只读消费路径。

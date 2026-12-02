@@ -116,8 +116,6 @@ class Normalizer:
             raise DataValidationError(f"{result.source} 行情缺少时间字段")
         frame["datetime"] = _datetime(frame["datetime"], self.timezone)
         unit_key = f"{result.source}_{result.data_kind.value}"
-        if request.options.get("postclose") and result.data_kind == DataKind.DAILY:
-            unit_key = f"{result.source}_postclose_daily"
         config = self.unit_configs.get(unit_key, self.unit_configs.get(result.source, UnitConfig()))
         if result.metadata.get("provider_unit_contract") == "tushare-stk-mins-share-cny":
             config = UnitConfig()
@@ -132,18 +130,10 @@ class Normalizer:
         frame["frequency"] = request.frequency
         frame["adjust"] = Adjust(request.adjust).value
         keys = ["symbol", "datetime"]
-        if request.options.get("postclose") and frame.duplicated(keys).any():
-            raise DataValidationError(f"{result.source} 返回重复行情主键")
         frame = frame.drop_duplicates(subset=keys, keep="last")
         frame = frame.sort_values(["symbol", "datetime"]).reset_index(drop=True)
         self._validate_ohlc(frame, result.source)
-        bars = frame[columns]
-        if request.options.get("postclose") and "suspendFlag" in frame:
-            suspended = pd.to_numeric(frame["suspendFlag"], errors="coerce").eq(1)
-            bars.attrs["zero_trade_symbols"] = sorted(
-                frame.loc[suspended & frame["volume"].eq(0) & frame["amount"].eq(0), "symbol"].unique()
-            )
-        return bars
+        return frame[columns]
 
     @staticmethod
     def _first_book_level(value: Any) -> Any:
