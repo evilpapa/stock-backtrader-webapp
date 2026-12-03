@@ -1,32 +1,39 @@
-# 智能编程助手指南
+# 智能体指南
 
-## 快速开始
+项目使用 `uv sync` 管理 Python 环境及依赖（Python >= 3.12）。
 
-- Python 3.13+，使用 `uv sync` 同步依赖。
-- 激活虚拟环境
-  - Windows ：`./.venv/Scripts/activate.ps1`
-  - macOS/Linux：`source .venv/bin/activate`
-- 运行应用：`python -m streamlit run app.py`
-- 常用测试：
-  - `python -m unittest tests.ma_test.MaStrategyTest`
-  - `python -m unittest tests.macross_test.MaCrossStrategyTest`
-  - `python -m pytest -s -k <pattern>`
-
-## python code skills
-@CODE_SKILLS.md
+编写代码前先阅读：
+- [系统治理](GOAL.txt)：架构降熵、单一权威实现等工程原则。
+- [Python 编码技巧](CODE_SKILLS.md)：现代 Python 惯用法。
+- [止损规则](STOP_LOSS_RULES.md)：持仓分级与止损线规则。
 
 ## 项目结构
 
-- `app.py`：Streamlit 主入口与协调逻辑。
-- `src/strategy/`：策略实现；共享基类在 `src/strategy/_base.py`。
+- `app.py`：Streamlit 主入口与页面协调逻辑。
+- `src/` 根模块：领域契约与权威实现
+  - `strategy_evaluation.py`：回测指标与版本化评分（`evaluate_returns()`）。
+  - `strategy_catalog.py`：内建策略身份、简介、执行能力与页面标签。
+  - `execution_targets.py`：交易目标契约、交易日历与目标导出。
+  - `broker_contracts.py`：券商请求、事件、协议与终态模型。
+  - `backtest_ohlcv.py`：标准行情转 Backtrader 交易日行情。
+  - `asset_qmt_config.py`：资产管理 QMT 测试盘账户、桥接地址与委托授权配置。
+  - `atomic_file.py`：单文件/多文件原子发布。
+  - `index_timing.py`：指数择时指标与目标仓位。
+- `src/strategy/`：策略实现；共享基类在 `src/strategy/_base.py`；文件较多时整理为同名包目录。
+- `src/risk/`：组合与持仓风险判定（`RiskManager`、触发器、报告、CLI）。
+- `src/trading/`：`ExecutionEngine`、`Broker`、`PortfolioLedger`、清仓/对账、模拟与 QMT 券商、策略管理。
 - `src/config/strategy.yaml`：策略参数 UI 配置，需与策略参数保持同步。
 - `src/frames/`：Streamlit UI 组件。
 - `src/charts/`：图表渲染。
 - `src/datahub/`：统一数据访问层，包含 Provider Adapter、DataRouter、Normalizer、缓存、Repository 和实时订阅能力。
 - `src/utils/`：数据处理、日志、schemas 以及 DataHub 兼容便捷入口等工具；不得在业务模块中直接调用第三方数据源 SDK。
-- `tests/`：测试用例，**仅使用模拟数据**。
-- `examples/`：策略运行示例，策略运行结果文件按照策略名保存；**接入qmt真实数据**。
+- `tests/`：测试用例，**仅使用模拟数据**；集成测试在 `tests/integration/` 单独执行。
+- `examples/`：策略运行示例（顶层脚本 + 按策略名分目录），结果按策略名保存；**接入 qmt 真实数据**。
+- `scripts/`：数据同步与研究 CLI。
+- `qb/`：独立子工作区（另见 `qb/README.md`）。
+- `docs/architecture/`：架构地图、治理进度、决策与任务池（架构治理的权威记录）。
 - `docs/strategies/`：策略调研与实现说明，按策略名分目录。
+- `docs/trading/`、`docs/risk_control/`：交易生命周期与风控说明。
 - `r/`：R 语言策略脚本。
 
 ## 关键约定
@@ -42,7 +49,41 @@
 - 修改 Streamlit 缓存相关逻辑时，注意缓存键和数据模式变更。
 - 运行 ETF 动量示例时使用 `--data-source tushare|qmt|cache` 选择 DataHub 数据源；不要在示例或策略中直接调用 Tushare/XtQuant 原生 API。
 - `cache` 模式读取 `data/etf.duckdb` 等只读本地 QMT 日线缓存；该缓存保存 `none` 口径，运行时必须显式传 `--dividend-type none`。
-- 回测结果均需计算：年华收益/累计收益、年化波动、最大回撤、夏普比率、卡玛比率。
+- 回测结果均需计算：年化收益/累计收益、年化波动、最大回撤、夏普比率、卡玛比率；策略评分与评级由 [strategy_evaluation.py](src/strategy_evaluation.py) 定义（权重：年化收益 35%、最大回撤 35%、夏普 30%，评级 A–E，`score_version` 记录版本）。
+
+### DataHub 用法
+
+```python
+from src.datahub import DataRequest, create_service
+
+service = create_service()
+try:
+    bars = service.get_daily(
+        DataRequest(symbols=("000001.SZ",), start="2024-01-01", end="2024-12-31",
+                    frequency="1d", adjust="qfq")
+    )
+finally:
+    service.close()
+```
+
+### 测试与质量门禁
+
+- 单元测试（Mock Provider/Fake SDK，不依赖真实账号）：`uv run python -m pytest -q --ignore=tests/integration`
+- 架构检查：`uv run python -m pytest -q tests/architecture_test.py`
+- 提交前：`uv sync` 后 `uv run pre-commit install`（提交钩子执行架构检查）
+- 集成测试（需真实 Tushare 凭证或 QMT 环境）在 `tests/integration/`，与普通测试分开执行。
+
+### 环境变量
+
+敏感凭证只通过环境变量提供，不写入 YAML 或代码。
+
+- `TUSHARE_TOKEN`：Tushare Adapter 访问令牌。
+- `QMT_PATH`：XtQuant/QMT Adapter 使用的本地 QMT 路径。
+- `ASSET_THS_MCP_TOKEN`：同花顺实盘账本 MCP 刷新令牌。
+- `ASSET_QMT_TEST_ACCOUNT_ID`：QMT 测试盘仿真账户 ID。
+- `ASSET_QMT_TEST_ORDER_ACCOUNT_ID`：QMT 测试盘可提交委托的账户 ID。
+- `ASSET_QMT_TEST_VK_URL`：测试盘 Valkey 连接（未配置时用项目桥接配置）。
+- `STRATEGY_LEDGER_PATH`：执行账本 SQLite 路径。
 
 ## 数据流
 
@@ -53,10 +94,25 @@
 5. `src/frames/form.py` 根据 `src/config/strategy.yaml` 渲染策略参数。
 6. `src/utils/processing.run_backtrader` 执行回测并返回结果。
 7. `src/charts/` 渲染 K 线和回测指标。
+8. 交易/账本数据流：`src/trading` 的 `ExecutionEngine` 与 `PortfolioLedger` 维护组合、现金、持仓与对账；`src/risk` 对持仓做风险判定。
+
+## 数据源
+
+1 分钟 K 线与盘前集合竞价数据为外购数据，**优先从本地读取**，数据覆盖至 `2026-11-30`：
+- 盘前集合竞价 tick 数据：`data/tick_auction`
+- 1 分钟 K 线数据：`data/tick_1m_parquet`
+
+其余行情按 DataHub 路由获取，优先级大致为外购 > QMT > Tushare：
+
+1. 券商 QMT 本地日线数据，位于安装目录 datadir，BJ、SH、SZ 分别代表“北证”、“上证”、“深证”，子目录 0 - Tick(分笔)、60 - 1m K线、86400 - 1d 日线
+   - Windows 机器：`D:\gjzq_qmt_ceshi_new`
+   - Linux / macOS：挂载到 `/mnt/gjzq_qmt_ceshi_new`
+   - 二进制 `.DAT` 缓存文件用 `qmt-parser` 解析
+2. Tushare 作为股票基础信息、财务、日线等数据的主要来源。
 
 ## DataHub 开发约定
 
-- 默认路由：日线、股票基础信息和财务数据优先使用 Tushare；分钟、Tick、实时和 Level2 数据优先使用 XtQuant；具体规则以 YAML 为准。
+- 默认路由：股票基础信息和财务数据优先使用 Tushare；分钟、Tick、实时和 Level2 数据优先使用 XtQuant；具体规则以 YAML 为准。
 - 新增数据类型时，先扩展 `DataKind`、统一请求/结果模型和 Provider Adapter，再修改业务调用方；不要在策略、页面或脚本中拼接第三方 API 参数。
 - 实时行情使用 `RealtimeDataService`，通过 Observer 回调分发事件；多个策略共享同一证券订阅，避免重复建立底层订阅。
 - 单元测试必须使用 Mock Provider/Fake SDK，不依赖真实账号；Tushare 账户和 QMT 环境测试放在 `tests/integration/`，并与普通测试分开执行。
