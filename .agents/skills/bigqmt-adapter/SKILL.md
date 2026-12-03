@@ -198,8 +198,10 @@ python scripts/qmt.py snapshot
 | `industry <name>` | 行业成分 | `industry 银行` |
 | `sector-info [name]` | 板块详情 | `sector-info 沪深A股` |
 | `local-data <code>` | 本地缓存数据 | `local-data 600000.SH` |
-| `timetag2dt <ms>` | 毫秒时间戳转日期 | `timetag2dt 1751353200000` |
-| `dt2timetag <dt>` | 日期转毫秒时间戳 | `dt2timetag 20250701150000` |
+| `timetag2dt <ms> [format]` | Unix 毫秒时间戳转北京时间 | `timetag2dt 1751353200000` |
+| `dt2timetag <dt> [format]` | 日期时间转 Unix 毫秒时间戳 | `dt2timetag 20250701150000` |
+
+这两个命令在本机转换，无需连接 QMT。`dt2timetag` 将无时区的日期时间视为中国标准时间（UTC+08:00）；如果输入格式含 `%z`，则按输入偏移解释。CLI JSON 外层的 `ts` 也使用北京时间并带 `+08:00` 偏移；QMT 返回的数据字段原样保留。
 
 ### 通用 RPC（兜底所有方法）
 

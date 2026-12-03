@@ -2,7 +2,7 @@
 
 运行：``uv run python -m examples.sector_rotation_dual [--no-dtw]``
 
-关注热度因子 Tushare 无法提供（见 docs/sector_rotation_dual/data.md），
+关注热度因子 Tushare 无法提供（见 docs/strategies/sector_rotation_dual/data.md），
 本示例通过 --heat 选择 Tushare 可得的替代来源（默认 ths_etf，约 2023-08 起，之前逐格退化为仅净申赎）。
 """
 

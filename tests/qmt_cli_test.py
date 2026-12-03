@@ -3,7 +3,9 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
+from time import time
 
 import pytest
 
@@ -83,6 +85,36 @@ def test_qmt_cli_preserves_help_and_client_discovery(tmp_path: Path, layout: str
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
     assert payload["data"]["result"] == {"method": "ping", "transport": "fake-config"}
+
+
+@pytest.mark.parametrize("host_tz", ["UTC0", "CST6", "CST-8"])
+def test_qmt_cli_time_conversions_use_china_standard_time(tmp_path: Path, host_tz: str):
+    entry = tmp_path / "qmt.py"
+    copy_cli(SKILL_CLI, entry)
+    timestamp = 1735662600000  # 2024-12-31 16:30 UTC, 2025-01-01 00:30 in China
+    before = time()
+
+    for args, expected in [
+        (("dt2timetag", "20250101003000"), timestamp),
+        (("dt2timetag", "2024-12-31 10:30:00-0600", "%Y-%m-%d %H:%M:%S%z"), timestamp),
+        (("timetag2dt", str(timestamp)), "20250101 00:30:00"),
+        (("timetag2dt", str(timestamp), "%Y-%m-%d %H:%M %z"), "2025-01-01 00:30 +0800"),
+    ]:
+        result = run_cli(tmp_path, entry, *args, TZ=host_tz)
+        assert result.returncode == 0, result.stdout + result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["ok"] is True
+        assert payload["data"]["result"] == expected
+        stamp = datetime.fromisoformat(payload["ts"])
+        assert stamp.utcoffset() == timedelta(hours=8)
+        assert before - 1 <= stamp.timestamp() <= time()
+
+    invalid = run_cli(tmp_path, entry, "dt2timetag", "not-a-date", TZ=host_tz)
+    assert invalid.returncode == 1, invalid.stdout + invalid.stderr
+    error = json.loads(invalid.stdout)
+    assert error["ok"] is False
+    assert error["code"] == "PARAM_ERROR"
+    assert datetime.fromisoformat(error["ts"]).utcoffset() == timedelta(hours=8)
 
 
 def test_root_qmt_cli_executes_the_skill_script_with_original_arguments(tmp_path: Path):

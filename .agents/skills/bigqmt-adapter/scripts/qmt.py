@@ -38,8 +38,13 @@ import os
 import sys
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+
+# China Standard Time for QMT. A fixed offset keeps the standalone CLI usable
+# on Windows without an IANA timezone database, and avoids ambiguous "CST" lookup.
+CST = timezone(timedelta(hours=8), "CST")
 
 
 # ---------------------------------------------------------------------------
@@ -189,7 +194,7 @@ def _table_rows(data, table_key=None):
 
 
 def _ok(data, table=False, headers=None, table_key=None):
-    out = {"ok": True, "data": data, "ts": datetime.now().isoformat(timespec="seconds")}
+    out = {"ok": True, "data": data, "ts": datetime.now(CST).isoformat(timespec="seconds")}
     if table:
         _print_table(_table_rows(data, table_key), headers)
     else:
@@ -197,7 +202,7 @@ def _ok(data, table=False, headers=None, table_key=None):
 
 
 def _err(msg, detail=None, code=None):
-    out = {"ok": False, "error": msg, "ts": datetime.now().isoformat(timespec="seconds")}
+    out = {"ok": False, "error": msg, "ts": datetime.now(CST).isoformat(timespec="seconds")}
     if detail:
         out["detail"] = detail
     if code:
@@ -836,6 +841,25 @@ def cmd_rpc(args):
     _ok({"method": args.method, "result": result}, table=args.table)
 
 
+def cmd_timetag_to_datetime(args):
+    try:
+        result = datetime.fromtimestamp(args.timetag / 1000, CST).strftime(args.format)
+    except (ValueError, OSError, OverflowError) as exc:
+        _err("无法转换毫秒时间戳", detail=str(exc), code="PARAM_ERROR")
+    _ok({"result": result}, table=args.table)
+
+
+def cmd_datetime_to_timetag(args):
+    try:
+        value = datetime.strptime(args.datetime_str, args.format)
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=CST)
+        result = int(value.timestamp() * 1000)
+    except (ValueError, OSError, OverflowError) as exc:
+        _err("无法转换日期时间", detail=str(exc), code="PARAM_ERROR")
+    _ok({"result": result}, table=args.table)
+
+
 def cmd_quote_subscribe(args):
     """订阅全推行情（打印前 N 条后退出）。"""
     _, xtdata, _ = _init()
@@ -1098,9 +1122,16 @@ def build_parser():
     _quick("industry", "行业成分", "get_industry", lambda a: {"industry_name": a.args[0] if a.args else _err("需传行业名")})
     # 板块信息
     _quick("sector-info", "板块详情", "get_sector_info", lambda a: {"sector_name": a.args[0] if a.args else ""})
-    # 时间转换
-    _quick("timetag2dt", "毫秒时间戳转日期", "timetag_to_datetime", lambda a: {"timetag": int(a.args[0]) if a.args else _err("需传毫秒时间戳"), "format": a.args[1] if len(a.args) > 1 else "%Y%m%d %H:%M:%S"})
-    _quick("dt2timetag", "日期转毫秒时间戳", "datetime_to_timetag", lambda a: {"datetime_str": a.args[0] if a.args else _err("需传日期字符串"), "format": a.args[1] if len(a.args) > 1 else "%Y%m%d%H%M%S"})
+    # 时间转换在本地显式使用中国标准时间，不依赖 SDK 或 QMT 主机时区。
+    sp = sub.add_parser("timetag2dt", help="毫秒时间戳转中国标准时间")
+    sp.add_argument("timetag", type=int, help="Unix 毫秒时间戳")
+    sp.add_argument("format", nargs="?", default="%Y%m%d %H:%M:%S", help="输出格式")
+    sp.set_defaults(func=cmd_timetag_to_datetime)
+
+    sp = sub.add_parser("dt2timetag", help="日期时间转毫秒时间戳（无偏移时按中国标准时间）")
+    sp.add_argument("datetime_str", help="日期时间字符串")
+    sp.add_argument("format", nargs="?", default="%Y%m%d%H%M%S", help="输入格式")
+    sp.set_defaults(func=cmd_datetime_to_timetag)
     # 本地数据（缓存）
     _quick("local-data", "本地缓存数据", "get_local_data", lambda a: {"field_list": ["close"], "stock_list": [a.args[0] if a.args else _err("需传代码")], "period": a.args[1] if len(a.args) > 1 else "1d", "count": -1})
 

@@ -311,7 +311,7 @@ XtQuant 历史行情读取会在 `get_market_data_ex` 显式支持 `subscribe` �
 本地历史分钟 Parquet 可通过 `LocalMinuteRepository` 的只读 DataHub 请求访问：
 支持按日和证券过滤逐年/逐日文件，记录源文件 SHA-256，并显式标注分钟末、
 未复权和单位均为待进一步确认的假设。不得将该来源自动混同于 QMT 或 Tushare。
-详细目录、验证和局限见 `docs/intraday_factors/README.md`。
+详细目录、验证和局限见 `docs/strategies/intraday_factors/README.md`。
 
 ## 交易执行补充（2026-11-16）
 

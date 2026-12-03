@@ -109,8 +109,8 @@ Tushare经DataHub补成分权重、日历和必要参考日线
 | `examples/intraday_all_factor_backtest.py`（修改） | 输入/输出路径参数化，允许延长终点；日线经DataHub读取；增加IC时间校验、训练窗口审计、最新模拟持仓、资金对账及来源记录 |
 | `tests/intraday_factors_fast_test.py`（新增） | 合成行情验证加速版等价、平局/常量/零量/无效价格和缺失分钟 |
 | `tests/auction_tick_repository_test.py`（修改） | 覆盖精确去重和冲突报价拒绝 |
-| `docs/datahub/README.md`、`docs/intraday_factors/README.md`（修改） | 补充去重契约和最新报告入口 |
-| `docs/intraday_factors/refresh_20261030.md`（新增） | 本次完整结果、名单、验证与重现命令 |
+| `docs/datahub/README.md`、`docs/strategies/intraday_factors/README.md`（修改） | 补充去重契约和最新报告入口 |
+| `docs/strategies/intraday_factors/refresh_20261030.md`（新增） | 本次完整结果、名单、验证与重现命令 |
 
 沿用的最终依赖：`scripts/organize_auction_ticks.py`、`catalog_auction_ticks.py`负责RAR流式转日分区和日历核对；`fetch_csi500_history.py`负责分批权重快照；`build_local_minute_factors.py`提供原构建器及`normalize_bars()`；`build_auction_factor_history.py`提供旧竞价构建流程；`src/strategy/intraday_factors.py`、`auction_factors.py`、`intraday_factor_research.py`保留因子/研究基准；三个Repository负责本地取数。以上“沿用”不表示本次新增或修改。
 

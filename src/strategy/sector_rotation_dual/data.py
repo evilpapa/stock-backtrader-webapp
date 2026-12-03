@@ -1,7 +1,7 @@
 """
 双轮配置行业 ETF 策略的数据容器与 mock 数据。
 
-字段定义见 docs/sector_rotation_dual/data.md。真实数据由 tushare_loader 构造，
+字段定义见 docs/strategies/sector_rotation_dual/data.md。真实数据由 tushare_loader 构造，
 测试使用 make_mock_data。
 """
 
