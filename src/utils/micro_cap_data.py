@@ -53,10 +53,19 @@ def load_raw_panels(data_dir: Path = DATA_DIR) -> dict[str, pd.DataFrame]:
     return panels
 
 
-def listing_matrix(index: pd.DatetimeIndex, columns: pd.Index, data_dir: Path = DATA_DIR) -> pd.DataFrame:
+def listing_matrix(
+    index: pd.DatetimeIndex,
+    columns: pd.Index,
+    data_dir: Path = DATA_DIR,
+    *,
+    list_dates: pd.Series | None = None,
+) -> pd.DataFrame:
     """每只股票累计已上市交易日数矩阵，用于剔除次新股。"""
-    basic = read_frame(data_dir / "reference" / "stock_basic.duckdb").drop_duplicates("ts_code")
-    listed = pd.to_datetime(basic.set_index("ts_code")["list_date"], errors="coerce").reindex(columns)
+    if list_dates is None:
+        basic = read_frame(data_dir / "reference" / "stock_basic.duckdb").drop_duplicates("ts_code")
+        listed = pd.to_datetime(basic.set_index("ts_code")["list_date"], errors="coerce").reindex(columns)
+    else:
+        listed = pd.to_datetime(list_dates, errors="coerce").reindex(columns)
     filled = listed.fillna(pd.Timestamp("1990-01-01"))
     start_pos = index.searchsorted(filled.to_numpy())  # 首个不早于上市日的交易日位置
     # 早于样本起点的股票视为早已上市
@@ -64,11 +73,17 @@ def listing_matrix(index: pd.DatetimeIndex, columns: pd.Index, data_dir: Path = 
     return pd.DataFrame(np.arange(len(index))[:, None] - start_pos[None, :], index=index, columns=columns)
 
 
-def select_constituents(panels: dict[str, pd.DataFrame], *, size: int = 400, min_listed_days: int = 60,
-                        data_dir: Path = DATA_DIR) -> pd.DataFrame:
+def select_constituents(
+    panels: dict[str, pd.DataFrame],
+    *,
+    size: int = 400,
+    min_listed_days: int = 60,
+    data_dir: Path = DATA_DIR,
+    list_dates: pd.Series | None = None,
+) -> pd.DataFrame:
     """返回 t 日收盘后选出的成分布尔矩阵（t+1 日起生效）。"""
     close = panels["close"]
-    listed_days = listing_matrix(close.index, close.columns, data_dir)
+    listed_days = listing_matrix(close.index, close.columns, data_dir, list_dates=list_dates)
     eligible = (
         close.notna()
         & (panels["vol"] > 0)

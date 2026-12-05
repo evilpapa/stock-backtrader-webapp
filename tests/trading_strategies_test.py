@@ -51,8 +51,8 @@ class StrategyAdapterTest(unittest.TestCase):
                                "atr_period": 3, "risk_pct": .001, "max_units": 1},
             "small_cap": {"universe_snapshot": snapshot, "stock_num": 1, "pool_num": 2,
                 "rebalance_days": 2, "avoid_months": (), "market_guard": False,
-                "vol_days": 5, "rev_days": 5, "amt_days": 5, "shape_days": 5,
-                "atr_days": 5, "amount_z_days": 5},
+                "turnover_guard": False, "drawdown_guard": False, "nikkei_guard": False,
+                "mom_days": 5, "vol_days": 5, "rsrs_days": 5},
         }
         generated = set()
         for spec in STRATEGIES.values():
@@ -305,8 +305,9 @@ class StrategyAdapterTest(unittest.TestCase):
             root = Path(directory)
             manifest = {"prices": {}, "universe_snapshots": {str(self.days[0].date()): "universe.csv"},
                 "params": {"stock_num": 1, "pool_num": 2, "rebalance_days": 2,
-                    "avoid_months": [], "market_guard": False, "vol_days": 5, "rev_days": 5,
-                    "amt_days": 5, "shape_days": 5, "atr_days": 5, "amount_z_days": 5}}
+                    "avoid_months": [], "market_guard": False, "turnover_guard": False,
+                    "drawdown_guard": False, "nikkei_guard": False,
+                    "mom_days": 5, "vol_days": 5, "rsrs_days": 5}}
             for code, frame in self.prices.items():
                 name = f"{code}.csv"
                 frame.rename_axis("date").to_csv(root / name)

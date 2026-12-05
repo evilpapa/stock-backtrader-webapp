@@ -1,12 +1,14 @@
-"""Small Cap 小市值选股策略回测示例。
+"""Small3 (V03) 小市值选股策略回测示例。
 
-默认使用少量主板股票验证 Tushare → 股票池快照 → 日线 → Backtrader 的完整链路：
+支持两种运行模式：
+1. ``--mode backtrader``（默认）：通过 DataHub 获取快照与日线并运行 Backtrader 冒烟回测：
 
     uv run python examples/small_cap.py
 
-完整沪深 A 股股票池会逐只请求合约和历史 ST 信息，耗时较长；仅在确认后执行：
+2. ``--mode panel``：在本地全市场日频面板（``data/micro_cap_timing_plus/`` + DataHub 缓存日经 ETF）
+   上运行完整 Small3 (V03) 五份错峰、五道风控、恐慌层与个股止盈回测及消融实验：
 
-    uv run python examples/small_cap.py --full-universe
+    uv run python examples/small_cap.py --mode panel --start-date 2019-06-25 --ablation
 
 本脚本仅查询行情与基础信息、执行本地回测，不会下单。
 """
@@ -22,35 +24,51 @@ from pathlib import Path
 import pandas as pd
 
 from src.strategy import SmallCapStrategy
+from src.strategy.small_cap import Small3Params
 from src.utils.small_cap_backtest import (
     DEFAULT_CODES,
     DEFAULT_OUTPUT_DIR,
     DEFAULT_START_DATE,
+    DEFAULT_V03_START_DATE,
     load_small_cap_inputs,
+    run_small3_full_market_backtest,
+    run_small4_timing_research,
     run_small_cap_backtest,
 )
+from src.utils.small_cap_panel import DEFAULT_NIKKEI_CODE, Small3CostConfig
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """解析 Small Cap 回测范围、Tushare 连接和策略参数。"""
-    parser = argparse.ArgumentParser(description="运行 Small Cap 小市值策略回测")
-    parser.add_argument("--start-date", default=DEFAULT_START_DATE, help="回测开始日期 YYYY-MM-DD")
+    """解析 Small3 回测模式、区间、数据源和策略参数。"""
+    parser = argparse.ArgumentParser(description="运行 Small3 (V03) 小市值策略回测")
+    parser.add_argument("--mode", choices=("backtrader", "panel", "v4-research"), default="backtrader", help="回测引擎模式")
+    parser.add_argument("--start-date", default=None, help="回测开始日期 YYYY-MM-DD")
     parser.add_argument(
         "--end-date",
-        default=(datetime.now().astimezone().date() - timedelta(days=1)).isoformat(),
-        help="回测结束日期 YYYY-MM-DD",
+        default=None,
+        help="回测结束日期 YYYY-MM-DD（panel 模式默认数据末日，backtrader 模式默认昨日）",
     )
     parser.add_argument("--initial-cash", type=float, default=1_000_000.0, help="初始资金")
-    parser.add_argument("--codes", nargs="+", default=DEFAULT_CODES, help="受限股票池代码；默认用于冒烟回测")
-    parser.add_argument("--full-universe", action="store_true", help="使用沪深 A 股完整股票池，耗时较长")
-    parser.add_argument("--sector", default="沪深A股", help="全市场模式使用的 Tushare 标的分组")
-    parser.add_argument("--stock-num", type=int, default=3, help="最终持仓股票数量")
+    parser.add_argument("--codes", nargs="+", default=DEFAULT_CODES, help="backtrader 模式受限股票池代码")
+    parser.add_argument("--full-universe", action="store_true", help="backtrader 模式使用沪深 A 股完整股票池")
+    parser.add_argument("--sector", default="沪深A股", help="全市场模式使用的标的分组")
+    parser.add_argument("--tranche-count", type=int, default=5, help="错峰份数（V03 默认 5）")
+    parser.add_argument("--stock-num", type=int, default=None, help="每份入选股票数（panel 默认 30，backtrader 默认 3）")
     parser.add_argument("--pool-num", type=int, default=100, help="候选股票池数量上限")
-    parser.add_argument("--rebalance-days", type=int, default=10, help="调仓间隔（交易日）")
-    parser.add_argument("--min-cap", type=float, default=5.0, help="流通市值下限（亿元）")
-    parser.add_argument("--max-cap", type=float, default=5_000.0, help="流通市值上限（亿元）")
+    parser.add_argument("--rebalance-days", type=int, default=1, help="backtrader 模式调仓间隔（交易日）")
+    parser.add_argument("--min-cap", type=float, default=5.0, help="总市值下限（亿元）")
+    parser.add_argument("--max-cap", type=float, default=None, help="总市值上限（panel 默认 100，backtrader 默认 5000）")
+    parser.add_argument("--nikkei-code", default=DEFAULT_NIKKEI_CODE, help="日经闸门 ETF 代码")
+    parser.add_argument("--no-nikkei", action="store_true", help="跳过日经 ETF 取数并关闭日经闸门")
+    parser.add_argument("--no-panic", action="store_true", help="关闭恐慌层")
+    parser.add_argument("--panic-pos", type=float, default=1.0, help="恐慌层目标仓位（默认 1.0，可设 0.5）")
+    parser.add_argument("--slippage-rate", type=float, default=0.0010, help="panel 模式单边滑点比例")
+    parser.add_argument("--stamp-duty-rate", type=float, default=0.0005, help="panel 模式卖方印花税比例")
+    parser.add_argument("--idle-cash-rate", type=float, default=0.0, help="panel 模式闲置资金逆回购年化收益率")
+    parser.add_argument("--ablation", action="store_true", help="panel 模式运行 V03 消融对照实验")
+    parser.add_argument("--split-date", default="2024-01-01", help="v4-research 模式 Dev/OOS 样本外切分日期 YYYY-MM-DD")
     parser.add_argument("--market-factors", type=Path, help="可选市场因子 CSV，需含 date、nhnl、limit_up_count 列")
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR, help="结果输出目录")
+    parser.add_argument("--output-dir", type=Path, default=None, help="结果输出目录")
     parser.add_argument("--tushare-token", default=os.getenv("TUSHARE_TOKEN", ""), help="Tushare Pro Token")
     parser.add_argument(
         "--tushare-timeout",
@@ -70,25 +88,105 @@ def load_market_factors(path: Path | None) -> pd.DataFrame | None:
     missing = required.difference(frame.columns)
     if missing:
         raise ValueError(f"市场因子文件缺少列: {', '.join(sorted(missing))}")
-    return frame.set_index("date")[["nhnl", "limit_up_count"]]
+    return frame.set_index("date")
 
 
-def main(argv: Sequence[str] | None = None) -> SmallCapStrategy:
-    """构建 Tushare 股票池快照、下载日线，并执行 Small Cap 本地回测。"""
+def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
+    """按所选模式运行 Small3 全市场面板回测或 Backtrader 冒烟回测。"""
     args = parse_args(argv)
+    if args.mode == "v4-research":
+        start_date = args.start_date or DEFAULT_V03_START_DATE
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v04_panel")
+        params = Small3Params(
+            tranche_count=int(args.tranche_count),
+            stock_num=int(args.stock_num if args.stock_num is not None else 30),
+            pool_num=int(args.pool_num),
+            min_cap=float(args.min_cap),
+            max_cap=float(args.max_cap if args.max_cap is not None else 100.0),
+            nikkei_guard=not args.no_nikkei,
+            panic_enabled=not args.no_panic,
+            panic_pos=float(args.panic_pos),
+        )
+        costs = Small3CostConfig(
+            stamp_duty_rate=float(args.stamp_duty_rate),
+            slippage_rate=float(args.slippage_rate),
+            idle_cash_annual_rate=float(args.idle_cash_rate),
+        )
+        bundle = run_small4_timing_research(
+            start_date=start_date,
+            end_date=args.end_date,
+            split_date=args.split_date,
+            initial_cash=args.initial_cash,
+            base_params=params,
+            cost_config=costs,
+            nikkei_code=args.nikkei_code,
+            fetch_nikkei=not args.no_nikkei,
+            output_dir=output_dir,
+        )
+        print(f"V04 微盘择时研究区间: {bundle.daily_returns.index.min().date()} ~ {bundle.daily_returns.index.max().date()} ({len(bundle.daily_returns)} 交易日)")
+        print("\n=== 全区间对照 ===")
+        print(bundle.comparison.to_string(index=False))
+        print("\n=== Dev / OOS 切分对照 ===")
+        print(bundle.split_metrics.to_string(index=False))
+        print("\n=== 逐年收益对照 ===")
+        print(bundle.yearly_returns.to_string(index=False))
+        print(f"\n结果已保存到: {output_dir}")
+        return bundle
+
+    if args.mode == "panel":
+        start_date = args.start_date or DEFAULT_V03_START_DATE
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v03_panel")
+        params = Small3Params(
+            tranche_count=int(args.tranche_count),
+            stock_num=int(args.stock_num if args.stock_num is not None else 30),
+            pool_num=int(args.pool_num),
+            min_cap=float(args.min_cap),
+            max_cap=float(args.max_cap if args.max_cap is not None else 100.0),
+            nikkei_guard=not args.no_nikkei,
+            panic_enabled=not args.no_panic,
+            panic_pos=float(args.panic_pos),
+        )
+        costs = Small3CostConfig(
+            stamp_duty_rate=float(args.stamp_duty_rate),
+            slippage_rate=float(args.slippage_rate),
+            idle_cash_annual_rate=float(args.idle_cash_rate),
+        )
+        result, ablation_df = run_small3_full_market_backtest(
+            start_date=start_date,
+            end_date=args.end_date,
+            initial_cash=args.initial_cash,
+            params=params,
+            cost_config=costs,
+            nikkei_code=args.nikkei_code,
+            fetch_nikkei=not args.no_nikkei,
+            output_dir=output_dir,
+            include_ablation=bool(args.ablation),
+        )
+        print(f"回测区间: {result.daily_returns.index.min().date()} ~ {result.daily_returns.index.max().date()} ({len(result.daily_returns)} 交易日)")
+        print(f"期末资产: {result.final_equity:,.2f} | 恐慌触发: {result.panic_trigger_dates} ({result.panic_active_days} 天) | 止盈次数: {result.take_profit_count}")
+        print(ablation_df.to_string(index=False))
+        print(f"结果已保存到: {output_dir}")
+        return result
+
     if not args.tushare_token:
         raise ValueError("请传入 --tushare-token 或设置 TUSHARE_TOKEN")
     if args.full_universe and args.codes != DEFAULT_CODES:
         raise ValueError("--full-universe 与自定义 --codes 不能同时使用")
 
+    start_date = args.start_date or DEFAULT_START_DATE
+    end_date = args.end_date or (datetime.now().astimezone().date() - timedelta(days=1)).isoformat()
+    stock_num = int(args.stock_num if args.stock_num is not None else 3)
+    max_cap = float(args.max_cap if args.max_cap is not None else 5_000.0)
+    output_dir = args.output_dir or DEFAULT_OUTPUT_DIR
+
     snapshot_codes = None if args.full_universe else args.codes
     snapshot, price_data = load_small_cap_inputs(
-        start_date=args.start_date,
-        end_date=args.end_date,
+        start_date=start_date,
+        end_date=end_date,
         sector_name=args.sector,
         codes=snapshot_codes,
         min_cap=args.min_cap,
-        max_cap=args.max_cap,
+        max_cap=max_cap,
         token=args.tushare_token,
         timeout=args.tushare_timeout,
     )
@@ -100,24 +198,30 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy:
         snapshots,
         args.initial_cash,
         strategy_params={
-            "stock_num": min(args.stock_num, len(eligible)),
+            "tranche_count": int(args.tranche_count),
+            "stock_num": min(stock_num, len(eligible)),
             "pool_num": args.pool_num,
             "min_cap": args.min_cap,
-            "max_cap": args.max_cap,
+            "max_cap": max_cap,
             "rebalance_days": args.rebalance_days,
             "market_guard": market_factors is not None,
+            "turnover_guard": market_factors is not None,
+            "drawdown_guard": False,
+            "nikkei_guard": False,
+            "panic_enabled": not args.no_panic,
+            "panic_pos": float(args.panic_pos),
             "avoid_months": (),
         },
         market_factors=market_factors,
-        backtest_start_date=args.start_date,
+        backtest_start_date=start_date,
     )
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     metrics = pd.DataFrame([strategy.evaluation.metrics | strategy.evaluation.scoring])
-    metrics.to_csv(args.output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
-    snapshot.stocks.to_csv(args.output_dir / "universe_snapshot.csv", index=False, encoding="utf-8-sig")
+    metrics.to_csv(output_dir / "performance_metrics.csv", index=False, encoding="utf-8-sig")
+    snapshot.stocks.to_csv(output_dir / "universe_snapshot.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(strategy.rebalance_history).to_json(
-        args.output_dir / "rebalance_history.json",
+        output_dir / "rebalance_history.json",
         orient="records",
         force_ascii=False,
         indent=2,
@@ -128,7 +232,7 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy:
         print(f"最后一次调仓: {strategy.rebalance_history[-1]}")
     print(f"期末资产: {strategy.broker.getvalue():,.2f}")
     print(metrics.to_string(index=False))
-    print(f"结果已保存到: {args.output_dir}")
+    print(f"结果已保存到: {output_dir}")
     return strategy
 
 

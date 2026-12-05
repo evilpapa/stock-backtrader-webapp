@@ -52,7 +52,7 @@ STRATEGY_CATALOG = {
             "backtrader", "SectorRotationStrategy", app_key="SectorRotation", app_title="行业ETF动量轮动",
         ),
         StrategyDefinition(
-            "small_cap", "小市值", "从股票池筛选小市值股票并定期换仓。",
+            "small_cap", "小市值", "主板小市值五份错峰轮动，叠加五道风控、恐慌层与逐只止盈（Small3 V03）。",
             "backtrader", "SmallCapStrategy", app_key="Small2", app_title="全市场小市值选股",
         ),
         StrategyDefinition(

@@ -1,45 +1,56 @@
-# Small2 小市值策略迁移
+# Small3 (V03) 全市场小市值策略
 
-`src/strategy/small_cap.py` 将 `qb/small2/small2.py` 迁移为 Backtrader 策略；QMT 查询与策略逻辑分离，策略不会执行网络请求或实盘下单。
+本项目已将 `small_cap` 策略从旧版 `small2` 全面升级至 [V03_README.md](V03_README.md) 规定的 **Small3 (V03)** 规格，并保持 Backtrader 策略与全市场面板回测共用同一套权威领域规则（Single Source of Truth）。
 
-## QMT 数据映射
+完整研发方案、出入核查、数据契约、消融对照与 G0–G4 回测审计见 [RESEARCH_PLAN.md](RESEARCH_PLAN.md)。
 
-| qb 数据接口         | 当前封装                          | QMT API                               |
-|---------------------|-----------------------------------|---------------------------------------|
-| A 股股票池          | `DatahubUniverseClient.stock_codes()` | `get_stock_list_in_sector("沪深A股")` |
-| 名称、上市/退市日期 | `instrument_details()`            | `get_instrument_detail`               |
-| ST 状态             | `historical_st_codes()`           | `get_his_st_data`                     |
-| 停牌状态            | `snapshot()`                      | 目标日无有效日线，或 `volume <= 0`    |
-| 流通股本            | `float_shares()`                  | `get_financial_data(Capital.CAPITAL)` |
-| 流通市值            | `snapshot()`                      | 目标收盘价 × 流通股本，单位亿元       |
-| OHLCV、成交额       | `daily_bars()`                    | `get_market_data_ex`                  |
+引入 `micro_cap_timing_plus` 微盘择时增强的 **Small4 (V04)** 预登记研究、11 组全市场实验、样本外与 2016–2019 熊市压力审计见 [V04_MICRO_TIMING_RESEARCH.md](V04_MICRO_TIMING_RESEARCH.md)。
 
-合约详情和财务表在不同 QMT 版本可能使用不同字段名。当前实现识别常见的 `OpenDate` / `ExpireDate` 与 `float_share` 等字段；未知或缺失的流通股本会生成 NaN 并在股票池过滤阶段剔除，不会伪造市值。
+## 核心架构
 
-## 迁移策略逻辑
+- **单一权威领域规则 + Backtrader 策略**：[src/strategy/small_cap.py](../../../src/strategy/small_cap.py)
+  - `Small3Params` / `Small3RiskInputs` / `Small3ExposureDecision` / `Small3State`
+  - 纯领域函数：`score_small3_pool`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
+  - `SmallCapStrategy`（Backtrader，默认执行 V03 全部规则；支持 `run_backtrader_signals` 与页面回测）
+- **全市场面板数据装配与回测引擎**：[src/utils/small_cap_panel.py](../../../src/utils/small_cap_panel.py)
+  - 复用 `data/micro_cap_timing_plus/raw/`（日线、`daily_basic.total_mv`、`stock_st`）与 `reference/`（`stock_basic`、`000852.SH`、`000300.SH`）
+  - 通过 DataHub 拉取并原子缓存日经 225 ETF（`513520.SH`，前复权）至 `data/small_cap/reference/etf_513520.SH.duckdb`
+- **统一入口与页面适配**：[src/utils/small_cap_backtest.py](../../../src/utils/small_cap_backtest.py)、[examples/small_cap.py](../../../examples/small_cap.py)、[src/frames/strategy_pages.py](../../../src/frames/strategy_pages.py)
+- **股票池快照总市值支持**：[src/utils/datahub_universe.py](../../../src/utils/datahub_universe.py)（优先使用 `total_market_cap`，兼容仅含 `float_market_cap` 的历史快照）
 
-保留 qb 版本的：
+## 运行方式
 
-- 新股、ST、停牌、退市、非主板、小/大流通市值过滤；
-- 小市值、波动、短期反转、流动性与 K 线形态 (`UBL`) 的组合评分；
-- ATR、异常成交额、涨跌停和价格过滤；
-- 定期等权调仓及 `avoid_months` 清仓；
-- NHNL、相对强弱、涨停数同时恶化时的市场降仓。
+### 1. 全市场 V03 面板回测与消融对照（推荐研究入口）
 
-市场门控中的 `nhnl`、`limit_up_count` 需要通过 `market_factors` 按日期传入。原 qb 快照使用本地运行时 CSV；本项目不以不完整的 QMT 数据推测 NHNL，因此没有提供隐式计算。
+```bash
+uv run python examples/small_cap.py --mode panel --start-date 2019-06-25 --end-date 2026-10-23 --ablation
+```
 
-## 回测防前视
+输出目录默认 `examples/small_cap/v03_panel/`，包含 `performance_metrics.csv`、`ablation_metrics.csv`、`daily_returns.csv`、`cumulative_returns.csv`、`drawdowns.csv`、`risk_log.csv`、`rebalance_history.json` 和 `manifest.json`。
 
-使用 `build_small_cap_snapshots()` 在每个调仓日构建 `StockUniverseSnapshot`；将这些快照传给 `run_small_cap_backtest()`。`Small2Strategy` 只会选择当前日期或更早的最近快照，避免使用未来的 ST、上市状态、流通股本和市值。
+### 2. V04 微盘择时增强全市场预登记研究（11 组对照 + Dev/OOS 切分）
 
-`prepare_small_cap_price_data()` 需要拉取快照覆盖股票与中证 1000 (`000852.SH`)、沪深 300 (`000300.SH`) 的日线，并保留 QMT 的 `amount` 字段。
+```bash
+uv run python examples/small_cap.py --mode v4-research --start-date 2019-06-25 --end-date 2026-10-23
+```
 
-页面和 CLI 使用 `load_small_cap_inputs()` 取得起点快照及行情。该入口先筛选合格候选，
-再下载候选与市场指数的预热数据，并在结束时关闭 `DatahubUniverseClient`。
-逐期构建快照或自行准备行情时，创建客户端的调用方负责关闭它。
+输出目录默认 `examples/small_cap/v04_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
 
-## 重要限制
+### 3. Backtrader 冒烟/自定义标的回测
 
-- 全市场每日请求量较大。应将 `build_small_cap_snapshots()` 的产物在本地缓存为 Parquet/CSV，而非对每次页面刷新重抓。
-- `get_his_st_data` 逐股票 RPC 成本高；生产使用建议在 QMT 端增加批量 ST 查询白名单后替换该调用。
-- 策略仅用于回测研究；没有接入实盘委托路径。
+```bash
+uv run python examples/small_cap.py --mode backtrader
+```
+
+### 4. 单元测试与架构检查
+
+```bash
+uv run python -m pytest -q tests/small_cap_test.py tests/architecture_test.py
+```
+
+## 重要限制与口径说明
+
+- **无前视保证**：所有选股池过滤、总市值排序、四因子打分、五道常规风控与恐慌层仅读取 `T-1` 及更早收盘数据；账户峰值仅在 `15:01` 收盘后更新。
+- **日频近似**：`14:54` 逐只止盈与 `14:55` 调仓在日频面板中以当日 `high`/`close`/`pct_chg` 代理，不代表真实盘口排队或逐笔冲击；当日停牌与涨跌停不可买/不可卖约束默认开启。
+- **数据覆盖**：本地全市场日线/指数共同截止日为 `2026-10-23`（较 `V03_README.md` 的 `2026-11-17` 少 17 个交易日）。
+- **风险与实盘边界**：策略仅用于回测与目标生成研究，不自动发送实盘委托；恐慌层样本极少（6.5 年仅 1 次事件、3 个生效交易日），且 2026 年截至 10-23 收益为负，须谨慎对待统计外推。

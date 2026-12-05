@@ -7,7 +7,13 @@ import numpy as np
 import pandas as pd
 
 from examples import micro_cap_timing_plus as micro_cap_cli
-from src.strategy.micro_cap_timing_plus import MicroCapTimingParams, backtest, build_positions, performance
+from src.strategy.micro_cap_timing_plus import (
+    MicroCapTimingParams,
+    backtest,
+    build_position_states,
+    build_positions,
+    performance,
+)
 from src.utils import research_strategy_backtest
 
 
@@ -45,6 +51,36 @@ class MicroCapTimingPlusTest(unittest.TestCase):
     def test_performance_max_drawdown(self) -> None:
         metrics = performance(pd.Series([0.1, -0.5, 0.1]))
         self.assertAlmostEqual(metrics["最大回撤"], 0.5)
+
+    def test_trend_exit_buffer_and_confirm_days_hysteresis(self) -> None:
+        dates = pd.bdate_range("2020-01-01", periods=8)
+        # ma 恒为 100；第 1 日上穿入场，第 2 日跌至 99.5 (未超 1% 缓冲)，第 3 日跌至 98.5 (跌破 1% 缓冲)
+        frame = pd.DataFrame(
+            {
+                "close": [99.0, 101.0, 99.5, 98.5, 99.8, 100.5, 99.5, 99.2],
+                "ma": [100.0] * 8,
+                "bottom": [False] * 8,
+                "crisis": [False] * 8,
+                "top": [False] * 8,
+            },
+            index=dates,
+        )
+        pos_buf = build_positions(
+            frame, MicroCapTimingParams(trend_exit_buffer=0.01, trend_exit_confirm_days=1),
+            use_bottom=False, use_top=False,
+        )
+        # 第 2 日 99.5 保持持有；第 3 日 98.5 < 99.0 退出；第 5 日 100.5 > 100 重进；第 6/7 日 99.5/99.2 >= 99.0 维持
+        self.assertEqual(pos_buf.tolist(), [0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+
+        pos_2d = build_positions(
+            frame, MicroCapTimingParams(trend_exit_buffer=0.0, trend_exit_confirm_days=2),
+            use_bottom=False, use_top=False,
+        )
+        # 第 2 日首次 <= 100 仍持有；第 3 日连续第 2 天 <= 100 退出；第 5 日重进；第 6 日首次 <= 100 持有；第 7 日连续第 2 天退出
+        self.assertEqual(pos_2d.tolist(), [0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0])
+
+        states = build_position_states(frame, MicroCapTimingParams(), use_bottom=False, use_top=False)
+        self.assertEqual(states["position"].tolist(), [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
 
 
 def test_micro_cap_cli_and_service_preserve_csv_encoding_and_content(tmp_path, monkeypatch):

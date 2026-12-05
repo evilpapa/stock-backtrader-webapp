@@ -1,30 +1,49 @@
-"""Small2 的 Tushare 数据装配与 Backtrader 回测入口。"""
+"""Small3 (V03) 小市值策略数据装配、Backtrader 回测与全市场面板回测入口。"""
 
 from __future__ import annotations
 
 import json
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import backtrader as bt
+import numpy as np
 import pandas as pd
 
 from src.atomic_file import atomic_file_batch
-from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
-from src.strategy.small_cap import SmallCapPandasData, SmallCapStrategy
+from src.execution_targets import TargetPortfolio, write_targets
+from src.strategy.small_cap import Small3Params, SmallCapPandasData, SmallCapStrategy
 from src.strategy_evaluation import drawdown_from_nav, evaluate_returns
+from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
 from src.utils.commission import ChinaStockCommission
 from src.utils.schemas import DataSourceParams
 
 from .datahub_universe import DatahubUniverseClient, StockUniverseSnapshot
+from .small_cap_panel import (
+	DEFAULT_NIKKEI_CODE,
+	DEFAULT_RAW_DATA_DIR,
+	DEFAULT_SMALL_CAP_DATA_DIR,
+	Small3CostConfig,
+	Small3MarketData,
+	Small3PanelResult,
+	compute_market_risk_table,
+	compute_micro_timing_signals,
+	compute_micro_timing_table,
+	load_small3_market_data,
+	precompute_small3_selection,
+	run_small3_panel_backtest,
+)
+from src.strategy.micro_cap_timing_plus import MicroCapTimingParams
 
-STRATEGY_NAME = "小市值策略(Small2)"
+STRATEGY_NAME = "小市值策略(Small3)"
+LEGACY_STRATEGY_NAMES = (STRATEGY_NAME, "小市值策略(Small2)")
 DEFAULT_CODES = ["000001.SZ", "600000.SH", "600036.SH", "600016.SH", "000651.SZ"]
 DEFAULT_OUTPUT_DIR = Path("examples") / "small_cap"
 DEFAULT_START_DATE = "2026-05-06"
+DEFAULT_V03_START_DATE = "2019-06-25"
 
 
 @dataclass(frozen=True)
@@ -144,20 +163,24 @@ def run_small_cap_backtest(
 
 
 def _format_rebalance_records(records: list[dict]) -> pd.DataFrame:
-    """将 Small2 调仓记录格式化为展示表格。"""
+    """将 Small3/Small2 调仓记录格式化为展示表格。"""
     rows = []
     for item in records:
         if not isinstance(item, dict):
             continue
         selected = item.get("selected_names") or []
-        rows.append(
-            {
-                "调仓日期": str(item.get("date", "")),
-                "持仓数量": len(selected),
-                "入选标的": ", ".join(str(code) for code in selected),
-                "目标仓位": item.get("exposure"),
-            }
-        )
+        row: dict[str, Any] = {
+            "调仓日期": str(item.get("date", "")),
+            "持仓数量": len(selected),
+            "入选标的": ", ".join(str(code) for code in selected),
+            "目标仓位": item.get("exposure"),
+        }
+        if "mode" in item:
+            row["仓位模式"] = item.get("mode")
+        if "take_profit_exits" in item:
+            tp = item.get("take_profit_exits") or []
+            row["止盈卖出数"] = len(tp) if isinstance(tp, (list, tuple, set)) else tp
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -219,17 +242,20 @@ def run_small_cap_page_backtest(
     sector_name: str = "沪深A股",
     stock_num: int = 3,
     pool_num: int = 100,
-    rebalance_days: int = 10,
+    rebalance_days: int = 1,
+    tranche_count: int = 5,
     min_cap: float = 5.0,
     max_cap: float = 5_000.0,
     listing_days: int = SmallCapStrategy.params.listing_days,
     avoid_months: tuple[int, ...] = (),
+    panic_enabled: bool = True,
+    take_profit_enabled: bool = True,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     data_source_params: DataSourceParams | None = None,
     price_data: dict[str, pd.DataFrame] | None = None,
     snapshots: dict[pd.Timestamp, StockUniverseSnapshot] | None = None,
 ) -> SmallCapFrames:
-    """运行 Small2 小市值回测并输出可供 Streamlit 展示与复用的完整结果表。"""
+    """运行 Small3 小市值回测并输出可供 Streamlit 展示与复用的完整结果表。"""
     end_str = end_date or pd.Timestamp.today().strftime("%Y-%m-%d")
     if snapshots is None:
         token = (data_source_params.tushare_token if data_source_params else "").strip() or None
@@ -262,6 +288,7 @@ def run_small_cap_page_backtest(
         snapshots,
         initial_cash,
         strategy_params={
+            "tranche_count": int(tranche_count),
             "stock_num": min(int(stock_num), max(len(eligible), 1)),
             "pool_num": int(pool_num),
             "min_cap": float(min_cap),
@@ -269,6 +296,11 @@ def run_small_cap_page_backtest(
             "listing_days": int(listing_days),
             "rebalance_days": int(rebalance_days),
             "market_guard": False,
+            "turnover_guard": False,
+            "drawdown_guard": False,
+            "nikkei_guard": False,
+            "panic_enabled": bool(panic_enabled),
+            "take_profit_enabled": bool(take_profit_enabled),
             "avoid_months": avoid_months,
         },
         backtest_start_date=start_date,
@@ -316,3 +348,605 @@ def run_small_cap_page_backtest(
         universe_snapshot=snapshot.stocks,
         rebalance_history=rebalance_df,
     )
+
+
+def _panel_metrics_row(name: str, result: Small3PanelResult) -> dict[str, Any]:
+    return (
+        {"策略": name}
+        | build_return_metrics(result.daily_returns)
+        | {
+            "期末资产": result.final_equity,
+            "日均双边换手": result.avg_daily_turnover,
+            "恐慌触发次数": len(result.panic_trigger_dates),
+            "恐慌生效交易日": result.panic_active_days,
+            "止盈卖出次": result.take_profit_count,
+            "累计佣金": result.total_commission,
+            "累计印花税": result.total_stamp_duty,
+            "累计滑点": result.total_slippage,
+        }
+    )
+
+
+def run_small3_full_market_backtest(
+    *,
+    start_date: str = DEFAULT_V03_START_DATE,
+    end_date: str | None = None,
+    initial_cash: float = 1_000_000.0,
+    params: Small3Params | None = None,
+    cost_config: Small3CostConfig | None = None,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
+    nikkei_code: str = DEFAULT_NIKKEI_CODE,
+    fetch_nikkei: bool = True,
+    refresh_nikkei: bool = False,
+    output_dir: Path | None = None,
+    market_data: Small3MarketData | None = None,
+    include_ablation: bool = False,
+) -> tuple[Small3PanelResult, pd.DataFrame]:
+    """在本地全市场面板上运行 Small3 (V03) 回测，可选同时运行消融对照并原子发布产物。"""
+    p = params or Small3Params()
+    costs = cost_config or Small3CostConfig()
+    data = market_data or load_small3_market_data(
+        raw_data_dir=raw_data_dir,
+        small_cap_data_dir=small_cap_data_dir,
+        nikkei_code=nikkei_code,
+        fetch_nikkei=fetch_nikkei,
+        refresh_nikkei=refresh_nikkei,
+    )
+    risk_table = compute_market_risk_table(data, p)
+    selection_map = precompute_small3_selection(data, p, start_date=start_date, end_date=end_date)
+    main_result = run_small3_panel_backtest(
+        data,
+        start_date=start_date,
+        end_date=end_date,
+        initial_cash=initial_cash,
+        params=p,
+        cost_config=costs,
+        precomputed_risk=risk_table,
+        precomputed_selection=selection_map,
+    )
+
+    ablation_rows = [_panel_metrics_row("V03现役(恐慌满仓)", main_result)]
+    if include_ablation:
+        variants = [
+            ("去掉恐慌层", replace(p, panic_enabled=False)),
+            ("恐慌层半仓", replace(p, panic_enabled=True, panic_pos=0.50)),
+            ("去掉逐只止盈", replace(p, take_profit_enabled=False)),
+            ("去掉日经闸门", replace(p, nikkei_guard=False)),
+            ("去掉成交额风控", replace(p, turnover_guard=False)),
+            ("去掉小盘回撤风控", replace(p, drawdown_guard=False)),
+            ("去掉市场风控", replace(p, market_guard=False)),
+            ("去掉月份回避", replace(p, avoid_months=())),
+            ("单份日调(无五份错峰)", replace(p, tranche_count=1, max_daily_add=0.0)),
+            ("无风控纯选股基线", replace(
+                p,
+                market_guard=False,
+                turnover_guard=False,
+                drawdown_guard=False,
+                nikkei_guard=False,
+                avoid_months=(),
+                panic_enabled=False,
+                take_profit_enabled=False,
+            )),
+        ]
+        for label, variant_params in variants:
+            var_res = run_small3_panel_backtest(
+                data,
+                start_date=start_date,
+                end_date=end_date,
+                initial_cash=initial_cash,
+                params=variant_params,
+                cost_config=costs,
+                precomputed_risk=risk_table,
+                precomputed_selection=selection_map,
+            )
+            ablation_rows.append(_panel_metrics_row(label, var_res))
+
+    ablation_df = pd.DataFrame(ablation_rows)
+
+    if output_dir is not None:
+        date_labels = main_result.daily_returns.index.strftime("%Y-%m-%d")
+        metrics_df = pd.DataFrame([_panel_metrics_row(STRATEGY_NAME, main_result)])
+        returns_df = pd.DataFrame({"Date": date_labels, STRATEGY_NAME: main_result.daily_returns.values})
+        cumulative_df = pd.DataFrame({"Date": date_labels, STRATEGY_NAME: main_result.nav.values})
+        drawdown_df = pd.DataFrame({"Date": date_labels, STRATEGY_NAME: main_result.drawdown.values})
+        manifest = {
+            "start_date": str(date_labels[0]),
+            "end_date": str(date_labels[-1]),
+            "trading_days": len(date_labels),
+            "initial_cash": initial_cash,
+            "data_sources": data.data_sources,
+            "panic_trigger_dates": main_result.panic_trigger_dates,
+            "panic_active_days": main_result.panic_active_days,
+            "take_profit_count": main_result.take_profit_count,
+            "cost_config": {
+                "commission_rate": costs.commission_rate,
+                "min_commission": costs.min_commission,
+                "stamp_duty_rate": costs.stamp_duty_rate,
+                "slippage_rate": costs.slippage_rate,
+                "idle_cash_annual_rate": costs.idle_cash_annual_rate,
+                "enforce_tradability": costs.enforce_tradability,
+            },
+        }
+        with atomic_file_batch(output_dir) as batch:
+            main_result.risk_log.to_csv(batch.path("risk_log.csv"), index=False, encoding="utf-8-sig")
+            ablation_df.to_csv(batch.path("ablation_metrics.csv"), index=False, encoding="utf-8-sig")
+            batch.path("manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            pd.DataFrame(main_result.rebalance_history).to_json(
+                batch.path("rebalance_history.json"),
+                orient="records",
+                force_ascii=False,
+                indent=2,
+            )
+            drawdown_df.to_csv(batch.path("drawdowns.csv"), index=False, encoding="utf-8-sig")
+            returns_df.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+            cumulative_df.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+            metrics_df.to_csv(batch.path("performance_metrics.csv"), index=False, encoding="utf-8-sig")
+
+    return main_result, ablation_df
+
+
+@dataclass(frozen=True)
+class Small4ArmSpec:
+    """V04 微盘择时增强研究单个预登记实验臂定义。"""
+
+    arm_id: str
+    group: str
+    description: str
+    params: Small3Params
+    use_bottom: bool = True
+    use_top: bool = False
+
+
+def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
+    """返回预登记的 Small4 (V04) 全部对照与融合实验臂（零事后调参）。"""
+    p = base_params or Small3Params()
+    return [
+        Small4ArmSpec("V03_Base", "基准", "V03 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
+        Small4ArmSpec(
+            "V03_NoGuard",
+            "纯选股",
+            "无风控无止盈纯五份选股基线",
+            replace(
+                p,
+                market_guard=False,
+                turnover_guard=False,
+                drawdown_guard=False,
+                nikkei_guard=False,
+                avoid_months=(),
+                panic_enabled=False,
+                take_profit_enabled=False,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        # Group A: 叠加门控（V03 + micro_cap_timing_plus）
+        Small4ArmSpec(
+            "V04_A1_HardGate_MA15Bottom",
+            "A_叠加门控",
+            "V03 + 微盘择时(MA15+底部)硬门控(0%)",
+            replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.0),
+            use_bottom=True,
+            use_top=False,
+        ),
+        Small4ArmSpec(
+            "V04_A2_HardGate_FullPlus",
+            "A_叠加门控",
+            "V03 + 微盘择时(MA15+底部+顶部)硬门控(0%)",
+            replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.0),
+            use_bottom=True,
+            use_top=True,
+        ),
+        Small4ArmSpec(
+            "V04_A3_SoftGate50_MA15Bottom",
+            "A_叠加门控",
+            "V03 + 微盘择时(MA15+底部)软缩放(50%)",
+            replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.50),
+            use_bottom=True,
+            use_top=False,
+        ),
+        Small4ArmSpec(
+            "V04_A4_SoftGate50_BottomBoost",
+            "A_叠加门控",
+            "V03 + 微盘择时软缩放(50%) + 底部联合接管/免爬坡",
+            replace(
+                p,
+                micro_timing_enabled=True,
+                micro_timing_off_pos=0.50,
+                micro_bottom_panic_mode="union",
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        # Group B: 恐慌/底部抄底升级（保留 V03 五道常规风控）
+        Small4ArmSpec(
+            "V04_B1_MicroBottomReplacePanic",
+            "B_底部替换恐慌",
+            "保留 V03 五道风控，以微盘底部/危机通道替换 V03 恐慌层",
+            replace(
+                p,
+                micro_timing_enabled=False,
+                micro_bottom_panic_mode="replace",
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        Small4ArmSpec(
+            "V04_B2_MicroBottomUnionPanic",
+            "B_底部替换恐慌",
+            "保留 V03 五道风控，微盘底部与 V03 恐慌层联合接管+免爬坡",
+            replace(
+                p,
+                micro_timing_enabled=False,
+                micro_bottom_panic_mode="union",
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        # Group C: 简化/替代 V03 风控
+        Small4ArmSpec(
+            "V04_C1_ReplaceGuards_KeepMonth",
+            "C_替代简化",
+            "保留1/4月回避+止盈，微盘(MA15+底部)替代其余四道风控与恐慌层",
+            replace(
+                p,
+                market_guard=False,
+                turnover_guard=False,
+                drawdown_guard=False,
+                nikkei_guard=False,
+                panic_enabled=False,
+                micro_timing_enabled=True,
+                micro_timing_off_pos=0.0,
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        Small4ArmSpec(
+            "V04_C2_PureMicroTiming_NoMonth",
+            "C_替代简化",
+            "移除全部五道风控(含1/4月)与恐慌层，纯微盘(MA15+底部)择时",
+            replace(
+                p,
+                market_guard=False,
+                turnover_guard=False,
+                drawdown_guard=False,
+                nikkei_guard=False,
+                avoid_months=(),
+                panic_enabled=False,
+                micro_timing_enabled=True,
+                micro_timing_off_pos=0.0,
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+        Small4ArmSpec(
+            "V04_C3_ReplaceLagGuards_Soft50",
+            "C_替代简化",
+            "保留月度/日经/成交额风控，以微盘软缩放(50%)+底部替代市场与滞后回撤风控",
+            replace(
+                p,
+                market_guard=False,
+                drawdown_guard=False,
+                micro_timing_enabled=True,
+                micro_timing_off_pos=0.50,
+                micro_bottom_panic_mode="union",
+                micro_bottom_bypass_ramp=True,
+            ),
+            use_bottom=True,
+            use_top=False,
+        ),
+    ]
+
+
+@dataclass(frozen=True)
+class Small4ResearchBundle:
+    """V04 预登记全市场研究输出集合。"""
+
+    comparison: pd.DataFrame
+    split_metrics: pd.DataFrame
+    yearly_returns: pd.DataFrame
+    daily_returns: pd.DataFrame
+    cumulative_returns: pd.DataFrame
+    results: dict[str, Small3PanelResult]
+    micro_signals: pd.DataFrame
+
+
+def _summarize_slice_row(arm_id: str, segment: str, returns: pd.Series) -> dict[str, Any]:
+    clean = returns.dropna()
+    metrics = build_return_metrics(clean)
+    return {"实验臂": arm_id, "区间": segment, "交易日数": len(clean)} | metrics
+
+
+def run_small4_timing_research(
+    *,
+    start_date: str = DEFAULT_V03_START_DATE,
+    end_date: str | None = None,
+    split_date: str = "2024-01-01",
+    initial_cash: float = 1_000_000.0,
+    base_params: Small3Params | None = None,
+    timing_params: MicroCapTimingParams | None = None,
+    cost_config: Small3CostConfig | None = None,
+    arms: list[Small4ArmSpec] | None = None,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
+    nikkei_code: str = DEFAULT_NIKKEI_CODE,
+    fetch_nikkei: bool = True,
+    refresh_nikkei: bool = False,
+    load_start: str = "2018-01-01",
+    micro_size: int = 400,
+    micro_min_listed_days: int = 60,
+    output_dir: Path | None = None,
+    market_data: Small3MarketData | None = None,
+) -> Small4ResearchBundle:
+    """运行 Small4 (V04) 预登记实验矩阵（含全区间、Dev/OOS 切分与逐年收益）并原子落盘。"""
+    p = base_params or Small3Params()
+    tp = timing_params or MicroCapTimingParams()
+    costs = cost_config or Small3CostConfig()
+    spec_list = arms or build_v04_experiment_arms(p)
+
+    data = market_data or load_small3_market_data(
+        raw_data_dir=raw_data_dir,
+        small_cap_data_dir=small_cap_data_dir,
+        load_start=load_start,
+        nikkei_code=nikkei_code,
+        fetch_nikkei=fetch_nikkei,
+        refresh_nikkei=refresh_nikkei,
+        include_micro_timing=True,
+    )
+    risk_table = compute_market_risk_table(data, p)
+    selection_map = precompute_small3_selection(data, p, start_date=start_date, end_date=end_date)
+    _, micro_signals = compute_micro_timing_signals(
+        data, timing_params=tp, size=micro_size, min_listed_days=micro_min_listed_days
+    )
+    micro_tables: dict[tuple[bool, bool], pd.DataFrame] = {}
+    for spec in spec_list:
+        key = (spec.use_bottom, spec.use_top)
+        if key not in micro_tables:
+            micro_tables[key] = compute_micro_timing_table(
+                data,
+                timing_params=tp,
+                size=micro_size,
+                min_listed_days=micro_min_listed_days,
+                use_bottom=spec.use_bottom,
+                use_top=spec.use_top,
+                precomputed_signals=micro_signals,
+            )
+
+    split_ts = pd.Timestamp(split_date).normalize()
+    results: dict[str, Small3PanelResult] = {}
+    comp_rows: list[dict[str, Any]] = []
+    split_rows: list[dict[str, Any]] = []
+    ret_map: dict[str, pd.Series] = {}
+    nav_map: dict[str, pd.Series] = {}
+
+    for spec in spec_list:
+        micro_table = micro_tables[(spec.use_bottom, spec.use_top)]
+        res = run_small3_panel_backtest(
+            data,
+            start_date=start_date,
+            end_date=end_date,
+            initial_cash=initial_cash,
+            params=spec.params,
+            cost_config=costs,
+            precomputed_risk=risk_table,
+            precomputed_micro_timing=micro_table,
+            precomputed_selection=selection_map,
+        )
+        results[spec.arm_id] = res
+        ret_map[spec.arm_id] = res.daily_returns
+        nav_map[spec.arm_id] = res.nav
+        avg_exp = float(res.risk_log["actual_exposure"].mean()) if not res.risk_log.empty else 0.0
+        empty_days = int((res.risk_log["target_exposure"] <= 0.0).sum()) if not res.risk_log.empty else 0
+        micro_boost_days = int((res.risk_log["mode"] == "micro_bottom_boost").sum()) if not res.risk_log.empty else 0
+        comp_rows.append(
+            {
+                "实验臂": spec.arm_id,
+                "分组": spec.group,
+                "说明": spec.description,
+            }
+            | build_return_metrics(res.daily_returns)
+            | {
+                "期末资产": res.final_equity,
+                "平均实际仓位": avg_exp,
+                "空仓天数": empty_days,
+                "日均双边换手": res.avg_daily_turnover,
+                "抄底接管次数": len(res.panic_trigger_dates),
+                "抄底接管日数": res.panic_active_days,
+                "底部免爬坡日数": micro_boost_days,
+                "止盈次数": res.take_profit_count,
+                "总摩擦成本": res.total_commission + res.total_stamp_duty + res.total_slippage,
+            }
+        )
+        dev_ret = res.daily_returns.loc[res.daily_returns.index < split_ts]
+        oos_ret = res.daily_returns.loc[res.daily_returns.index >= split_ts]
+        if len(dev_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"Dev(<{split_ts.strftime('%Y-%m-%d')})", dev_ret))
+        if len(oos_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_ret))
+
+    comparison = pd.DataFrame(comp_rows)
+    split_metrics = pd.DataFrame(split_rows)
+    daily_returns = pd.DataFrame(ret_map)
+    cumulative_returns = pd.DataFrame(nav_map)
+    yearly_returns = (
+        daily_returns.groupby(daily_returns.index.year)
+        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
+        .rename_axis("年份")
+        .reset_index()
+    )
+
+    if output_dir is not None:
+        date_labels = daily_returns.index.strftime("%Y-%m-%d")
+        ret_export = daily_returns.copy()
+        ret_export.insert(0, "Date", date_labels)
+        nav_export = cumulative_returns.copy()
+        nav_export.insert(0, "Date", date_labels)
+
+        sig_window = micro_signals.loc[daily_returns.index.min() : daily_returns.index.max()]
+        manifest = {
+            "version": "V04",
+            "start_date": str(date_labels[0]),
+            "end_date": str(date_labels[-1]),
+            "split_date": split_ts.strftime("%Y-%m-%d"),
+            "trading_days": len(date_labels),
+            "initial_cash": initial_cash,
+            "micro_index_config": {"size": micro_size, "min_listed_days": micro_min_listed_days},
+            "micro_signal_counts": {
+                "bottom_days": int(sig_window["bottom"].sum()),
+                "crisis_days": int(sig_window["crisis"].sum()),
+                "top_days": int(sig_window["top"].sum()),
+                "ma_on_ratio": float((sig_window["close"] > sig_window["ma"]).mean()),
+                "bottom_dates": sig_window.index[sig_window["bottom"]].strftime("%Y-%m-%d").tolist(),
+                "crisis_dates": sig_window.index[sig_window["crisis"]].strftime("%Y-%m-%d").tolist(),
+            },
+            "data_sources": data.data_sources,
+            "cost_config": {
+                "commission_rate": costs.commission_rate,
+                "min_commission": costs.min_commission,
+                "stamp_duty_rate": costs.stamp_duty_rate,
+                "slippage_rate": costs.slippage_rate,
+                "idle_cash_annual_rate": costs.idle_cash_annual_rate,
+                "enforce_tradability": costs.enforce_tradability,
+            },
+            "arm_triggers": {
+                arm_id: {
+                    "panic_trigger_dates": res.panic_trigger_dates,
+                    "panic_active_days": res.panic_active_days,
+                }
+                for arm_id, res in results.items()
+            },
+        }
+        with atomic_file_batch(output_dir) as batch:
+            split_metrics.to_csv(batch.path("split_metrics.csv"), index=False, encoding="utf-8-sig")
+            yearly_returns.to_csv(batch.path("yearly_returns.csv"), index=False, encoding="utf-8-sig")
+            ret_export.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+            nav_export.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+            batch.path("manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
+
+    return Small4ResearchBundle(
+        comparison=comparison,
+        split_metrics=split_metrics,
+        yearly_returns=yearly_returns,
+        daily_returns=daily_returns,
+        cumulative_returns=cumulative_returns,
+        results=results,
+        micro_signals=micro_signals,
+    )
+
+
+def export_small_cap_panel_targets(
+    result: Small3PanelResult,
+    output_path: str | Path,
+    *,
+    strategy_id: str = "small_cap",
+    use_pre_open_weights: bool = True,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pd.DataFrame:
+    """将全市场面板回测的 T-1 决策目标权重导出为公共执行引擎可回放的 ``targets.csv``。
+
+    默认导出 ``pre_open_target_weights_by_name``（剔除 T 日 14:54 盘中止盈前的严格 T-1 盘前目标），
+    以满足公共交易契约 ``signal_date < trade_date`` 且零日内前视。
+    """
+    portfolios: list[TargetPortfolio] = []
+    start_ts = pd.Timestamp(start_date).normalize() if start_date else None
+    end_ts = pd.Timestamp(end_date).normalize() if end_date else None
+    for item in result.rebalance_history:
+        trade_day = str(item["date"])
+        trade_ts = pd.Timestamp(trade_day).normalize()
+        if start_ts is not None and trade_ts < start_ts:
+            continue
+        if end_ts is not None and trade_ts > end_ts:
+            continue
+        signal_day = str(item.get("signal_date", ""))
+        if not signal_day:
+            raise ValueError(f"调仓记录缺少 signal_date: {trade_day}")
+        raw_weights = (
+            item.get("pre_open_target_weights_by_name")
+            if use_pre_open_weights and "pre_open_target_weights_by_name" in item
+            else item.get("target_weights_by_name", {})
+        )
+        cleaned = {str(code): float(w) for code, w in (raw_weights or {}).items() if float(w) > 0.0}
+        portfolios.append(TargetPortfolio(strategy_id, signal_day, trade_day, cleaned))
+    return write_targets(portfolios, output_path)
+
+
+def blend_sleeve_returns(
+    returns_a: pd.Series,
+    returns_b: pd.Series,
+    *,
+    weight_a: float = 0.50,
+    rebalance_freq: str | None = None,
+    rebalance_cost_rate: float = 0.0015,
+) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
+    """在独立子账本或定期再平衡口径下合成双策略资金组合日收益与净值。
+
+    - ``rebalance_freq=None``：完全独立子账本（初始按 ``weight_a`` / ``1-weight_a`` 分配，无跨账本划转成本）。
+    - ``rebalance_freq="QE"`` 或 ``"YE"``：每季末/年末收盘后将双账本再平衡回目标比例，按双边划转金额计提
+      ``rebalance_cost_rate``（模拟跨账本调仓摩擦）。
+    """
+    if not (0.0 <= weight_a <= 1.0):
+        raise ValueError("weight_a 必须在 [0, 1] 内")
+    if rebalance_freq not in (None, "ME", "QE", "YE"):
+        raise ValueError(f"不支持的 rebalance_freq: {rebalance_freq}")
+    aligned = pd.concat([returns_a.rename("a"), returns_b.rename("b")], axis=1).dropna()
+    if aligned.empty:
+        raise ValueError("双策略共同日期为空")
+
+    dates = aligned.index
+    ra = aligned["a"].to_numpy(dtype=float)
+    rb = aligned["b"].to_numpy(dtype=float)
+
+    rebal_flags = np.zeros(len(dates), dtype=bool)
+    if rebalance_freq is not None:
+        if rebalance_freq == "ME":
+            keys = dates.to_period("M")
+        elif rebalance_freq == "QE":
+            keys = dates.to_period("Q")
+        else:
+            keys = dates.to_period("Y")
+        for idx in range(len(dates) - 1):
+            if keys[idx] != keys[idx + 1]:
+                rebal_flags[idx] = True
+
+    eq_a = float(weight_a)
+    eq_b = 1.0 - float(weight_a)
+    nav_vals = np.empty(len(dates), dtype=float)
+    w_a_hist = np.empty(len(dates), dtype=float)
+    w_b_hist = np.empty(len(dates), dtype=float)
+    transfer_hist = np.zeros(len(dates), dtype=float)
+
+    for idx in range(len(dates)):
+        eq_a *= 1.0 + ra[idx]
+        eq_b *= 1.0 + rb[idx]
+        total = eq_a + eq_b
+        if rebal_flags[idx] and total > 0.0:
+            tgt_a = total * weight_a
+            transfer = abs(tgt_a - eq_a)
+            cost = 2.0 * transfer * rebalance_cost_rate
+            total_after = max(0.0, total - cost)
+            eq_a = total_after * weight_a
+            eq_b = total_after * (1.0 - weight_a)
+            total = eq_a + eq_b
+            transfer_hist[idx] = transfer / (total + cost) if (total + cost) > 0.0 else 0.0
+        nav_vals[idx] = total
+        w_a_hist[idx] = eq_a / total if total > 0.0 else 0.0
+        w_b_hist[idx] = eq_b / total if total > 0.0 else 0.0
+
+    nav = pd.Series(nav_vals, index=dates, name="nav")
+    daily_returns = nav.pct_change().fillna(nav.iloc[0] - 1.0).rename("blended_return")
+    log = pd.DataFrame(
+        {"weight_a": w_a_hist, "weight_b": w_b_hist, "rebalance_transfer_pct": transfer_hist},
+        index=dates,
+    )
+    return daily_returns, nav, log

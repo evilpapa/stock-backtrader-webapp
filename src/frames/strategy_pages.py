@@ -127,18 +127,21 @@ def _render_optional_tabs(named_frames: list[tuple[str, pd.DataFrame]]) -> None:
 
 
 def render_small_cap_page() -> None:
-	"""渲染 Small2 小市值选股策略配置、回测触发与结果展示页面。"""
-	st.subheader("Small2 小市值选股策略")
-	st.sidebar.markdown("# Small2 Config")
+	"""渲染 Small3 (V03) 小市值五份错峰轮动策略配置、回测触发与结果展示页面。"""
+	st.subheader("Small3 (V03) 小市值五份错峰选股策略")
+	st.sidebar.markdown("# Small3 (V03) Config")
 	data_source_params = market_data_source_ui("Small2")
-	start_date = st.sidebar.date_input("Small2 start date", datetime.date.fromisoformat(SMALL_CAP_START_DATE))
-	end_date = st.sidebar.date_input("Small2 end date", datetime.date.today())
-	initial_cash = st.sidebar.number_input("Small2 initial cash", min_value=10000.0, value=1_000_000.0, step=100000.0)
-	stock_num = st.sidebar.number_input("stock_num (持仓数)", min_value=1, max_value=100, value=3, step=1)
+	start_date = st.sidebar.date_input("Small3 start date", datetime.date.fromisoformat(SMALL_CAP_START_DATE))
+	end_date = st.sidebar.date_input("Small3 end date", datetime.date.today())
+	initial_cash = st.sidebar.number_input("Small3 initial cash", min_value=10000.0, value=1_000_000.0, step=100000.0)
+	tranche_count = st.sidebar.number_input("tranche_count (错峰份数)", min_value=1, max_value=10, value=5, step=1)
+	stock_num = st.sidebar.number_input("stock_num (每份持仓数)", min_value=1, max_value=100, value=3, step=1)
 	pool_num = st.sidebar.number_input("pool_num (候选池上限)", min_value=10, max_value=500, value=100, step=10)
-	rebalance_days = st.sidebar.number_input("rebalance_days (调仓间隔)", min_value=1, max_value=60, value=10, step=1)
-	min_cap = st.sidebar.number_input("min_cap (流通市值下限/亿)", min_value=0.0, value=5.0, step=1.0)
-	max_cap = st.sidebar.number_input("max_cap (流通市值上限/亿)", min_value=10.0, value=5000.0, step=50.0)
+	rebalance_days = st.sidebar.number_input("rebalance_days (调仓间隔)", min_value=1, max_value=60, value=1, step=1)
+	min_cap = st.sidebar.number_input("min_cap (总市值下限/亿)", min_value=0.0, value=5.0, step=1.0)
+	max_cap = st.sidebar.number_input("max_cap (总市值上限/亿)", min_value=10.0, value=5000.0, step=50.0)
+	panic_enabled = st.sidebar.checkbox("启用恐慌层（深跌大阳满仓）", value=True)
+	take_profit_enabled = st.sidebar.checkbox("启用 14:54 逐只止盈", value=True)
 	sector_name = st.sidebar.text_input("sector (全市场板块名)", value="沪深A股")
 	full_universe = st.sidebar.checkbox("使用完整沪深A股股票池（耗时较长）", value=False)
 
@@ -152,9 +155,9 @@ def render_small_cap_page() -> None:
 	codes = [str(val).strip() for val in codes_df["code"].dropna().tolist() if str(val).strip()]
 
 	frames = None
-	if st.button("重新运行 Small2 回测", type="primary"):
+	if st.button("重新运行 Small3 回测", type="primary"):
 		try:
-			with st.spinner("正在构建股票池快照并运行 Small2 回测..."):
+			with st.spinner("正在构建股票池快照并运行 Small3 回测..."):
 				frames = run_small_cap_page_backtest(
 					start_date=start_date.isoformat(),
 					end_date=end_date.isoformat(),
@@ -162,31 +165,34 @@ def render_small_cap_page() -> None:
 					codes=codes,
 					full_universe=bool(full_universe),
 					sector_name=sector_name.strip() or "沪深A股",
+					tranche_count=int(tranche_count),
 					stock_num=int(stock_num),
 					pool_num=int(pool_num),
 					rebalance_days=int(rebalance_days),
 					min_cap=float(min_cap),
 					max_cap=float(max_cap),
+					panic_enabled=bool(panic_enabled),
+					take_profit_enabled=bool(take_profit_enabled),
 					output_dir=SMALL_CAP_OUTPUT_DIR,
 					data_source_params=data_source_params,
 				)
-			st.success(f"Small2 回测结果已更新: {SMALL_CAP_OUTPUT_DIR}")
+			st.success(f"Small3 回测结果已更新: {SMALL_CAP_OUTPUT_DIR}")
 		except Exception as exc:
-			logger.exception("Small2 backtest failed")
-			st.error(f"Small2 回测失败: {exc}")
+			logger.exception("Small3 backtest failed")
+			st.error(f"Small3 回测失败: {exc}")
 	frames = render_backtest_result("small_cap_result", partial(load_small_cap_results, SMALL_CAP_OUTPUT_DIR), result=frames)
 
 	if frames is None:
-		st.info(f"未找到 Small2 回测结果，请点击上方按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
+		st.info(f"未找到 Small3 回测结果，请点击上方按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
 		return
 
 	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("小市值策略(Small2)",))
+		row, name = _select_summary_row(frames.metrics, "策略", ("小市值策略(Small3)", "小市值策略(Small2)"))
 		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
 		st.subheader("绩效指标")
 		st.dataframe(frames.metrics, width="stretch")
 	else:
-		st.info("当前目录仅包含股票池快照与调仓历史；点击「重新运行 Small2 回测」可生成完整绩效指标与净值曲线。")
+		st.info("当前目录仅包含股票池快照与调仓历史；点击「重新运行 Small3 回测」可生成完整绩效指标与净值曲线。")
 
 	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
 	_render_optional_tabs(

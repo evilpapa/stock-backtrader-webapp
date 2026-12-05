@@ -44,6 +44,9 @@ class MicroCapTimingParams:
     diffusion_lookback: int = 20
     top_lock_days: int = 10
     cost: float = 0.001
+    # 趋势锚滞后缓冲（V04.1 降换手扩展，默认关闭保持原版 MA 行为完全一致）
+    trend_exit_buffer: float = 0.0
+    trend_exit_confirm_days: int = 1
 
 
 def _rsi(close: pd.Series, window: int) -> pd.Series:
@@ -128,37 +131,136 @@ def compute_signals(index: pd.DataFrame, factors: pd.DataFrame, style_gap: pd.Se
     return frame
 
 
-def build_positions(signals: pd.DataFrame, params: MicroCapTimingParams = MicroCapTimingParams(), *,
-                    use_bottom: bool = True, use_top: bool = True) -> pd.Series:
-    """状态机：返回 t 日收盘决定、t+1 开盘生效的目标仓位（0/1）。
+def _compute_trend_state(
+    close: np.ndarray,
+    ma: np.ndarray,
+    *,
+    exit_buffer: float = 0.0,
+    exit_confirm_days: int = 1,
+) -> np.ndarray:
+    """因果趋势锚状态机：上穿 MA 进入多头；下破 ``MA × (1 - exit_buffer)`` 连续 ``exit_confirm_days`` 日退出。"""
+    if exit_buffer < 0.0:
+        raise ValueError("trend_exit_buffer 不能为负")
+    if exit_confirm_days < 1:
+        raise ValueError("trend_exit_confirm_days 必须 >= 1")
+    if exit_buffer == 0.0 and exit_confirm_days == 1:
+        return np.asarray(close > ma, dtype=bool)
+
+    n = len(close)
+    trend = np.zeros(n, dtype=bool)
+    in_trend = False
+    below_streak = 0
+    exit_mult = 1.0 - exit_buffer
+    for i in range(n):
+        c = close[i]
+        m = ma[i]
+        if not (np.isfinite(c) and np.isfinite(m)):
+            in_trend = False
+            below_streak = 0
+            trend[i] = False
+            continue
+        if not in_trend:
+            if c > m:
+                in_trend = True
+                below_streak = 0
+        else:
+            below = (c < m * exit_mult) if exit_buffer > 0.0 else (c <= m)
+            if below:
+                below_streak += 1
+                if below_streak >= exit_confirm_days:
+                    in_trend = False
+                    below_streak = 0
+            else:
+                below_streak = 0
+        trend[i] = in_trend
+    return trend
+
+
+def build_position_states(
+    signals: pd.DataFrame,
+    params: MicroCapTimingParams = MicroCapTimingParams(),
+    *,
+    use_bottom: bool = True,
+    use_top: bool = True,
+) -> pd.DataFrame:
+    """状态机：返回 t 日收盘决定、t+1 开盘生效的目标仓位与各状态诊断列。
 
     底部触发 → 强制持有 bottom_hold_days（期间忽略其他信号）；
     顶部触发 → 强制空仓 top_lock_days（期间忽略后续顶部信号，但底部可覆盖）；否则按 MA 趋势。
     """
     p = params
-    bottom = (signals["bottom"] | signals["crisis"]).to_numpy() & use_bottom
-    top = signals["top"].to_numpy() & use_top
-    trend = (signals["close"] > signals["ma"]).to_numpy()
-    position = np.zeros(len(signals))
+    n = len(signals)
+    bottom = (signals["bottom"] | signals["crisis"]).to_numpy(dtype=bool) & use_bottom
+    crisis = signals["crisis"].to_numpy(dtype=bool) & use_bottom
+    top = signals["top"].to_numpy(dtype=bool) & use_top
+    trend = _compute_trend_state(
+        signals["close"].to_numpy(dtype=float),
+        signals["ma"].to_numpy(dtype=float),
+        exit_buffer=p.trend_exit_buffer,
+        exit_confirm_days=p.trend_exit_confirm_days,
+    )
+
+    position = np.zeros(n, dtype=float)
+    bottom_active = np.zeros(n, dtype=bool)
+    bottom_episode = np.zeros(n, dtype=int)
+    top_active = np.zeros(n, dtype=bool)
+    regimes: list[str] = []
+
     hold_left = lock_left = 0
-    for i in range(len(signals)):
+    episode_counter = 0
+    active_episode = 0
+    for i in range(n):
         if hold_left > 0:
             hold_left -= 1
-            position[i] = 1
+            position[i] = 1.0
+            bottom_active[i] = True
+            bottom_episode[i] = active_episode
+            regimes.append("bottom_hold")
             continue
         if bottom[i]:
-            hold_left = p.bottom_hold_days - 1
+            episode_counter += 1
+            active_episode = episode_counter
+            hold_left = max(p.bottom_hold_days - 1, 0)
             lock_left = 0
-            position[i] = 1
+            position[i] = 1.0
+            bottom_active[i] = True
+            bottom_episode[i] = active_episode
+            regimes.append("crisis_trigger" if crisis[i] else "bottom_trigger")
         elif lock_left > 0:
             lock_left -= 1
-            position[i] = 0
+            position[i] = 0.0
+            top_active[i] = True
+            regimes.append("top_lock")
         elif top[i]:
-            lock_left = p.top_lock_days - 1
-            position[i] = 0
+            lock_left = max(p.top_lock_days - 1, 0)
+            position[i] = 0.0
+            top_active[i] = True
+            regimes.append("top_trigger")
         else:
+            active_episode = 0
             position[i] = float(trend[i])
-    return pd.Series(position, index=signals.index, name="position")
+            regimes.append("trend_on" if trend[i] else "trend_off")
+
+    return pd.DataFrame(
+        {
+            "position": position,
+            "trend_on": trend,
+            "bottom_trigger": bottom,
+            "crisis_trigger": crisis,
+            "bottom_active": bottom_active,
+            "bottom_episode": bottom_episode,
+            "top_trigger": top,
+            "top_active": top_active,
+            "regime": regimes,
+        },
+        index=signals.index,
+    )
+
+
+def build_positions(signals: pd.DataFrame, params: MicroCapTimingParams = MicroCapTimingParams(), *,
+                    use_bottom: bool = True, use_top: bool = True) -> pd.Series:
+    """状态机：返回 t 日收盘决定、t+1 开盘生效的目标仓位（0/1）。"""
+    return build_position_states(signals, params, use_bottom=use_bottom, use_top=use_top)["position"].rename("position")
 
 
 def backtest(index: pd.DataFrame, position: pd.Series, cost: float = 0.001) -> pd.Series:
