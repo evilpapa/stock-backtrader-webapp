@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-06T17:47:52Z",
+  "updated_at": "2026-12-06T19:44:50Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -244,9 +244,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "723e080e27a9444bbd44845ff1c5f14e7d986c57a3eb7649e67903732b57b161",
-      "size": 182165,
-      "normalized_sha256": "723e080e27a9444bbd44845ff1c5f14e7d986c57a3eb7649e67903732b57b161"
+      "sha256": "8493471a9b4cb8fa0f1d3f508457084171642248bcb632a7bdfa18a7c093c2b7",
+      "size": 182649,
+      "normalized_sha256": "8493471a9b4cb8fa0f1d3f508457084171642248bcb632a7bdfa18a7c093c2b7"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -696,9 +696,9 @@
     },
     "docs/strategies/small_cap/README.md": {
       "role": "index",
-      "sha256": "7706fa26ad948ae00c93b5233efdeb78dc5dc2e1ba4a00abf81a8aecb6710d2f",
-      "size": 6542,
-      "normalized_sha256": "7706fa26ad948ae00c93b5233efdeb78dc5dc2e1ba4a00abf81a8aecb6710d2f"
+      "sha256": "6a95b4dba66a5ebfc31d04107dc7fcea6cfda9cebca346eea33c5862d740c888",
+      "size": 7396,
+      "normalized_sha256": "6a95b4dba66a5ebfc31d04107dc7fcea6cfda9cebca346eea33c5862d740c888"
     },
     "docs/strategies/small_cap/RESEARCH_PLAN.md": {
       "role": "index",
@@ -723,6 +723,12 @@
       "sha256": "61da55913757f5d7669c8991ab5a2c94597078a4de995d861e158f5321ab44b4",
       "size": 33890,
       "normalized_sha256": "61da55913757f5d7669c8991ab5a2c94597078a4de995d861e158f5321ab44b4"
+    },
+    "docs/strategies/small_cap/V31_VOL_LOW_FILTER_RESEARCH.md": {
+      "role": "index",
+      "sha256": "d3447a58fe2b6ff2ad98cdf7ea286cf53866dda36159644b45bb1ef2920d92b3",
+      "size": 15023,
+      "normalized_sha256": "d3447a58fe2b6ff2ad98cdf7ea286cf53866dda36159644b45bb1ef2920d92b3"
     },
     "docs/strategies/turnover_stability/README.md": {
       "role": "index",
@@ -1661,15 +1667,15 @@
     },
     "examples/small_cap.py": {
       "role": "index",
-      "sha256": "ee3bb8d52a7ed74e23d3c178382a3f40c5bc26412c5bcf454351bbbd14b73f85",
-      "size": 13662,
-      "normalized_sha256": "ee3bb8d52a7ed74e23d3c178382a3f40c5bc26412c5bcf454351bbbd14b73f85"
+      "sha256": "b71e8359b506ffd7b14b7b694d2eaf52974c5bd43a5cbefa572955aa8b9a0f98",
+      "size": 16036,
+      "normalized_sha256": "b71e8359b506ffd7b14b7b694d2eaf52974c5bd43a5cbefa572955aa8b9a0f98"
     },
     "examples/small_cap/.gitignore": {
       "role": "index",
-      "sha256": "846a06157b81126d69bd17b587ad59c926f047424864df17a7cc549f35fc435e",
-      "size": 47,
-      "normalized_sha256": "846a06157b81126d69bd17b587ad59c926f047424864df17a7cc549f35fc435e"
+      "sha256": "db650a521e6249a6760264078e2ac8f167373afa49c3d5a432a239e7a9d9eb70",
+      "size": 58,
+      "normalized_sha256": "db650a521e6249a6760264078e2ac8f167373afa49c3d5a432a239e7a9d9eb70"
     },
     "examples/small_cap/rebalance_history.json": {
       "role": "index",
@@ -2746,9 +2752,9 @@
     },
     "src/strategy/small_cap.py": {
       "role": "index",
-      "sha256": "8ae5811cde238fc4430c98b34502679cc96f8396d4720ed4829cbdd49274fd13",
-      "size": 41278,
-      "normalized_sha256": "8ae5811cde238fc4430c98b34502679cc96f8396d4720ed4829cbdd49274fd13"
+      "sha256": "03c3d25baa21ffabaa3650b69446f2498f52dffe7eb61fcfb7aecf81ec8c9c21",
+      "size": 47193,
+      "normalized_sha256": "03c3d25baa21ffabaa3650b69446f2498f52dffe7eb61fcfb7aecf81ec8c9c21"
     },
     "src/strategy/turnover_stability.py": {
       "role": "index",
@@ -2962,9 +2968,9 @@
     },
     "src/utils/small_cap_backtest.py": {
       "role": "index",
-      "sha256": "c1b430cd46b407fa111d1d4ebcb747c5ea9d26a209b2e373e4897349073fd033",
-      "size": 55472,
-      "normalized_sha256": "c1b430cd46b407fa111d1d4ebcb747c5ea9d26a209b2e373e4897349073fd033"
+      "sha256": "8850df9b96b6063e75b6efb3990bc81b600b0c426538fa647b670a722046829d",
+      "size": 73127,
+      "normalized_sha256": "8850df9b96b6063e75b6efb3990bc81b600b0c426538fa647b670a722046829d"
     },
     "src/utils/small_cap_fundamentals.py": {
       "role": "index",
@@ -2980,9 +2986,9 @@
     },
     "src/utils/small_cap_panel.py": {
       "role": "index",
-      "sha256": "6dd14863a2d27f4d6a4e9d433f148934a29d09574ab4072d3ae33410f4928e33",
-      "size": 43496,
-      "normalized_sha256": "6dd14863a2d27f4d6a4e9d433f148934a29d09574ab4072d3ae33410f4928e33"
+      "sha256": "8e473f05f39923c2ffe6c262cb82b8b6503fe10a2a68cda3cfda0c43f47404c2",
+      "size": 43957,
+      "normalized_sha256": "8e473f05f39923c2ffe6c262cb82b8b6503fe10a2a68cda3cfda0c43f47404c2"
     },
     "src/utils/turnover_stability_backtest.py": {
       "role": "index",
@@ -3358,9 +3364,9 @@
     },
     "tests/small_cap_test.py": {
       "role": "observe",
-      "sha256": "10f75b39ff007bed05c1d5b8dc39da3b0f710eaf03d2571d0ab5bcd1293c9722",
-      "size": 38079,
-      "normalized_sha256": "10f75b39ff007bed05c1d5b8dc39da3b0f710eaf03d2571d0ab5bcd1293c9722"
+      "sha256": "ba89ed18a88c35cce51646ea6a65c9b18f61c9aab4f846a84ff877b79d8cbbd5",
+      "size": 45546,
+      "normalized_sha256": "ba89ed18a88c35cce51646ea6a65c9b18f61c9aab4f846a84ff877b79d8cbbd5"
     },
     "tests/staged_archive_publish_test.py": {
       "role": "observe",
