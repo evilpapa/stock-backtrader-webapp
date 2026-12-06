@@ -15,7 +15,13 @@ import pandas as pd
 
 from src.atomic_file import atomic_file_batch
 from src.execution_targets import TargetPortfolio, write_targets
-from src.strategy.small_cap import Small3Params, SmallCapPandasData, SmallCapStrategy
+from src.strategy.small_cap import (
+    Small3Params,
+    SmallCapPandasData,
+    SmallCapStrategy,
+    small5_c2_params,
+    small5_v03_params,
+)
 from src.strategy_evaluation import drawdown_from_nav, evaluate_returns
 from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
 from src.utils.commission import ChinaStockCommission
@@ -950,3 +956,358 @@ def blend_sleeve_returns(
         index=dates,
     )
     return daily_returns, nav, log
+
+
+def build_v05_experiment_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
+    """返回预登记的 Small5 (V05) 申万宏源质量/价值/行业上限/红利防御增强实验臂（零事后调参）。"""
+    p = base_params or Small3Params()
+    c2_base = replace(
+        p,
+        market_guard=False,
+        turnover_guard=False,
+        drawdown_guard=False,
+        nikkei_guard=False,
+        avoid_months=(),
+        panic_enabled=False,
+        micro_timing_enabled=True,
+        micro_timing_off_pos=0.0,
+        micro_bottom_bypass_ramp=True,
+    )
+    return [
+        Small4ArmSpec("V03_Base", "基准", "V03 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
+        Small4ArmSpec("V04_C2_Raw", "基准", "V04 纯微盘择时基线（MA15+底部，零V03经验风控）", c2_base, use_bottom=True, use_top=False),
+        # Group Q: 申万宏源质量两层反向剔除
+        Small4ArmSpec(
+            "V05_Q1_ProfitOnly",
+            "Q_质量过滤",
+            "V03 + 质量一层（严格PIT TTM归母净利润 > 0）",
+            replace(p, quality_profit_filter=True),
+        ),
+        Small4ArmSpec(
+            "V05_Q2_FullQuality",
+            "Q_质量过滤",
+            "V03 + 申万两层质量（净利润>0 + 剔12季ROE均值后20%/波动前20%/盈利质量后20%）",
+            replace(p, quality_profit_filter=True, quality_shenwan_filter=True),
+        ),
+        Small4ArmSpec(
+            "V05_Q3_FullQuality_NoAvoid",
+            "Q_质量过滤",
+            "申万两层质量并放开 1/4 月回避（验证质量剔除能否替代财报季日历规避）",
+            replace(p, quality_profit_filter=True, quality_shenwan_filter=True, avoid_months=()),
+        ),
+        # Group V: 申万宏源价值三因子（EP + DV + 非金融地产 FCF_Yield）
+        Small4ArmSpec(
+            "V05_V1_ValueScore_OnV03",
+            "V_价值增强",
+            "V03 + 申万价值三因子百分位打分（value_w=+0.25）",
+            replace(p, value_w=0.25),
+        ),
+        Small4ArmSpec(
+            "V05_V2_Quality_ValueScore",
+            "V_价值增强",
+            "V03 + 申万两层质量 + 价值三因子打分（value_w=+0.25）",
+            replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_w=0.25),
+        ),
+        Small4ArmSpec(
+            "V05_V3_Quality_ValueTop50",
+            "V_价值增强",
+            "申万原漏斗：两层质量 -> 价值前50%过滤 -> Small3四因子选前30",
+            replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_top_pct=0.50),
+        ),
+        # Group I: 中信一级行业 15% 上限 + 全套选股融合
+        Small4ArmSpec(
+            "V05_I1_IndCap15_OnV03",
+            "I_行业分散",
+            "V03 + 中信一级行业单份上限 15%（每份单行业 <= 4只）",
+            replace(p, industry_max_pct=0.15),
+        ),
+        Small4ArmSpec(
+            "V05_QV_IndCap15_OnV03",
+            "I_行业分散",
+            "V03 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
+            replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_w=0.25, industry_max_pct=0.15),
+        ),
+        Small4ArmSpec(
+            "V05_QV_IndCap15_OnC2",
+            "I_行业分散",
+            "V04_C2 纯微盘择时 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
+            replace(
+                c2_base,
+                quality_profit_filter=True,
+                quality_shenwan_filter=True,
+                value_w=0.25,
+                industry_max_pct=0.15,
+            ),
+        ),
+        # Group D: 中证红利全收益 (H00922.CSI) 闲置资金动态轮动防御
+        Small4ArmSpec(
+            "V05_D1_V03_IdleDivAlways",
+            "D_红利防御",
+            "V03 + 空仓/降仓闲置资金全额切换中证红利全收益",
+            replace(p, dividend_idle_mode="always"),
+        ),
+        Small4ArmSpec(
+            "V05_D2_V03_IdleDivMA20",
+            "D_红利防御",
+            "V03 + 闲置资金仅在中证红利站上MA20时切换红利防御",
+            replace(p, dividend_idle_mode="ma20"),
+        ),
+        Small4ArmSpec(
+            "V05_D3_C2_IdleDivMA20",
+            "D_红利防御",
+            "V04_C2 + 闲置资金在中证红利站上MA20时切换红利防御",
+            replace(c2_base, dividend_idle_mode="ma20"),
+        ),
+        Small4ArmSpec(
+            "V05_D4_QV_IdleDivMA20",
+            "D_红利防御",
+            "V03 + 申万质量/价值/行业上限 + 红利MA20闲置资金防御",
+            replace(
+                p,
+                quality_profit_filter=True,
+                quality_shenwan_filter=True,
+                value_w=0.25,
+                industry_max_pct=0.15,
+                dividend_idle_mode="ma20",
+            ),
+        ),
+        # Group S: V05 最终定型方案（仅保留实证正向的申万价值打分 + 中信一级行业15%上限，剔除破坏微盘弹性的硬质量剔除）
+        Small4ArmSpec(
+            "V05_S1_ValInd_OnV03",
+            "S_定型方案",
+            "V05 旗舰单账本（V03风控 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
+            small5_v03_params(p),
+        ),
+        Small4ArmSpec(
+            "V05_S4_ValInd_OnC2",
+            "S_定型方案",
+            "V05 微盘择时子账本（V04_C2择时 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
+            small5_c2_params(p),
+        ),
+    ]
+
+
+def run_small5_shenwan_research(
+    *,
+    start_date: str = DEFAULT_V03_START_DATE,
+    end_date: str | None = None,
+    split_date: str = "2024-01-01",
+    initial_cash: float = 1_000_000.0,
+    base_params: Small3Params | None = None,
+    timing_params: MicroCapTimingParams | None = None,
+    cost_config: Small3CostConfig | None = None,
+    arms: list[Small4ArmSpec] | None = None,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
+    nikkei_code: str = DEFAULT_NIKKEI_CODE,
+    fetch_nikkei: bool = True,
+    refresh_nikkei: bool = False,
+    load_start: str = "2018-01-01",
+    micro_size: int = 400,
+    micro_min_listed_days: int = 60,
+    output_dir: Path | None = None,
+    market_data: Small3MarketData | None = None,
+) -> Small4ResearchBundle:
+    """运行 Small5 (V05) 申万宏源质量/价值/行业上限/红利防御增强预登记实验矩阵并原子落盘。"""
+    p = base_params or Small3Params()
+    tp = timing_params or MicroCapTimingParams()
+    costs = cost_config or Small3CostConfig()
+    spec_list = arms or build_v05_experiment_arms(p)
+
+    data = market_data or load_small3_market_data(
+        raw_data_dir=raw_data_dir,
+        small_cap_data_dir=small_cap_data_dir,
+        load_start=load_start,
+        nikkei_code=nikkei_code,
+        fetch_nikkei=fetch_nikkei,
+        refresh_nikkei=refresh_nikkei,
+        include_micro_timing=True,
+        include_fundamentals=True,
+    )
+    risk_table = compute_market_risk_table(data, p)
+    _, micro_signals = compute_micro_timing_signals(
+        data, timing_params=tp, size=micro_size, min_listed_days=micro_min_listed_days
+    )
+    micro_table = compute_micro_timing_table(
+        data,
+        timing_params=tp,
+        size=micro_size,
+        min_listed_days=micro_min_listed_days,
+        use_bottom=True,
+        use_top=False,
+        precomputed_signals=micro_signals,
+    )
+
+    # 按选股配置键缓存预计算选股结果，避免重复 RSRS 与财报筛选计算
+    sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
+
+    def _sel_key(sp: Small3Params) -> tuple:
+        return (
+            sp.pool_num,
+            sp.stock_num,
+            sp.quality_profit_filter,
+            sp.quality_shenwan_filter,
+            sp.quality_drop_pct,
+            sp.value_w,
+            sp.value_top_pct,
+            sp.industry_max_pct,
+        )
+
+    split_ts = pd.Timestamp(split_date).normalize()
+    results: dict[str, Small3PanelResult] = {}
+    comp_rows: list[dict[str, Any]] = []
+    split_rows: list[dict[str, Any]] = []
+    ret_map: dict[str, pd.Series] = {}
+    nav_map: dict[str, pd.Series] = {}
+
+    for spec in spec_list:
+        sk = _sel_key(spec.params)
+        if sk not in sel_cache:
+            sel_cache[sk] = precompute_small3_selection(
+                data, spec.params, start_date=start_date, end_date=end_date
+            )
+        res = run_small3_panel_backtest(
+            data,
+            start_date=start_date,
+            end_date=end_date,
+            initial_cash=initial_cash,
+            params=spec.params,
+            cost_config=costs,
+            precomputed_risk=risk_table,
+            precomputed_micro_timing=micro_table,
+            precomputed_selection=sel_cache[sk],
+        )
+        results[spec.arm_id] = res
+        ret_map[spec.arm_id] = res.daily_returns
+        nav_map[spec.arm_id] = res.nav
+        avg_exp = float(res.risk_log["actual_exposure"].mean()) if not res.risk_log.empty else 0.0
+        div_exp = float(res.risk_log["dividend_exposure"].mean()) if "dividend_exposure" in res.risk_log else 0.0
+        empty_days = int((res.risk_log["target_exposure"] <= 0.0).sum()) if not res.risk_log.empty else 0
+        comp_rows.append(
+            {
+                "实验臂": spec.arm_id,
+                "分组": spec.group,
+                "说明": spec.description,
+            }
+            | build_return_metrics(res.daily_returns)
+            | {
+                "期末资产": res.final_equity,
+                "小市值均仓": avg_exp,
+                "红利均仓": div_exp,
+                "空仓天数": empty_days,
+                "日均双边换手": res.avg_daily_turnover,
+                "止盈次数": res.take_profit_count,
+                "总摩擦成本": res.total_commission + res.total_stamp_duty + res.total_slippage,
+            }
+        )
+        dev_ret = res.daily_returns.loc[res.daily_returns.index < split_ts]
+        oos_ret = res.daily_returns.loc[res.daily_returns.index >= split_ts]
+        if len(dev_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"Dev(<{split_ts.strftime('%Y-%m-%d')})", dev_ret))
+        if len(oos_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_ret))
+
+    # 附加静态季度再平衡杠铃与双账本组合对照（与申万第三节及 V04 双账本同口径对比）
+    if "V03_Base" in ret_map and "V04_C2_Raw" in ret_map:
+        div_close = data.fundamentals.dividend_index.reindex(ret_map["V03_Base"].index).ffill()
+        div_ret = div_close.pct_change().fillna(0.0)
+        barbell_specs = [
+            ("V04_Blend50_QE(V03+C2)", ret_map["V03_Base"], ret_map["V04_C2_Raw"], 0.50),
+            ("V05_Barbell75_25_QE(V03+Div)", ret_map["V03_Base"], div_ret, 0.75),
+        ]
+        if "V05_S1_ValInd_OnV03" in ret_map and "V05_S4_ValInd_OnC2" in ret_map:
+            barbell_specs.append(
+                ("V05_Blend50_QE(S1+S4)", ret_map["V05_S1_ValInd_OnV03"], ret_map["V05_S4_ValInd_OnC2"], 0.50)
+            )
+            barbell_specs.append(
+                ("V05_Barbell75_25_QE(S1+Div)", ret_map["V05_S1_ValInd_OnV03"], div_ret, 0.75)
+            )
+        if "V05_D2_V03_IdleDivMA20" in ret_map and "V05_D3_C2_IdleDivMA20" in ret_map:
+            barbell_specs.append(
+                ("V05_Blend50_QE(D2+D3)", ret_map["V05_D2_V03_IdleDivMA20"], ret_map["V05_D3_C2_IdleDivMA20"], 0.50)
+            )
+        if "V05_QV_IndCap15_OnV03" in ret_map and "V05_QV_IndCap15_OnC2" in ret_map:
+            barbell_specs.append(
+                ("V05_Barbell75_25_QE(QV+Div)", ret_map["V05_QV_IndCap15_OnV03"], div_ret, 0.75)
+            )
+            barbell_specs.append(
+                ("V05_Blend50_QE(QV_V03+QV_C2)", ret_map["V05_QV_IndCap15_OnV03"], ret_map["V05_QV_IndCap15_OnC2"], 0.50)
+            )
+        for blabel, ra, rb, wa in barbell_specs:
+            bret, bnav, _ = blend_sleeve_returns(ra, rb, weight_a=wa, rebalance_freq="QE", rebalance_cost_rate=0.0015)
+            ret_map[blabel] = bret
+            nav_map[blabel] = bnav
+            comp_rows.append(
+                {"实验臂": blabel, "分组": "P_杠铃组合", "说明": f"季调组合({int(wa*100)}/{int((1-wa)*100)})"}
+                | build_return_metrics(bret)
+                | {
+                    "期末资产": float(initial_cash * bnav.iloc[-1]),
+                    "小市值均仓": float("nan"),
+                    "红利均仓": float("nan"),
+                    "空仓天数": 0,
+                    "日均双边换手": float("nan"),
+                    "止盈次数": 0,
+                    "总摩擦成本": float("nan"),
+                }
+            )
+            dev_b = bret.loc[bret.index < split_ts]
+            oos_b = bret.loc[bret.index >= split_ts]
+            if len(dev_b) >= 2:
+                split_rows.append(_summarize_slice_row(blabel, f"Dev(<{split_ts.strftime('%Y-%m-%d')})", dev_b))
+            if len(oos_b) >= 2:
+                split_rows.append(_summarize_slice_row(blabel, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_b))
+
+    comparison = pd.DataFrame(comp_rows)
+    split_metrics = pd.DataFrame(split_rows)
+    daily_returns = pd.DataFrame(ret_map)
+    cumulative_returns = pd.DataFrame(nav_map)
+    yearly_returns = (
+        daily_returns.groupby(daily_returns.index.year)
+        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
+        .rename_axis("年份")
+        .reset_index()
+    )
+
+    if output_dir is not None:
+        date_labels = daily_returns.index.strftime("%Y-%m-%d")
+        ret_export = daily_returns.copy()
+        ret_export.insert(0, "Date", date_labels)
+        nav_export = cumulative_returns.copy()
+        nav_export.insert(0, "Date", date_labels)
+        manifest = {
+            "version": "V05",
+            "report_ref": "docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤？.pdf",
+            "start_date": str(date_labels[0]),
+            "end_date": str(date_labels[-1]),
+            "split_date": split_ts.strftime("%Y-%m-%d"),
+            "trading_days": len(date_labels),
+            "initial_cash": initial_cash,
+            "data_sources": data.data_sources,
+            "cost_config": {
+                "commission_rate": costs.commission_rate,
+                "min_commission": costs.min_commission,
+                "stamp_duty_rate": costs.stamp_duty_rate,
+                "slippage_rate": costs.slippage_rate,
+                "idle_cash_annual_rate": costs.idle_cash_annual_rate,
+                "enforce_tradability": costs.enforce_tradability,
+            },
+        }
+        with atomic_file_batch(output_dir) as batch:
+            split_metrics.to_csv(batch.path("split_metrics.csv"), index=False, encoding="utf-8-sig")
+            yearly_returns.to_csv(batch.path("yearly_returns.csv"), index=False, encoding="utf-8-sig")
+            ret_export.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+            nav_export.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+            batch.path("manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
+
+    return Small4ResearchBundle(
+        comparison=comparison,
+        split_metrics=split_metrics,
+        yearly_returns=yearly_returns,
+        daily_returns=daily_returns,
+        cumulative_returns=cumulative_returns,
+        results=results,
+        micro_signals=micro_signals,
+    )

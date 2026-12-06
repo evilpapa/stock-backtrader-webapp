@@ -25,13 +25,17 @@ from src.strategy.small_cap import (
 	Small3Params,
 	Small3RiskInputs,
 	Small3State,
+	apply_shenwan_quality_filter,
 	check_stock_take_profit,
 	compute_rsrs_slope,
+	compute_shenwan_value_score,
 	score_small3_pool,
 )
 from src.strategy_evaluation import BacktestEvaluation, drawdown_from_nav, evaluate_returns
 from src.utils.commission import ChinaStockCommission
+from src.utils.free_cash_flow_data import DATA_DIR as DEFAULT_FCF_DATA_DIR
 from src.utils.micro_cap_data import build_factors, build_micro_index, select_constituents
+from src.utils.small_cap_fundamentals import Small5FundamentalData, load_small5_fundamental_data
 
 DEFAULT_RAW_DATA_DIR = Path("data") / "micro_cap_timing_plus"
 DEFAULT_SMALL_CAP_DATA_DIR = Path("data") / "small_cap"
@@ -73,6 +77,7 @@ class Small3MarketData:
 	open_price: pd.DataFrame | None = None
 	main_net: pd.DataFrame | None = None
 	zz2000: pd.Series | None = None
+	fundamentals: Small5FundamentalData | None = None
 
 
 @dataclass(frozen=True)
@@ -158,13 +163,15 @@ def load_small3_market_data(
 	*,
 	raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
 	small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
+	fcf_data_dir: Path = DEFAULT_FCF_DATA_DIR,
 	load_start: str = "2018-01-01",
 	nikkei_code: str = DEFAULT_NIKKEI_CODE,
 	fetch_nikkei: bool = True,
 	refresh_nikkei: bool = False,
 	include_micro_timing: bool = False,
+	include_fundamentals: bool = False,
 ) -> Small3MarketData:
-	"""装配全市场 Small3/Small4 面板（默认从 2018-01-01 起加载以覆盖 250 日预热）。"""
+	"""装配全市场 Small3/Small4/Small5 面板（默认从 2018-01-01 起加载以覆盖 250 日预热）。"""
 	raw = raw_data_dir / "raw"
 	ref = raw_data_dir / "reference"
 	start_tag = pd.Timestamp(load_start).strftime("%Y%m%d")
@@ -173,7 +180,10 @@ def load_small3_market_data(
 	if include_micro_timing:
 		daily_cols.insert(2, "open")
 	daily = _load_daily_api("daily", daily_cols, raw, start_tag=start_tag)
-	basic = _load_daily_api("daily_basic", ["ts_code", "trade_date", "total_mv"], raw, start_tag=start_tag)
+	basic_cols = ["ts_code", "trade_date", "total_mv"]
+	if include_fundamentals:
+		basic_cols.extend(["pe_ttm", "dv_ttm", "dv_ratio"])
+	basic = _load_daily_api("daily_basic", basic_cols, raw, start_tag=start_tag)
 	st = _load_daily_api("stock_st", ["ts_code", "trade_date"], raw, start_tag=start_tag)
 
 	for frame in (daily, basic, st):
@@ -232,6 +242,25 @@ def load_small3_market_data(
 			refresh=refresh_nikkei,
 		)
 
+	fundamentals: Small5FundamentalData | None = None
+	fund_meta: dict[str, Any] = {}
+	if include_fundamentals:
+		basic["dv_eff"] = pd.to_numeric(basic["dv_ttm"], errors="coerce").combine_first(
+			pd.to_numeric(basic["dv_ratio"], errors="coerce")
+		)
+		pe_ttm_df = _pivot(basic, "pe_ttm").reindex(index=dates, columns=cols)
+		dv_ttm_df = _pivot(basic, "dv_eff").reindex(index=dates, columns=cols)
+		fundamentals = load_small5_fundamental_data(
+			dates,
+			cols,
+			raw_data_dir=raw_data_dir,
+			fcf_data_dir=fcf_data_dir,
+			load_start=load_start,
+			pe_ttm=pe_ttm_df,
+			dv_ttm=dv_ttm_df,
+		)
+		fund_meta = {"fundamentals": fundamentals.metadata}
+
 	return Small3MarketData(
 		close=close,
 		high=high,
@@ -249,6 +278,7 @@ def load_small3_market_data(
 		open_price=open_price,
 		main_net=main_net,
 		zz2000=zz2000,
+		fundamentals=fundamentals,
 		data_sources={
 			"raw_data_dir": str(raw_data_dir),
 			"daily_range": (dates.min().strftime("%Y-%m-%d"), dates.max().strftime("%Y-%m-%d")),
@@ -256,6 +286,7 @@ def load_small3_market_data(
 			"zz1000_range": (zz1000.index.min().strftime("%Y-%m-%d"), zz1000.index.max().strftime("%Y-%m-%d")),
 			"nikkei": nikkei_meta,
 			**micro_meta,
+			**fund_meta,
 		},
 	)
 
@@ -516,6 +547,25 @@ def precompute_small3_selection(
 	sim_indices = np.flatnonzero((dates >= start_ts) & (dates <= end_ts))
 	rsrs_w = int(params.rsrs_days)
 
+	use_quality = params.quality_profit_filter or params.quality_shenwan_filter
+	use_value = (params.value_w != 0.0) or (params.value_top_pct < 1.0)
+	use_ind_cap = params.industry_max_pct < 1.0
+	use_fund = use_quality or use_value or use_ind_cap
+	if use_fund:
+		if data.fundamentals is None:
+			raise ValueError("启用 V05 质量/价值/行业约束需要包含 fundamentals 面板；请使用 include_fundamentals=True 加载")
+		fund = data.fundamentals
+		profit_arr = fund.profit_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		fcf_arr = fund.fcf_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		roe_mean_arr = fund.roe_12q_mean.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		roe_std_arr = fund.roe_12q_std.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		eq_arr = fund.earnings_quality.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		pe_arr = fund.pe_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		dv_arr = fund.dv_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
+		ind_arr = fund.industry.reindex(index=dates, columns=cols).to_numpy(dtype=object)
+	else:
+		profit_arr = fcf_arr = roe_mean_arr = roe_std_arr = eq_arr = pe_arr = dv_arr = ind_arr = None
+
 	selection_by_pos: dict[int, tuple[list[str], dict[str, float], float | None]] = {}
 	for pos_i in sim_indices:
 		prev_i = int(pos_i) - 1
@@ -536,6 +586,48 @@ def precompute_small3_selection(
 			& (age_days >= params.listing_days)
 		)
 		elig_idx = np.flatnonzero(eligible_mask)
+		val_scores_by_idx: dict[int, float] = {}
+		if elig_idx.size > 0 and use_fund:
+			if use_quality:
+				q_df = pd.DataFrame(
+					{
+						"profit_ttm": profit_arr[prev_i, elig_idx],
+						"roe_12q_mean": roe_mean_arr[prev_i, elig_idx],
+						"roe_12q_std": roe_std_arr[prev_i, elig_idx],
+						"earnings_quality": eq_arr[prev_i, elig_idx],
+					},
+					index=elig_idx,
+				)
+				q_mask = apply_shenwan_quality_filter(
+					q_df,
+					require_profit=params.quality_profit_filter or params.quality_shenwan_filter,
+					apply_union_drop=params.quality_shenwan_filter,
+					drop_pct=params.quality_drop_pct,
+				)
+				elig_idx = elig_idx[q_mask.to_numpy(dtype=bool)]
+
+			if elig_idx.size > 0 and use_value:
+				pe_v = pe_arr[prev_i, elig_idx]
+				ep_s = pd.Series(np.where(np.isfinite(pe_v) & (pe_v > 0.0), 1.0 / pe_v, np.nan), index=elig_idx)
+				dv_v = dv_arr[prev_i, elig_idx]
+				dv_s = pd.Series(np.where(np.isfinite(dv_v) & (dv_v >= 0.0), dv_v, 0.0), index=elig_idx)
+				mv_yuan = mv_arr[prev_i, elig_idx] * 1e8
+				fcf_v = fcf_arr[prev_i, elig_idx]
+				fcf_y_s = pd.Series(
+					np.where(np.isfinite(fcf_v) & np.isfinite(mv_yuan) & (mv_yuan > 0.0), fcf_v / mv_yuan, np.nan),
+					index=elig_idx,
+				)
+				ind_s = pd.Series(ind_arr[prev_i, elig_idx], index=elig_idx)
+				val_s = compute_shenwan_value_score(ep_s, dv_s, fcf_y_s, ind_s)
+				val_scores_by_idx = {int(k): float(v) for k, v in val_s.dropna().items()}
+				if params.value_top_pct < 1.0:
+					valid_val = val_s.dropna()
+					if valid_val.size >= 5:
+						cut = float(valid_val.quantile(1.0 - params.value_top_pct))
+						elig_idx = valid_val.index[valid_val >= cut].to_numpy(dtype=int)
+					else:
+						elig_idx = valid_val.index.to_numpy(dtype=int)
+
 		if elig_idx.size > 0:
 			pool_order = elig_idx[np.argsort(mv_arr[prev_i, elig_idx])][: params.pool_num]
 			pool_ret_vals = ret_pool[prev_i, pool_order]
@@ -559,15 +651,18 @@ def precompute_small3_selection(
 				rsrs = compute_rsrs_slope(low_win[:, s_idx], high_win[:, s_idx], r2_weighted=params.rsrs_r2_weighted)
 				if not np.isfinite(rsrs):
 					continue
-				rows.append(
-					{
-						"code": str(cols[s_idx]),
-						"cap": float(mv_arr[prev_i, s_idx]),
-						"mom": float(mom),
-						"vol": float(vol),
-						"rsrs": float(rsrs),
-					}
-				)
+				row_item: dict[str, Any] = {
+					"code": str(cols[s_idx]),
+					"cap": float(mv_arr[prev_i, s_idx]),
+					"mom": float(mom),
+					"vol": float(vol),
+					"rsrs": float(rsrs),
+				}
+				if use_value:
+					row_item["value"] = val_scores_by_idx.get(int(s_idx), float("nan"))
+				if use_ind_cap:
+					row_item["industry"] = ind_arr[prev_i, s_idx]
+				rows.append(row_item)
 		if rows:
 			scored = score_small3_pool(pd.DataFrame(rows), params)
 			selection_by_pos[int(pos_i)] = (scored.index.tolist(), scored["score"].to_dict(), pool_ret)
@@ -647,9 +742,28 @@ def run_small3_panel_backtest(
 
 	state = Small3State(p)
 	cash = float(initial_cash)
+	dividend_val = 0.0
 	# positions: stock_idx -> current market value (yuan)
 	positions: dict[int, float] = {}
 	state.update_eod_peak(cash)
+
+	use_div_idle = p.dividend_idle_mode != "off"
+	if use_div_idle:
+		if data.fundamentals is None or data.fundamentals.dividend_index is None:
+			raise ValueError("启用 V05 红利防御轮动需要加载 fundamentals.dividend_index (H00922.CSI)")
+		div_close_s = data.fundamentals.dividend_index.reindex(dates).ffill()
+		div_close_arr = div_close_s.to_numpy(dtype=float)
+		div_ret_arr = div_close_s.pct_change().fillna(0.0).to_numpy(dtype=float)
+		div_ma20_arr = div_close_s.rolling(20, min_periods=20).mean().to_numpy(dtype=float)
+	else:
+		div_close_arr = div_ret_arr = div_ma20_arr = None
+
+	def _etf_fee(notional: float) -> tuple[float, float]:
+		if notional <= 0.0:
+			return 0.0, 0.0
+		comm = max(notional * costs.commission_rate, costs.min_commission) if costs.commission_rate > 0 else 0.0
+		slip = notional * (costs.slippage_rate * 0.5)
+		return comm, slip
 
 	nav_records: list[tuple[pd.Timestamp, float]] = []
 	risk_rows: list[dict[str, Any]] = []
@@ -677,9 +791,15 @@ def run_small3_panel_backtest(
 			nav_records.append((day, cash))
 			continue
 
-		# 1. 按第 t 日市场收益估值昨收持仓，并计算闲置资金逆回购利息
+		# 1. 按第 t 日市场收益估值昨收持仓，并计算闲置资金逆回购利息与红利防御端损益
 		if costs.idle_cash_annual_rate > 0 and cash > 0:
 			cash *= 1.0 + costs.idle_cash_annual_rate / 252.0
+		if use_div_idle and dividend_val > 0.0:
+			dr = div_ret_arr[pos_i]
+			if np.isfinite(dr):
+				dividend_val *= 1.0 + dr
+				if dividend_val <= 0.0:
+					dividend_val = 0.0
 		for s_idx in list(positions.keys()):
 			r = pct_arr[pos_i, s_idx]
 			c_today = close_arr[pos_i, s_idx]
@@ -763,11 +883,24 @@ def run_small3_panel_backtest(
 			target_weights.pop(code, None)
 
 		# 5. 14:55 调仓执行（先卖后买，尊重当日停牌/涨跌停约束）
-		equity_mid = cash + sum(positions.values())
+		equity_mid = cash + dividend_val + sum(positions.values())
 		threshold = equity_mid * costs.min_trade_value_pct
 		target_idx_weights = {col_to_idx[code]: w for code, w in target_weights.items() if code in col_to_idx}
 
-		# 卖出/减仓
+		target_div_weight = 0.0
+		if use_div_idle:
+			idle_slot = max(0.0, min(1.0 - decision.target_exposure, float(p.dividend_idle_cap)))
+			if p.dividend_idle_mode == "always":
+				target_div_weight = idle_slot
+			elif p.dividend_idle_mode == "ma20":
+				if (
+					np.isfinite(div_close_arr[prev_i])
+					and np.isfinite(div_ma20_arr[prev_i])
+					and div_close_arr[prev_i] > div_ma20_arr[prev_i]
+				):
+					target_div_weight = idle_slot
+
+		# 卖出/减仓（个股）
 		for s_idx in list(positions.keys()):
 			cur_val = positions[s_idx]
 			tgt_val = equity_mid * target_idx_weights.get(s_idx, 0.0)
@@ -791,6 +924,21 @@ def run_small3_panel_backtest(
 			else:
 				positions[s_idx] = remaining
 			day_trade_notional += sell_val
+
+		# 卖出/减仓（红利防御端，先释放现金供小市值买入）
+		if use_div_idle and dividend_val > 0.0:
+			tgt_div_val = equity_mid * target_div_weight
+			div_diff = tgt_div_val - dividend_val
+			if div_diff < 0.0 and (tgt_div_val == 0.0 or abs(div_diff) > threshold):
+				sell_div = dividend_val if tgt_div_val == 0.0 else min(dividend_val, -div_diff)
+				comm, slip = _etf_fee(sell_div)
+				total_commission += comm
+				total_slippage += slip
+				cash += max(0.0, sell_div - comm - slip)
+				dividend_val = max(0.0, dividend_val - sell_div)
+				if dividend_val <= 1e-6:
+					dividend_val = 0.0
+				day_trade_notional += sell_div
 
 		# 买入/加仓
 		buy_requests: list[tuple[int, float]] = []
@@ -836,13 +984,33 @@ def run_small3_panel_backtest(
 					positions[s_idx] = positions.get(s_idx, 0.0) + buy_val
 					day_trade_notional += buy_val
 
+		# 买入/加仓（红利防御端：使用剩余闲置现金）
+		if use_div_idle and target_div_weight > 0.0 and cash > 0.0:
+			tgt_div_val = equity_mid * target_div_weight
+			div_need = tgt_div_val - dividend_val
+			if div_need > threshold:
+				etf_mult = 1.0 + costs.commission_rate + costs.slippage_rate * 0.5
+				min_c = costs.min_commission if costs.commission_rate > 0 else 0.0
+				max_buy = max(0.0, (cash - min_c) / etf_mult)
+				buy_div = min(div_need, max_buy)
+				if buy_div > threshold:
+					comm, slip = _etf_fee(buy_div)
+					total_out = buy_div + comm + slip
+					if total_out <= cash:
+						total_commission += comm
+						total_slippage += slip
+						cash -= total_out
+						dividend_val += buy_div
+						day_trade_notional += buy_div
+
 		# 6. 15:01 更新收盘净值与账户峰值
-		equity_eod = cash + sum(positions.values())
+		equity_eod = cash + dividend_val + sum(positions.values())
 		state.update_eod_peak(equity_eod)
 		nav_records.append((day, equity_eod))
 		daily_turnovers.append(day_trade_notional / equity_eod if equity_eod > 0 else 0.0)
 
 		actual_exposure = sum(positions.values()) / equity_eod if equity_eod > 0 else 0.0
+		dividend_exposure = dividend_val / equity_eod if equity_eod > 0 else 0.0
 		risk_rows.append(
 			{
 				"date": day.strftime("%Y-%m-%d"),
@@ -850,6 +1018,7 @@ def run_small3_panel_backtest(
 				"holdings": len(positions),
 				"target_exposure": decision.target_exposure,
 				"actual_exposure": actual_exposure,
+				"dividend_exposure": dividend_exposure,
 				"regular_pos": decision.regular_pos,
 				"mode": decision.mode,
 				"panic_active": decision.panic_active,

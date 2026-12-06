@@ -6,12 +6,16 @@
 
 引入 `micro_cap_timing_plus` 微盘择时增强的 **Small4 (V04)** 预登记研究、11 组全市场实验、样本外与 2016–2019 熊市压力审计见 [V04_MICRO_TIMING_RESEARCH.md](V04_MICRO_TIMING_RESEARCH.md)。
 
+引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的 **Small5 (V05)** 严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V05_SHENWAN_ENHANCEMENT_RESEARCH.md](V05_SHENWAN_ENHANCEMENT_RESEARCH.md)。
+
 ## 核心架构
 
 - **单一权威领域规则 + Backtrader 策略**：[src/strategy/small_cap.py](../../../src/strategy/small_cap.py)
-  - `Small3Params` / `Small3RiskInputs` / `Small3ExposureDecision` / `Small3State`
-  - 纯领域函数：`score_small3_pool`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
+  - `Small3Params` / `small5_v03_params` / `small5_c2_params` / `Small3RiskInputs` / `Small3ExposureDecision` / `Small3State`
+  - 纯领域函数：`score_small3_pool`、`compute_shenwan_value_score`、`apply_shenwan_quality_filter`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
   - `SmallCapStrategy`（Backtrader，默认执行 V03 全部规则；支持 `run_backtrader_signals` 与页面回测）
+- **V05 严格 PIT 基本面与历史行业矩阵**：[src/utils/small_cap_fundamentals.py](../../../src/utils/small_cap_fundamentals.py)
+  - 严格按 `vis_date = max(ann_date, f_ann_date)` 事件回放财报（禁止修订值回填）并复用 `src.utils.industry_history.build_industry_matrix()` 构造左闭右开历史中信一级行业矩阵，加载中证红利全收益 `H00922.CSI`
 - **全市场面板数据装配与回测引擎**：[src/utils/small_cap_panel.py](../../../src/utils/small_cap_panel.py)
   - 复用 `data/micro_cap_timing_plus/raw/`（日线、`daily_basic.total_mv`、`stock_st`）与 `reference/`（`stock_basic`、`000852.SH`、`000300.SH`）
   - 通过 DataHub 拉取并原子缓存日经 225 ETF（`513520.SH`，前复权）至 `data/small_cap/reference/etf_513520.SH.duckdb`
@@ -36,13 +40,21 @@ uv run python examples/small_cap.py --mode v4-research --start-date 2019-06-25 -
 
 输出目录默认 `examples/small_cap/v04_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
 
-### 3. Backtrader 冒烟/自定义标的回测
+### 3. V05 申万宏源质量/价值/行业上限/红利防御全市场研究（含定型方案）
+
+```bash
+uv run python examples/small_cap.py --mode v5-research --start-date 2019-06-25 --end-date 2026-10-23
+```
+
+输出目录默认 `examples/small_cap/v05_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
+
+### 4. Backtrader 冒烟/自定义标的回测
 
 ```bash
 uv run python examples/small_cap.py --mode backtrader
 ```
 
-### 4. 单元测试与架构检查
+### 5. 单元测试与架构检查
 
 ```bash
 uv run python -m pytest -q tests/small_cap_test.py tests/architecture_test.py

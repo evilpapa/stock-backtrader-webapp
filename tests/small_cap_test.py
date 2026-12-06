@@ -12,8 +12,10 @@ from src.strategy import Small3Params, SmallCapPandasData, SmallCapStrategy
 from src.strategy.small_cap import (
 	Small3RiskInputs,
 	Small3State,
+	apply_shenwan_quality_filter,
 	check_stock_take_profit,
 	compute_rsrs_slope,
+	compute_shenwan_value_score,
 	evaluate_regular_risk,
 	is_limit_down_price,
 	is_limit_move_price,
@@ -23,6 +25,7 @@ from src.strategy.small_cap import (
 from src.execution_targets import validate_targets
 from src.utils import small_cap_backtest
 from src.utils.datahub_universe import StockUniverseSnapshot
+from src.utils.small_cap_fundamentals import Small5FundamentalData, build_pit_fundamental_panels
 from src.utils.small_cap_panel import (
 	Small3CostConfig,
 	Small3MarketData,
@@ -699,6 +702,187 @@ class Small4MicroTimingRulesTest(unittest.TestCase):
 		# 跨越 2024Q1 -> 2024Q2 末触发一次季末再平衡
 		self.assertGreaterEqual(int((log_qe["rebalance_transfer_pct"] > 0).sum()), 1)
 		self.assertAlmostEqual(float((1.0 + ret_qe).prod()), float(nav_qe.iloc[-1]), places=10)
+
+
+class Small5ShenwanRulesAndPITTest(unittest.TestCase):
+	"""验证 V05 申万宏源质量筛选、价值三因子、行业上限、PIT 财报无修订回填及红利防御防前视。"""
+
+	def test_shenwan_quality_filter_two_layers(self):
+		frame = pd.DataFrame(
+			{
+				"profit_ttm": [-10.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0],
+				"roe_12q_mean": [0.10, 0.01, 0.08, 0.09, 0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16],
+				"roe_12q_std": [0.02, 0.03, 0.25, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.02, 0.01],
+				"earnings_quality": [0.05, 0.05, 0.05, -0.30, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10, 0.11],
+			},
+			index=[f"S{i}" for i in range(11)],
+		)
+		mask = apply_shenwan_quality_filter(frame, require_profit=True, apply_union_drop=True, drop_pct=0.20)
+		# S0 亏损必剔除；S1(最低ROE均值)、S2(最高ROE波动)、S3(最低盈利质量)并集必剔除；S10 最优必保留
+		self.assertFalse(bool(mask["S0"]))
+		self.assertFalse(bool(mask["S1"]))
+		self.assertFalse(bool(mask["S2"]))
+		self.assertFalse(bool(mask["S3"]))
+		self.assertTrue(bool(mask["S10"]))
+
+	def test_shenwan_value_score_excludes_fcf_for_financial_and_real_estate(self):
+		idx = ["BANK", "IND1", "IND2", "IND3", "IND4"]
+		ep = pd.Series([0.10, 0.10, 0.05, 0.04, 0.03], index=idx)
+		dv = pd.Series([0.05, 0.05, 0.02, 0.01, 0.01], index=idx)
+		# BANK 与 IND1 的 EP/DV 完全相同，但 FCF_Yield 设为极端负值 -10.0
+		fcf = pd.Series([-10.0, -10.0, 0.05, 0.06, 0.07], index=idx)
+		ind = pd.Series(["银行", "机械", "机械", "化工", "电子"], index=idx)
+		val = compute_shenwan_value_score(ep, dv, fcf, ind)
+		# 银行剔除 FCF，因此价值分必须显著高于同 EP/DV 但被极端负 FCF 拖累的机械股 IND1
+		self.assertGreater(float(val["BANK"]), float(val["IND1"]))
+
+	def test_industry_cap_enforced_in_score_small3_pool(self):
+		# 10 只股票，前 6 只全为“机械”，stock_num=6, industry_max_pct=0.35 -> 单行业最多 floor(6*0.35)=2 只
+		params = Small3Params(stock_num=6, industry_max_pct=0.35, value_w=0.25)
+		rows = []
+		for i in range(10):
+			rows.append(
+				{
+					"code": f"600{i:03d}.SH",
+					"cap": 10.0 + i,
+					"mom": 0.0,
+					"vol": 0.02,
+					"rsrs": 1.0,
+					"value": 1.0 - i * 0.05,
+					"industry": "机械" if i < 6 else f"行业{i}",
+				}
+			)
+		picked = score_small3_pool(pd.DataFrame(rows), params)
+		self.assertEqual(len(picked), 6)
+		mech_count = int((picked["industry"] == "机械").sum())
+		self.assertLessEqual(mech_count, 2)
+
+	def test_pit_fundamental_panels_block_future_revision_backfill(self):
+		"""修订财报绝不得回填泄漏到修订公告日之前。"""
+		dates = pd.bdate_range("2024-02-26", "2024-06-10")
+		sym = "600001.SH"
+		inc = pd.DataFrame(
+			[
+				{"symbol": sym, "ann_date": "2024-03-01", "f_ann_date": "2024-03-01", "end_date": "2023-12-31", "update_flag": 0, "n_income_attr_p": 100.0, "operate_profit": 120.0},
+				{"symbol": sym, "ann_date": "2024-06-01", "f_ann_date": "2024-03-01", "end_date": "2023-12-31", "update_flag": 1, "n_income_attr_p": -500.0, "operate_profit": -450.0},
+			]
+		)
+		cf = pd.DataFrame(
+			[
+				{"symbol": sym, "ann_date": "2024-03-01", "f_ann_date": "2024-03-01", "end_date": "2023-12-31", "update_flag": 0, "n_cashflow_act": 150.0, "c_pay_acq_const_fiolta": 50.0},
+			]
+		)
+		bs = pd.DataFrame(
+			[
+				{"symbol": sym, "ann_date": "2024-03-01", "f_ann_date": "2024-03-01", "end_date": "2023-12-31", "update_flag": 0, "total_assets": 1000.0, "total_hldr_eqy_exc_min_int": 500.0},
+			]
+		)
+		panels = build_pit_fundamental_panels({"income": inc, "cashflow": cf, "balancesheet": bs}, dates, pd.Index([sym]))
+		# 公告日前 (2024-02-29) 必须为 NaN
+		self.assertTrue(pd.isna(panels["profit_ttm"].loc["2024-02-29", sym]))
+		# 原报公告后至修订前 (2024-05-31) 必须保持原报 +100.0，绝不提前看到 -500.0
+		self.assertAlmostEqual(float(panels["profit_ttm"].loc["2024-05-31", sym]), 100.0)
+		# 修订公告后首个交易日 (2024-06-03) 更新为 -500.0
+		self.assertAlmostEqual(float(panels["profit_ttm"].loc["2024-06-03", sym]), -500.0)
+
+	def test_v05_full_panel_is_invariant_to_future_fundamental_and_dividend_perturbation(self):
+		"""V05（质量+价值+行业上限+红利MA20闲置轮动）对未来财报、估值、行业和红利扰动严格不变。"""
+		base = make_synthetic_market_data(periods=90)
+		dates = base.close.index
+		cols = base.close.columns
+		cutoff = dates[65]
+		rng = np.random.default_rng(7)
+
+		def _make_fund(scale_after: float = 1.0) -> Small5FundamentalData:
+			rng_local = np.random.default_rng(7)
+			n_d, n_c = len(dates), len(cols)
+			after = dates > cutoff
+			prof = pd.DataFrame(rng_local.uniform(2e7, 2e8, size=(n_d, n_c)), index=dates, columns=cols)
+			fcf = pd.DataFrame(rng_local.uniform(1e7, 1e8, size=(n_d, n_c)), index=dates, columns=cols)
+			roe_m = pd.DataFrame(rng_local.uniform(0.05, 0.15, size=(n_d, n_c)), index=dates, columns=cols)
+			roe_s = pd.DataFrame(rng_local.uniform(0.01, 0.05, size=(n_d, n_c)), index=dates, columns=cols)
+			eq = pd.DataFrame(rng_local.uniform(-0.02, 0.08, size=(n_d, n_c)), index=dates, columns=cols)
+			pe = pd.DataFrame(rng_local.uniform(10.0, 40.0, size=(n_d, n_c)), index=dates, columns=cols)
+			dv = pd.DataFrame(rng_local.uniform(0.5, 4.0, size=(n_d, n_c)), index=dates, columns=cols)
+			ind_names = ["机械", "化工", "电子", "医药", "银行"]
+			ind = pd.DataFrame(
+				np.tile([ind_names[i % len(ind_names)] for i in range(n_c)], (n_d, 1)),
+				index=dates,
+				columns=cols,
+			)
+			div_idx = pd.Series(5000.0 * np.cumprod(1.0 + rng_local.normal(0.0004, 0.007, size=n_d)), index=dates)
+			if scale_after != 1.0:
+				prof.loc[after] = -9e8
+				pe.loc[after] *= 5.0
+				dv.loc[after] = 0.0
+				fcf.loc[after] = -5e8
+				ind.loc[after] = "房地产"
+				div_idx.loc[after] *= 0.2
+			return Small5FundamentalData(
+				profit_ttm=prof,
+				fcf_ttm=fcf,
+				roe_ttm=roe_m,
+				roe_12q_mean=roe_m,
+				roe_12q_std=roe_s,
+				earnings_quality=eq,
+				pe_ttm=pe,
+				dv_ttm=dv,
+				industry=ind,
+				dividend_index=div_idx,
+				metadata={"source": "synthetic"},
+			)
+
+		d_orig = Small3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(1.0)}))
+		d_pert = Small3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(2.0)}))
+		params = Small3Params(
+			tranche_count=5,
+			stock_num=4,
+			pool_num=10,
+			turnover_top_n=3,
+			avoid_months=(1,),
+			panic_dd_days=20,
+			quality_profit_filter=True,
+			quality_shenwan_filter=True,
+			value_w=0.25,
+			industry_max_pct=0.50,
+			dividend_idle_mode="ma20",
+		)
+		res_orig = run_small3_panel_backtest(d_orig, start_date=dates[35], end_date=dates[-1], params=params)
+		res_pert = run_small3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
+		pd.testing.assert_series_equal(res_orig.nav.loc[:cutoff], res_pert.nav.loc[:cutoff])
+		pd.testing.assert_series_equal(res_orig.daily_returns.loc[:cutoff], res_pert.daily_returns.loc[:cutoff])
+
+	def test_small5_presets_and_v05_arm_registry(self) -> None:
+		from src.strategy.small_cap import small5_c2_params, small5_v03_params
+		from src.utils.small_cap_backtest import build_v05_experiment_arms
+
+		base = Small3Params()
+		# 默认 Small3Params 必须保持 V03 完全兼容（所有 V04/V05 开关默认关闭）
+		self.assertEqual(base.value_w, 0.0)
+		self.assertEqual(base.industry_max_pct, 1.0)
+		self.assertFalse(base.quality_profit_filter)
+		self.assertFalse(base.quality_shenwan_filter)
+		self.assertEqual(base.dividend_idle_mode, "off")
+
+		s1 = small5_v03_params()
+		self.assertEqual(s1.value_w, 0.25)
+		self.assertEqual(s1.industry_max_pct, 0.15)
+		self.assertFalse(s1.quality_profit_filter)
+		self.assertFalse(s1.quality_shenwan_filter)
+		self.assertTrue(s1.market_guard)
+		self.assertEqual(s1.avoid_months, (1, 4))
+
+		s4 = small5_c2_params()
+		self.assertEqual(s4.value_w, 0.25)
+		self.assertEqual(s4.industry_max_pct, 0.15)
+		self.assertTrue(s4.micro_timing_enabled)
+		self.assertTrue(s4.micro_bottom_bypass_ramp)
+		self.assertFalse(s4.market_guard)
+		self.assertEqual(s4.avoid_months, ())
+
+		arm_ids = [arm.arm_id for arm in build_v05_experiment_arms()]
+		self.assertIn("V05_S1_ValInd_OnV03", arm_ids)
+		self.assertIn("V05_S4_ValInd_OnC2", arm_ids)
 
 
 if __name__ == "__main__":

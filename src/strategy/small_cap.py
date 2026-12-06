@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 import math
 
@@ -33,6 +33,7 @@ from ._base import BaseStrategy
 
 _CHINEXT_20PCT_START = pd.Timestamp("2020-08-24")
 _PRICE_TICK = Decimal("0.01")
+SHENWAN_FIN_RE_INDUSTRIES = frozenset({"银行", "非银行金融", "综合金融", "房地产"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +103,38 @@ class Small3Params:
 	micro_timing_off_pos: float = 0.0
 	micro_bottom_panic_mode: str = "off"  # "off" | "replace" | "union"
 	micro_bottom_bypass_ramp: bool = False
+	# 八、V05 申万宏源质量/价值/行业上限/红利防御增强（默认关闭保持 V03/V04 完全兼容）
+	quality_profit_filter: bool = False
+	quality_shenwan_filter: bool = False
+	quality_drop_pct: float = 0.20
+	value_w: float = 0.0
+	value_top_pct: float = 1.0
+	industry_max_pct: float = 1.0
+	dividend_idle_mode: str = "off"  # "off" | "always" | "ma20"
+	dividend_idle_cap: float = 1.0
+
+
+def small5_v03_params(base: Small3Params | None = None) -> Small3Params:
+	"""返回 Small5 (V05) 旗舰高收益单账本预设（V03 风控 + 申万价值打分 + 行业 15% 上限）。"""
+	return replace(base or Small3Params(), value_w=0.25, industry_max_pct=0.15)
+
+
+def small5_c2_params(base: Small3Params | None = None) -> Small3Params:
+	"""返回 Small5 (V05) 低回撤微盘择时子账本预设（V04_C2 择时 + 申万价值打分 + 行业 15% 上限）。"""
+	return replace(
+		base or Small3Params(),
+		market_guard=False,
+		turnover_guard=False,
+		drawdown_guard=False,
+		nikkei_guard=False,
+		avoid_months=(),
+		panic_enabled=False,
+		micro_timing_enabled=True,
+		micro_timing_off_pos=0.0,
+		micro_bottom_bypass_ramp=True,
+		value_w=0.25,
+		industry_max_pct=0.15,
+	)
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,23 +281,128 @@ def compute_rsrs_slope(
 	return beta * r2
 
 
-def score_small3_pool(candidates: pd.DataFrame, params: Small3Params) -> pd.DataFrame:
-	"""对候选股票池做池内百分位加权打分，按分数降序返回前 ``stock_num`` 只。
+def _mad_zscore(series: pd.Series) -> pd.Series:
+	"""截面 MAD 去极值 + Z-score 标准化（遵循申万宏源价值因子预处理规范）。"""
+	vals = pd.to_numeric(series, errors="coerce").astype(float)
+	finite = vals[np.isfinite(vals)]
+	if finite.size < 2:
+		return pd.Series(np.nan, index=series.index, dtype=float)
+	med = float(finite.median())
+	mad = float((finite - med).abs().median())
+	if mad > 0.0:
+		bound = 5.0 * mad
+		clipped = vals.clip(lower=med - bound, upper=med + bound)
+	else:
+		clipped = vals
+	std = float(clipped.std(ddof=1))
+	if not (math.isfinite(std) and std > 0.0):
+		return pd.Series(0.0, index=series.index, dtype=float).where(vals.notna())
+	return (clipped - float(clipped.mean())) / std
 
-	输入表须含 ``code``、``cap``、``mom``、``vol``、``rsrs`` 列。
+
+def compute_shenwan_value_score(
+	ep: pd.Series,
+	dv: pd.Series,
+	fcf_yield: pd.Series,
+	industry: pd.Series | None = None,
+) -> pd.Series:
+	"""申万宏源价值三因子合成：EP(1/PE_TTM)、股息率、自由现金流率 MAD 去极值标准化后等权。
+
+	银行、非银行金融、房地产行业仅由 EP 与股息率等权合成（剔除自由现金流率）。
+	"""
+	z_ep = _mad_zscore(ep)
+	z_dv = _mad_zscore(dv)
+	z_fcf = _mad_zscore(fcf_yield)
+	if industry is not None:
+		ind_aligned = industry.reindex(ep.index)
+		is_fin_re = ind_aligned.isin(SHENWAN_FIN_RE_INDUSTRIES)
+		z_fcf = z_fcf.where(~is_fin_re, np.nan)
+	stacked = pd.concat([z_ep.rename("ep"), z_dv.rename("dv"), z_fcf.rename("fcf")], axis=1)
+	valid_cnt = stacked.notna().sum(axis=1)
+	# 至少具备 2 个有效子因子才输出复合价值分，避免单因子噪音主导
+	return stacked.mean(axis=1, skipna=True).where(valid_cnt >= 2)
+
+
+def apply_shenwan_quality_filter(
+	frame: pd.DataFrame,
+	*,
+	require_profit: bool = True,
+	apply_union_drop: bool = True,
+	drop_pct: float = 0.20,
+) -> pd.Series:
+	"""申万宏源两层质量反向剔除（PIT 截面口径）。
+
+	1. 剔除 TTM 归母净利润 <= 0（含缺失）；
+	2. 在剩余样本中剔除过去 12 季度 ROE_TTM 均值后 20% ∪ ROE 波动率前 20% ∪ 盈利质量后 20%。
+	"""
+	keep = pd.Series(True, index=frame.index, dtype=bool)
+	if require_profit:
+		prof = pd.to_numeric(frame["profit_ttm"], errors="coerce")
+		keep &= prof.notna() & (prof > 0.0)
+	if apply_union_drop and keep.any():
+		sub = frame.loc[keep]
+		roe_m = pd.to_numeric(sub["roe_12q_mean"], errors="coerce")
+		roe_s = pd.to_numeric(sub["roe_12q_std"], errors="coerce")
+		eq = pd.to_numeric(sub["earnings_quality"], errors="coerce")
+		valid_sub = roe_m.notna() & roe_s.notna() & eq.notna()
+		if valid_sub.sum() >= 5:
+			q_roe_low = float(roe_m[valid_sub].quantile(drop_pct))
+			q_std_high = float(roe_s[valid_sub].quantile(1.0 - drop_pct))
+			q_eq_low = float(eq[valid_sub].quantile(drop_pct))
+			pass_layer2 = (
+				valid_sub
+				& (roe_m > q_roe_low)
+				& (roe_s < q_std_high)
+				& (eq > q_eq_low)
+			)
+		else:
+			pass_layer2 = valid_sub
+		layer2_full = pd.Series(False, index=frame.index, dtype=bool)
+		layer2_full.loc[pass_layer2.index] = pass_layer2
+		keep &= layer2_full
+	return keep
+
+
+def score_small3_pool(candidates: pd.DataFrame, params: Small3Params) -> pd.DataFrame:
+	"""对候选股票池做池内百分位加权打分，按分数降序返回前 ``stock_num`` 只（支持 V05 价值打分与行业上限）。
+
+	输入表须含 ``code``、``cap``、``mom``、``vol``、``rsrs`` 列；启用 V05 价值/行业上限时可附加 ``value``、``industry`` 列。
 	"""
 	if candidates.empty:
 		return pd.DataFrame(columns=["cap", "mom", "vol", "rsrs", "score"])
-	frame = candidates.dropna(subset=["code", "cap", "mom", "vol", "rsrs"]).copy()
+	required = ["code", "cap", "mom", "vol", "rsrs"]
+	use_value = params.value_w != 0.0 and "value" in candidates.columns
+	if use_value:
+		required.append("value")
+	frame = candidates.dropna(subset=required).copy()
 	if frame.empty:
 		return pd.DataFrame(columns=["cap", "mom", "vol", "rsrs", "score"])
-	frame["score"] = (
+	score = (
 		params.cap_w * (-frame["cap"]).rank(pct=True)
 		+ params.mom_w * frame["mom"].rank(pct=True)
 		+ params.vol_w * frame["vol"].rank(pct=True)
 		+ params.rsrs_w * frame["rsrs"].rank(pct=True)
 	)
-	ranked = frame.sort_values(["score", "cap", "code"], ascending=[False, True, True]).head(params.stock_num)
+	if use_value:
+		score = score + params.value_w * frame["value"].rank(pct=True)
+	frame["score"] = score
+	ranked = frame.sort_values(["score", "cap", "code"], ascending=[False, True, True])
+	if params.industry_max_pct < 1.0 and "industry" in ranked.columns:
+		max_per_ind = max(1, int(math.floor(params.stock_num * params.industry_max_pct + 1e-9)))
+		chosen_idx: list[int] = []
+		ind_counts: dict[str, int] = {}
+		for pos_idx, ind_val in enumerate(ranked["industry"].tolist()):
+			if len(chosen_idx) >= params.stock_num:
+				break
+			ind_str = str(ind_val).strip() if pd.notna(ind_val) else ""
+			if ind_str:
+				if ind_counts.get(ind_str, 0) >= max_per_ind:
+					continue
+				ind_counts[ind_str] = ind_counts.get(ind_str, 0) + 1
+			chosen_idx.append(pos_idx)
+		ranked = ranked.iloc[chosen_idx]
+	else:
+		ranked = ranked.head(params.stock_num)
 	return ranked.set_index("code")
 
 
@@ -381,6 +519,8 @@ class Small3State:
 	def __post_init__(self) -> None:
 		if self.params.micro_bottom_panic_mode not in {"off", "replace", "union"}:
 			raise ValueError(f"不支持的 micro_bottom_panic_mode: {self.params.micro_bottom_panic_mode}")
+		if self.params.dividend_idle_mode not in {"off", "always", "ma20"}:
+			raise ValueError(f"不支持的 dividend_idle_mode: {self.params.dividend_idle_mode}")
 		self.tranches = deque(maxlen=max(int(self.params.tranche_count), 1))
 
 	def account_drawdown(self) -> float | None:
