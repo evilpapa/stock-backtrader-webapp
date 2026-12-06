@@ -284,7 +284,16 @@ def sync_v05_daily_data(
 			)
 			for s in "LDP"
 		]
-		write_frame(ref_root / "stock_basic.duckdb", pd.concat(basics, ignore_index=True))
+		stock_basic_df = pd.concat(basics, ignore_index=True)
+		if "ts_code" not in stock_basic_df.columns and "symbol" in stock_basic_df.columns:
+			stock_basic_df["ts_code"] = stock_basic_df["symbol"].astype(str)
+		for dcol in ("list_date", "delist_date"):
+			if dcol in stock_basic_df.columns:
+				parsed = pd.to_datetime(stock_basic_df[dcol], errors="coerce")
+				if getattr(parsed.dt, "tz", None) is not None:
+					parsed = parsed.dt.tz_convert(SHANGHAI).dt.tz_localize(None)
+				stock_basic_df[dcol] = parsed.dt.strftime("%Y%m%d")
+		write_frame(ref_root / "stock_basic.duckdb", stock_basic_df)
 
 		index_latest: dict[str, str] = {}
 		for code in REFERENCE_INDEX_CODES:

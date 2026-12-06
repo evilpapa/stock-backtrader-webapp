@@ -208,8 +208,13 @@ def load_small3_market_data(
 	total_mv_yi = (_pivot(basic, "total_mv") / 1e4).reindex(index=dates, columns=cols)
 	is_st = _pivot(st, "is_st").reindex(index=dates, columns=cols).eq(True)
 
-	stock_basic = read_frame(ref / "stock_basic.duckdb").drop_duplicates("ts_code")
-	list_dates = pd.to_datetime(stock_basic.set_index("ts_code")["list_date"], errors="coerce").reindex(cols)
+	stock_basic = read_frame(ref / "stock_basic.duckdb")
+	code_col = "ts_code" if "ts_code" in stock_basic.columns else "symbol"
+	stock_basic = stock_basic.drop_duplicates(code_col)
+	parsed_list = pd.to_datetime(stock_basic.set_index(code_col)["list_date"], errors="coerce")
+	if getattr(parsed_list.dt, "tz", None) is not None:
+		parsed_list = parsed_list.dt.tz_convert("Asia/Shanghai").dt.tz_localize(None)
+	list_dates = parsed_list.dt.normalize().reindex(cols)
 
 	def _load_index(code: str) -> pd.Series:
 		frame = read_frame(ref / f"index_{code}.duckdb")

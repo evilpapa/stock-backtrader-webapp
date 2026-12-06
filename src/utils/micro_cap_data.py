@@ -62,10 +62,18 @@ def listing_matrix(
 ) -> pd.DataFrame:
     """每只股票累计已上市交易日数矩阵，用于剔除次新股。"""
     if list_dates is None:
-        basic = read_frame(data_dir / "reference" / "stock_basic.duckdb").drop_duplicates("ts_code")
-        listed = pd.to_datetime(basic.set_index("ts_code")["list_date"], errors="coerce").reindex(columns)
+        basic = read_frame(data_dir / "reference" / "stock_basic.duckdb")
+        code_col = "ts_code" if "ts_code" in basic.columns else "symbol"
+        basic = basic.drop_duplicates(code_col)
+        listed = pd.to_datetime(basic.set_index(code_col)["list_date"], errors="coerce")
+        if getattr(listed.dt, "tz", None) is not None:
+            listed = listed.dt.tz_convert("Asia/Shanghai").dt.tz_localize(None)
+        listed = listed.dt.normalize().reindex(columns)
     else:
-        listed = pd.to_datetime(list_dates, errors="coerce").reindex(columns)
+        listed = pd.to_datetime(list_dates, errors="coerce")
+        if getattr(listed.dt, "tz", None) is not None:
+            listed = listed.dt.tz_convert("Asia/Shanghai").dt.tz_localize(None)
+        listed = listed.dt.normalize().reindex(columns)
     filled = listed.fillna(pd.Timestamp("1990-01-01"))
     start_pos = index.searchsorted(filled.to_numpy())  # 首个不早于上市日的交易日位置
     # 早于样本起点的股票视为早已上市
