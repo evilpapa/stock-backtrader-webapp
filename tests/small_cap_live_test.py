@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import tempfile
+import unittest
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+
+from src.broker_contracts import BrokerEvent
+from src.strategy.small_cap import Small3Params
+from src.strategy_catalog import APP_STRATEGIES, STRATEGIES
+from src.trading.execution import ExecutionEngine
+from src.trading.models import Quote
+from src.trading.paper import PaperBroker
+from src.trading.portfolio import PortfolioLedger
+from src.trading.replay import read_targets
+from src.utils.small_cap_fundamentals import Small5FundamentalData
+from src.utils.small_cap_live import (
+	STRATEGY_ID,
+	cleanup_v05_unfilled_orders,
+	execute_v05_rebalance_session,
+	generate_v05_blend50_daily_signal,
+	write_v05_signal_artifacts,
+)
+from src.utils.small_cap_panel import Small3MarketData
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def _build_synthetic_v05_market(
+	*,
+	n_days: int = 80,
+	n_stocks: int = 16,
+	start: str = "2025-10-01",
+	perturb_after: pd.Timestamp | None = None,
+) -> Small3MarketData:
+	rng = np.random.default_rng(42)
+	dates = pd.bdate_range(start, periods=n_days)
+	cols = pd.Index([f"60{i:04d}.SH" for i in range(n_stocks)])
+	rets = rng.normal(0.0005, 0.015, size=(n_days, n_stocks))
+	close = pd.DataFrame(10.0 * np.cumprod(1.0 + rets, axis=0), index=dates, columns=cols)
+	open_p = close.shift(1).fillna(close.iloc[0]) * (1.0 + rng.normal(0.0, 0.002, size=(n_days, n_stocks)))
+	high = pd.DataFrame(np.maximum(close.to_numpy(), open_p.to_numpy()) * 1.02, index=dates, columns=cols)
+	low = pd.DataFrame(np.minimum(close.to_numpy(), open_p.to_numpy()) * 0.98, index=dates, columns=cols)
+	pre_close = close.shift(1).fillna(close.iloc[0])
+	pct_chg = (close / pre_close - 1.0) * 100.0
+	vol = pd.DataFrame(rng.uniform(2e6, 5e6, size=(n_days, n_stocks)), index=dates, columns=cols)
+	amount = close * vol / 1000.0
+	mv = pd.DataFrame(rng.uniform(12.0, 50.0, size=(n_days, n_stocks)), index=dates, columns=cols)
+	is_st = pd.DataFrame(False, index=dates, columns=cols)
+	list_dates = pd.Series(pd.Timestamp("2020-01-01"), index=cols)
+	main_net = pd.DataFrame(rng.normal(200.0, 800.0, size=(n_days, n_stocks)), index=dates, columns=cols)
+
+	zz1000 = pd.Series(6000.0 * np.cumprod(1.0 + rng.normal(0.0005, 0.01, size=n_days)), index=dates)
+	hs300 = pd.Series(3800.0 * np.cumprod(1.0 + rng.normal(0.0003, 0.008, size=n_days)), index=dates)
+	zz2000 = pd.Series(2200.0 * np.cumprod(1.0 + rng.normal(0.0006, 0.011, size=n_days)), index=dates)
+	nikkei = pd.Series(1.5 * np.cumprod(1.0 + rng.normal(0.0002, 0.008, size=n_days)), index=dates)
+
+	prof = pd.DataFrame(rng.uniform(2e7, 2e8, size=(n_days, n_stocks)), index=dates, columns=cols)
+	fcf = pd.DataFrame(rng.uniform(1e7, 1e8, size=(n_days, n_stocks)), index=dates, columns=cols)
+	roe_m = pd.DataFrame(rng.uniform(0.05, 0.15, size=(n_days, n_stocks)), index=dates, columns=cols)
+	roe_s = pd.DataFrame(rng.uniform(0.01, 0.05, size=(n_days, n_stocks)), index=dates, columns=cols)
+	eq = pd.DataFrame(rng.uniform(-0.02, 0.08, size=(n_days, n_stocks)), index=dates, columns=cols)
+	pe = pd.DataFrame(rng.uniform(10.0, 40.0, size=(n_days, n_stocks)), index=dates, columns=cols)
+	dv = pd.DataFrame(rng.uniform(0.5, 4.0, size=(n_days, n_stocks)), index=dates, columns=cols)
+	ind_names = ["机械", "化工", "电子", "医药", "银行", "有色金属"]
+	ind = pd.DataFrame(
+		np.tile([ind_names[i % len(ind_names)] for i in range(n_stocks)], (n_days, 1)),
+		index=dates,
+		columns=cols,
+	)
+	div_idx = pd.Series(5000.0 * np.cumprod(1.0 + rng.normal(0.0003, 0.006, size=n_days)), index=dates)
+
+	if perturb_after is not None:
+		mask = dates > perturb_after
+		close.loc[mask] *= 3.5
+		high.loc[mask] *= 3.5
+		low.loc[mask] *= 3.5
+		pct_chg.loc[mask] = 9.0
+		mv.loc[mask] *= 4.0
+		pe.loc[mask] *= 5.0
+		dv.loc[mask] = 0.0
+		fcf.loc[mask] = -9e8
+		zz1000.loc[mask] *= 0.3
+		nikkei.loc[mask] *= 0.2
+
+	fund = Small5FundamentalData(
+		profit_ttm=prof,
+		fcf_ttm=fcf,
+		roe_ttm=roe_m,
+		roe_12q_mean=roe_m,
+		roe_12q_std=roe_s,
+		earnings_quality=eq,
+		pe_ttm=pe,
+		dv_ttm=dv,
+		industry=ind,
+		dividend_index=div_idx,
+		metadata={"source": "synthetic"},
+	)
+	return Small3MarketData(
+		close=close,
+		high=high,
+		low=low,
+		pre_close=pre_close,
+		pct_chg=pct_chg,
+		vol=vol,
+		amount=amount,
+		total_mv_yi=mv,
+		is_st=is_st,
+		list_dates=list_dates,
+		zz1000=zz1000,
+		hs300=hs300,
+		nikkei=nikkei,
+		open_price=open_p,
+		main_net=main_net,
+		zz2000=zz2000,
+		fundamentals=fund,
+		data_sources={"source": "synthetic"},
+	)
+
+
+class _StickyOpenBroker(PaperBroker):
+	"""模拟挂单受理后暂未成交、仅在 cancel() 时撤成终态的券商。"""
+
+	def poll(self):
+		result = list(self.events)
+		self.events.clear()
+		return result
+
+
+class Small5LiveAutomationTest(unittest.TestCase):
+	def test_strategy_catalog_registers_small_cap_v05_blend50(self) -> None:
+		self.assertIn(STRATEGY_ID, STRATEGIES)
+		self.assertEqual(STRATEGIES[STRATEGY_ID].kind, "targets")
+		self.assertNotIn("small_cap_v05_blend50", APP_STRATEGIES)
+
+	def test_v05_live_signal_is_strictly_causal_under_future_perturbation(self) -> None:
+		base = _build_synthetic_v05_market(n_days=80, n_stocks=16)
+		sig_ts = base.close.index[55]
+		trd_ts = base.close.index[56]
+		pert = _build_synthetic_v05_market(n_days=80, n_stocks=16, perturb_after=sig_ts)
+
+		p_s1 = Small3Params(
+			tranche_count=5,
+			stock_num=6,
+			pool_num=12,
+			turnover_top_n=4,
+			avoid_months=(1, 4),
+			panic_dd_days=20,
+			value_w=0.25,
+			industry_max_pct=0.35,
+		)
+		p_s4 = Small3Params(
+			tranche_count=5,
+			stock_num=6,
+			pool_num=12,
+			market_guard=False,
+			turnover_guard=False,
+			drawdown_guard=False,
+			nikkei_guard=False,
+			avoid_months=(),
+			panic_enabled=False,
+			micro_timing_enabled=True,
+			micro_timing_off_pos=0.0,
+			micro_bottom_bypass_ramp=True,
+			value_w=0.25,
+			industry_max_pct=0.35,
+		)
+		r1 = generate_v05_blend50_daily_signal(
+			base,
+			signal_date=sig_ts,
+			trade_date=trd_ts,
+			launch_date=base.close.index[45],
+			warmup_start=base.close.index[25],
+			params_s1=p_s1,
+			params_s4=p_s4,
+			micro_size=10,
+			micro_min_listed_days=10,
+		)
+		r2 = generate_v05_blend50_daily_signal(
+			pert,
+			signal_date=sig_ts,
+			trade_date=trd_ts,
+			launch_date=base.close.index[45],
+			warmup_start=base.close.index[25],
+			params_s1=p_s1,
+			params_s4=p_s4,
+			micro_size=10,
+			micro_min_listed_days=10,
+		)
+		self.assertEqual(r1.target_weights, r2.target_weights)
+		self.assertEqual(r1.selected_top30, r2.selected_top30)
+		self.assertAlmostEqual(r1.sleeve_weight_s1, r2.sleeve_weight_s1, places=10)
+		self.assertAlmostEqual(r1.blended_exposure, r2.blended_exposure, places=10)
+		self.assertLessEqual(sum(r1.target_weights.values()), 1.0 + 1e-8)
+
+	def test_v05_live_signal_qe_quarter_reset_and_artifact_roundtrip(self) -> None:
+		data = _build_synthetic_v05_market(n_days=75, n_stocks=14, start="2025-10-01")
+		# 找 2025-12 最后一个交易日 -> 2026-01 第一个交易日（跨季边界）
+		q4_dates = [d for d in data.close.index if d.year == 2025 and d.month == 12]
+		q1_dates = [d for d in data.close.index if d.year == 2026 and d.month == 1]
+		self.assertTrue(q4_dates and q1_dates)
+		sig_ts = q4_dates[-1]
+		trd_ts = q1_dates[0]
+
+		p_s1 = Small3Params(
+			tranche_count=5, stock_num=5, pool_num=10, turnover_top_n=4,
+			avoid_months=(1, 4), panic_dd_days=20, value_w=0.25, industry_max_pct=0.40,
+		)
+		p_s4 = Small3Params(
+			tranche_count=5, stock_num=5, pool_num=10,
+			market_guard=False, turnover_guard=False, drawdown_guard=False, nikkei_guard=False,
+			avoid_months=(), panic_enabled=False,
+			micro_timing_enabled=True, micro_timing_off_pos=0.0, micro_bottom_bypass_ramp=True,
+			value_w=0.25, industry_max_pct=0.40,
+		)
+		res = generate_v05_blend50_daily_signal(
+			data,
+			signal_date=sig_ts,
+			trade_date=trd_ts,
+			launch_date=data.close.index[35],
+			warmup_start=data.close.index[25],
+			params_s1=p_s1,
+			params_s4=p_s4,
+			micro_size=10,
+			micro_min_listed_days=10,
+		)
+		# 跨季首日必须重置虚拟权重回 50/50，且 1 月份 S1 必须受 avoid_months 约束压到 0
+		self.assertTrue(res.quarter_rebalanced)
+		self.assertAlmostEqual(res.sleeve_weight_s1, 0.50, places=8)
+		self.assertAlmostEqual(res.sleeve_weight_s4, 0.50, places=8)
+		self.assertEqual(res.exposure_s1, 0.0)
+		self.assertLessEqual(res.blended_exposure, 0.50 + 1e-8)
+
+		with tempfile.TemporaryDirectory() as tmp:
+			paths = write_v05_signal_artifacts(res, Path(tmp))
+			loaded = read_targets(paths["targets_latest"])
+			self.assertEqual(set(loaded["strategy_id"]), {STRATEGY_ID})
+			self.assertEqual(loaded["signal_date"].iloc[0], sig_ts.strftime("%Y-%m-%d"))
+			self.assertEqual(loaded["trade_date"].iloc[0], trd_ts.strftime("%Y-%m-%d"))
+
+	def test_v05_live_signal_fails_closed_on_stale_data(self) -> None:
+		data = _build_synthetic_v05_market(n_days=60, n_stocks=12)
+		future_sig = data.close.index[-1] + pd.Timedelta(days=3)
+		future_trd = future_sig + pd.Timedelta(days=1)
+		with self.assertRaises(ValueError):
+			generate_v05_blend50_daily_signal(data, signal_date=future_sig, trade_date=future_trd)
+
+	def test_execute_session_refreshes_stale_quote_without_duplicate_orders(self) -> None:
+		with tempfile.TemporaryDirectory() as tmp:
+			ledger = PortfolioLedger(Path(tmp) / "portfolios.sqlite")
+			broker = PaperBroker("99021736")
+			ledger.create_portfolio("99021736", STRATEGY_ID, 1_000_000.0, "2026-12-07")
+			engine = ExecutionEngine(ledger, broker, STRATEGY_ID)
+			now = datetime(2026, 12, 7, 9, 31, tzinfo=SHANGHAI)
+			try:
+				orig_rebalance = engine.rebalance
+				calls = {"n": 0}
+
+				def flaky_rebalance(*args, **kwargs):
+					calls["n"] += 1
+					if calls["n"] == 1:
+						raise ValueError("stale/unverified live quote: 600000.SH")
+					return orig_rebalance(*args, **kwargs)
+
+				engine.rebalance = flaky_rebalance  # type: ignore[method-assign]
+				q = Quote("600000.SH", 10.0, now, "xtquant", upper_limit=11.0, lower_limit=9.0)
+				res, _ = execute_v05_rebalance_session(
+					engine,
+					lambda syms, ts: {s: q for s in syms},
+					weights={"600000.SH": 0.20},
+					signal_date="2026-12-04",
+					trade_date="2026-12-07",
+					seconds=10.0,
+					interval=0.1,
+					now_fn=lambda: now,
+					sleep_fn=lambda _: None,
+				)
+				self.assertEqual(res["stale_quote_refreshes"], 1)
+				self.assertEqual(res["status"], "completed")
+				self.assertEqual(len(ledger.orders("99021736", STRATEGY_ID)), 1)
+			finally:
+				engine.close()
+				ledger.close()
+
+	def test_cleanup_cancels_unfilled_orders_and_unblocks_next_day(self) -> None:
+		with tempfile.TemporaryDirectory() as tmp:
+			ledger = PortfolioLedger(Path(tmp) / "portfolios.sqlite")
+			broker = _StickyOpenBroker("99021736")
+			ledger.create_portfolio("99021736", STRATEGY_ID, 1_000_000.0, "2026-12-07")
+			engine = ExecutionEngine(ledger, broker, STRATEGY_ID)
+			now = datetime(2026, 12, 7, 9, 31, tzinfo=SHANGHAI)
+			try:
+				q = Quote("600000.SH", 10.0, now, "xtquant", upper_limit=11.0, lower_limit=9.0)
+				res = engine.rebalance({"600000.SH": 0.10}, {"600000.SH": q}, signal_date="2026-12-04", trade_date="2026-12-07", now=now)
+				self.assertEqual(res["status"], "pending")
+				self.assertEqual(len(ledger.unresolved("99021736", STRATEGY_ID)), 1)
+
+				clean = cleanup_v05_unfilled_orders(
+					engine, cancel_unfilled=True, seconds=2.0, interval=0.1, sleep_fn=lambda _: None
+				)
+				self.assertEqual(clean["initial_unresolved"], 1)
+				self.assertEqual(len(clean["canceled_client_ids"]), 1)
+				self.assertEqual(clean["remaining_unresolved"], 0)
+				# 撤单结算后次日推进不得再被未决订单阻塞
+				ledger.advance_day("99021736", STRATEGY_ID, "2026-12-08")
+				self.assertEqual(ledger.wallet("99021736", STRATEGY_ID)["day"], "2026-12-08")
+			finally:
+				engine.close()
+				ledger.close()
+
+
+if __name__ == "__main__":
+	unittest.main()

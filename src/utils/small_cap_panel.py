@@ -98,6 +98,7 @@ class Small3PanelResult:
 	panic_trigger_dates: list[str]
 	panic_active_days: int
 	take_profit_count: int
+	final_state: Small3State | None = None
 
 
 def _load_daily_api(api: str, columns: list[str], raw_dir: Path, start_tag: str | None = None) -> pd.DataFrame:
@@ -512,6 +513,7 @@ def precompute_small3_selection(
 	end_date: str | pd.Timestamp | None = None,
 	adj_ohlc: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame] | None = None,
 	limit_masks: tuple[pd.DataFrame, pd.DataFrame] | None = None,
+	include_next_day: bool = False,
 ) -> dict[int, tuple[list[str], dict[str, float], float | None]]:
 	"""按 T-1 收盘预计算回测区间每日选股结果与池内收益，供多组择时/风控臂零偏差复用。"""
 	dates = data.close.index
@@ -545,6 +547,8 @@ def precompute_small3_selection(
 	start_ts = pd.Timestamp(start_date).normalize()
 	end_ts = pd.Timestamp(end_date).normalize() if end_date is not None else dates.max()
 	sim_indices = np.flatnonzero((dates >= start_ts) & (dates <= end_ts))
+	if include_next_day and sim_indices.size > 0:
+		sim_indices = np.append(sim_indices, int(sim_indices[-1]) + 1)
 	rsrs_w = int(params.rsrs_days)
 
 	use_quality = params.quality_profit_filter or params.quality_shenwan_filter
@@ -1082,4 +1086,5 @@ def run_small3_panel_backtest(
 		panic_trigger_dates=panic_trigger_dates,
 		panic_active_days=panic_active_days,
 		take_profit_count=take_profit_count,
+		final_state=state,
 	)

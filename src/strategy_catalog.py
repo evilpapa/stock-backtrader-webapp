@@ -56,6 +56,11 @@ STRATEGY_CATALOG = {
             "backtrader", "SmallCapStrategy", app_key="Small2", app_title="全市场小市值选股",
         ),
         StrategyDefinition(
+            "small_cap_v05_blend50", "小市值V05双引擎(50/50季调)",
+            "Small5 (V05) 申万价值打分与中信一级行业15%上限，50% V05_S1(V03风控) + 50% V05_S4(微盘择时) 季调合并目标。",
+            "targets",
+        ),
+        StrategyDefinition(
             "mysterious_spiral", "神秘螺旋", "按相对强度筛选资产，形成月度轮动组合。",
             "backtrader", "MysteriousSpiralStrategy", app_key="MysteriousSpiral", app_title="神秘螺旋月度轮动",
         ),

@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 09:31 启动 Small5 (V05_Blend50_QE) QMT 模拟盘调仓执行
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:31:00 Asia/Shanghai
+Persistent=false
+AccuracySec=2s
+Unit=small-cap-v05-execute.service
+
+[Install]
+WantedBy=timers.target

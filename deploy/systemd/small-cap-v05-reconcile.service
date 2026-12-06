@@ -1,0 +1,13 @@
+[Unit]
+Description=Small5 (V05_Blend50_QE) 15:10 盘后最终对账与每日净值归档
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/small_cap_v05_daily.py reconcile --account 99021736 --capital 1000000
+TimeoutStartSec=5min

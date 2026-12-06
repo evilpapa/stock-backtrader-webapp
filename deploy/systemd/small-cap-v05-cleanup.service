@@ -1,0 +1,13 @@
+[Unit]
+Description=Small5 (V05_Blend50_QE) 14:50 盘尾撤未成交单并同步终态
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/small_cap_v05_daily.py cleanup --account 99021736 --capital 1000000 --cancel-unfilled --enable-orders --seconds 180 --interval 5
+TimeoutStartSec=5min

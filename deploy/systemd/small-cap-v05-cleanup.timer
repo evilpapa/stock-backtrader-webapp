@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 14:50 撤销 Small5 (V05_Blend50_QE) 剩余未成交挂单
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 14:50:00 Asia/Shanghai
+Persistent=false
+AccuracySec=2s
+Unit=small-cap-v05-cleanup.service
+
+[Install]
+WantedBy=timers.target

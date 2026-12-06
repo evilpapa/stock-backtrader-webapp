@@ -48,16 +48,36 @@ uv run python examples/small_cap.py --mode v5-research --start-date 2019-06-25 -
 
 输出目录默认 `examples/small_cap/v05_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
 
-### 4. Backtrader 冒烟/自定义标的回测
+### 4. V05_Blend50_QE 模拟盘每日自动化执行（100 万起点）
+
+- 策略注册 ID：`small_cap_v05_blend50`（合并 `50% V05_S1 + 50% V05_S4` 季调目标进入单一公共钱包，避免双账本对敲与小单最低 5 元佣金放大）
+- 实现模块：[src/utils/small_cap_live.py](../../../src/utils/small_cap_live.py)、[scripts/small_cap_v05_daily.py](../../../scripts/small_cap_v05_daily.py)、[deploy/systemd/](../../../deploy/systemd/)
+
+```bash
+# 盘前数据增量同步与当日目标生成（08:30）
+uv run python scripts/small_cap_v05_daily.py prepare --account 99021736 --capital 1000000
+
+# 只读计划预览与建账（绝不下单）
+uv run python scripts/small_cap_v05_daily.py plan --account 99021736 --capital 1000000
+
+# 开盘自动执行（09:31，需显式 --enable-orders；10:00/13:30 幂等续跑）
+uv run python scripts/small_cap_v05_daily.py execute --account 99021736 --capital 1000000 --enable-orders --seconds 600 --interval 5
+
+# 盘尾撤未成交挂单（14:50）与盘后对账归档（15:10）
+uv run python scripts/small_cap_v05_daily.py cleanup --account 99021736 --capital 1000000 --cancel-unfilled --enable-orders --seconds 180
+uv run python scripts/small_cap_v05_daily.py reconcile --account 99021736 --capital 1000000
+```
+
+### 5. Backtrader 冒烟/自定义标的回测
 
 ```bash
 uv run python examples/small_cap.py --mode backtrader
 ```
 
-### 5. 单元测试与架构检查
+### 6. 单元测试与架构检查
 
 ```bash
-uv run python -m pytest -q tests/small_cap_test.py tests/architecture_test.py
+uv run python -m pytest -q tests/small_cap_test.py tests/small_cap_live_test.py tests/architecture_test.py
 ```
 
 ## 重要限制与口径说明
