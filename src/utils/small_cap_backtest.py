@@ -19,6 +19,8 @@ from src.strategy.small_cap import (
     Small3Params,
     SmallCapPandasData,
     SmallCapStrategy,
+    compute_vol_low_score_panel,
+    small3_v31_params,
     small5_c2_params,
     small5_v03_params,
 )
@@ -1151,6 +1153,11 @@ def run_small5_shenwan_research(
             sp.value_w,
             sp.value_top_pct,
             sp.industry_max_pct,
+            sp.vol_low_filter_enabled,
+            sp.vol_low_keep_ratio,
+            sp.vol_low_keep_num,
+            sp.vol_low_vol_days,
+            sp.vol_low_keep_highest,
         )
 
     split_ts = pd.Timestamp(split_date).normalize()
@@ -1311,3 +1318,408 @@ def run_small5_shenwan_research(
         results=results,
         micro_signals=micro_signals,
     )
+
+
+def build_v31_comparison_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
+    """返回 V3.1 放量低位二阶段筛选（30->24）横跨 V3 / V4 / V5 的预登记对照实验臂。"""
+    p = base_params or Small3Params()
+    p_v31 = small3_v31_params(p)
+    p_noguard = replace(
+        p,
+        market_guard=False,
+        turnover_guard=False,
+        drawdown_guard=False,
+        nikkei_guard=False,
+        avoid_months=(),
+        panic_enabled=False,
+        take_profit_enabled=False,
+    )
+    v4_c2 = replace(
+        p,
+        market_guard=False,
+        turnover_guard=False,
+        drawdown_guard=False,
+        nikkei_guard=False,
+        avoid_months=(),
+        panic_enabled=False,
+        micro_timing_enabled=True,
+        micro_timing_off_pos=0.0,
+        micro_bottom_bypass_ramp=True,
+    )
+    v4_b2 = replace(
+        p,
+        micro_timing_enabled=False,
+        micro_bottom_panic_mode="union",
+        micro_bottom_bypass_ramp=True,
+    )
+    v5_s1 = small5_v03_params(p)
+    v5_s4 = small5_c2_params(p)
+
+    return [
+        # Group 1: V3 基线 vs V3.1 及集中度/方向证伪对照
+        Small4ArmSpec("V03_Base", "V3对照", "V03 现役基线（30只/份）", p),
+        Small4ArmSpec("V31_VolLow24", "V3对照", "V3.1 放量低位二筛（30只留分数最高24只）", p_v31),
+        Small4ArmSpec(
+            "V03_Top24_NoVolLow",
+            "V3对照",
+            "纯集中度对照（直接按原四因子取前24只，无放量低位筛）",
+            replace(p, stock_num=24),
+        ),
+        Small4ArmSpec(
+            "V31_Reverse24_Falsify",
+            "V3对照",
+            "反向证伪对照（30只留放量低位分数最低24只，剔最高6只）",
+            replace(p_v31, vol_low_keep_highest=False),
+        ),
+        Small4ArmSpec("V03_NoGuard", "纯选股对照", "V03 无风控无止盈纯五份选股（30只）", p_noguard),
+        Small4ArmSpec(
+            "V31_NoGuard",
+            "纯选股对照",
+            "V3.1 无风控无止盈纯五份选股（30->24 放量低位）",
+            small3_v31_params(p_noguard),
+        ),
+        # Group 2: V4 微盘择时接入 V3.1
+        Small4ArmSpec("V04_C2_Base", "V4对照", "V04_C2 纯微盘择时（MA15+底部，30只）", v4_c2),
+        Small4ArmSpec("V04_C2_V31", "V4对照", "V04_C2 接入 V3.1 放量低位二筛（24只）", small3_v31_params(v4_c2)),
+        Small4ArmSpec("V04_B2_Base", "V4对照", "V04_B2 底部联合恐慌（30只）", v4_b2),
+        Small4ArmSpec("V04_B2_V31", "V4对照", "V04_B2 接入 V3.1 放量低位二筛（24只）", small3_v31_params(v4_b2)),
+        # Group 3: V5 申万价值+行业15%上限 接入 V3.1
+        Small4ArmSpec("V05_S1_Base", "V5对照", "V05_S1 旗舰单账本（价值+0.25+行业15%，30只）", v5_s1),
+        Small4ArmSpec("V05_S1_V31", "V5对照", "V05_S1 接入 V3.1 放量低位二筛（30->24只）", small3_v31_params(v5_s1)),
+        Small4ArmSpec(
+            "V05_S1_Top24_NoVolLow",
+            "V5对照",
+            "V05_S1 纯集中度对照（直接取前24只，无放量低位筛）",
+            replace(v5_s1, stock_num=24),
+        ),
+        Small4ArmSpec("V05_S4_Base", "V5对照", "V05_S4 微盘择时子账本（30只）", v5_s4),
+        Small4ArmSpec("V05_S4_V31", "V5对照", "V05_S4 接入 V3.1 放量低位二筛（30->24只）", small3_v31_params(v5_s4)),
+    ]
+
+
+def analyze_vol_low_frozen_list(
+    data: Small3MarketData,
+    selection_30: dict[int, tuple[list[str], dict[str, float], float | None]],
+    *,
+    label: str,
+    keep_n: int = 24,
+    vol_days: int = 20,
+    split_date: str = "2024-01-01",
+) -> pd.DataFrame:
+    """在冻结的一阶段 30 只名单上验证放量低位分组（保留前24 vs 剔除后6）的次日与5日收益差。"""
+    dates = data.close.index
+    col_to_idx = {str(code): idx for idx, code in enumerate(data.close.columns)}
+    vol_low_arr = compute_vol_low_score_panel(
+        data.amount,
+        data.high,
+        data.low,
+        data.close,
+        pre_close=data.pre_close,
+        pct_chg=data.pct_chg,
+        vol_days=vol_days,
+    ).to_numpy(dtype=float)
+    ret1_arr = (data.pct_chg / 100.0).to_numpy(dtype=float)
+    # 5日连续复权累计收益（t .. t+4），对应五份错峰单份5日持仓期
+    adj_close = (1.0 + data.pct_chg.fillna(0.0) / 100.0).cumprod().where(data.close.notna())
+    ret5_arr = (adj_close.shift(-4).div(adj_close.shift(1)) - 1.0).to_numpy(dtype=float)
+
+    rows: list[dict[str, Any]] = []
+    for pos_i in sorted(selection_30.keys()):
+        if pos_i <= 0 or pos_i >= len(dates):
+            continue
+        prev_i = pos_i - 1
+        selected, _, _ = selection_30[pos_i]
+        if len(selected) <= keep_n:
+            continue
+        scored_items: list[tuple[float, int, int]] = []
+        for rank_idx, code in enumerate(selected):
+            s_idx = col_to_idx.get(code)
+            if s_idx is None:
+                continue
+            val = float(vol_low_arr[prev_i, s_idx])
+            sort_val = val if np.isfinite(val) else -1e18
+            scored_items.append((sort_val, -rank_idx, s_idx))
+        if len(scored_items) <= keep_n:
+            continue
+        scored_items.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        kept_idx = [item[2] for item in scored_items[:keep_n]]
+        drop_idx = [item[2] for item in scored_items[keep_n:]]
+
+        r1_kept = ret1_arr[pos_i, kept_idx]
+        r1_drop = ret1_arr[pos_i, drop_idx]
+        r1_k = float(np.nanmean(r1_kept)) if np.isfinite(r1_kept).any() else float("nan")
+        r1_d = float(np.nanmean(r1_drop)) if np.isfinite(r1_drop).any() else float("nan")
+
+        r5_kept = ret5_arr[pos_i, kept_idx]
+        r5_drop = ret5_arr[pos_i, drop_idx]
+        r5_k = float(np.nanmean(r5_kept)) if np.isfinite(r5_kept).any() else float("nan")
+        r5_d = float(np.nanmean(r5_drop)) if np.isfinite(r5_drop).any() else float("nan")
+
+        if np.isfinite(r1_k) and np.isfinite(r1_d):
+            rows.append(
+                {
+                    "date": dates[pos_i],
+                    "spread_1d_bps": (r1_k - r1_d) * 1e4,
+                    "spread_5d_bps": (r5_k - r5_d) * 1e4 if np.isfinite(r5_k) and np.isfinite(r5_d) else float("nan"),
+                    "kept_1d_bps": r1_k * 1e4,
+                    "drop_1d_bps": r1_d * 1e4,
+                }
+            )
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows).set_index("date")
+    split_ts = pd.Timestamp(split_date).normalize()
+    slices = [
+        ("Full", df),
+        (f"Dev(<{split_ts.strftime('%Y-%m-%d')})", df.loc[df.index < split_ts]),
+        (f"OOS(>={split_ts.strftime('%Y-%m-%d')})", df.loc[df.index >= split_ts]),
+    ]
+    out_rows: list[dict[str, Any]] = []
+    for seg_name, sub in slices:
+        if sub.empty:
+            continue
+        s1 = sub["spread_1d_bps"].dropna()
+        s5 = sub["spread_5d_bps"].dropna()
+        t1 = float(s1.mean() / (s1.std(ddof=1) / np.sqrt(len(s1)))) if len(s1) > 1 and s1.std(ddof=1) > 0 else float("nan")
+        t5 = float(s5.mean() / (s5.std(ddof=1) / np.sqrt(len(s5)))) if len(s5) > 1 and s5.std(ddof=1) > 0 else float("nan")
+        out_rows.append(
+            {
+                "名单来源": label,
+                "区间": seg_name,
+                "有效日数": len(s1),
+                "次日收益差_bps": float(s1.mean()),
+                "次日胜率": float((s1 > 0.0).mean()),
+                "次日t统计": t1,
+                "5日收益差_bps": float(s5.mean()) if not s5.empty else float("nan"),
+                "5日胜率": float((s5 > 0.0).mean()) if not s5.empty else float("nan"),
+                "5日t统计": t5,
+            }
+        )
+    return pd.DataFrame(out_rows)
+
+
+def run_small31_vol_low_research(
+    *,
+    start_date: str = DEFAULT_V03_START_DATE,
+    end_date: str | None = None,
+    split_date: str = "2024-01-01",
+    initial_cash: float = 1_000_000.0,
+    base_params: Small3Params | None = None,
+    timing_params: MicroCapTimingParams | None = None,
+    cost_config: Small3CostConfig | None = None,
+    arms: list[Small4ArmSpec] | None = None,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
+    nikkei_code: str = DEFAULT_NIKKEI_CODE,
+    fetch_nikkei: bool = True,
+    refresh_nikkei: bool = False,
+    load_start: str = "2018-01-01",
+    micro_size: int = 400,
+    micro_min_listed_days: int = 60,
+    output_dir: Path | None = None,
+    market_data: Small3MarketData | None = None,
+) -> tuple[Small4ResearchBundle, pd.DataFrame]:
+    """运行 V3.1 放量低位二筛横跨 V3 / V4 / V5 的全市场对比研究与冻结名单验证。"""
+    p = base_params or Small3Params()
+    tp = timing_params or MicroCapTimingParams()
+    costs = cost_config or Small3CostConfig()
+    spec_list = arms or build_v31_comparison_arms(p)
+
+    data = market_data or load_small3_market_data(
+        raw_data_dir=raw_data_dir,
+        small_cap_data_dir=small_cap_data_dir,
+        load_start=load_start,
+        nikkei_code=nikkei_code,
+        fetch_nikkei=fetch_nikkei,
+        refresh_nikkei=refresh_nikkei,
+        include_micro_timing=True,
+        include_fundamentals=True,
+    )
+    risk_table = compute_market_risk_table(data, p)
+    _, micro_signals = compute_micro_timing_signals(
+        data, timing_params=tp, size=micro_size, min_listed_days=micro_min_listed_days
+    )
+    micro_table = compute_micro_timing_table(
+        data,
+        timing_params=tp,
+        size=micro_size,
+        min_listed_days=micro_min_listed_days,
+        use_bottom=True,
+        use_top=False,
+        precomputed_signals=micro_signals,
+    )
+
+    sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
+
+    def _sel_key(sp: Small3Params) -> tuple:
+        return (
+            sp.pool_num,
+            sp.stock_num,
+            sp.quality_profit_filter,
+            sp.quality_shenwan_filter,
+            sp.quality_drop_pct,
+            sp.value_w,
+            sp.value_top_pct,
+            sp.industry_max_pct,
+            sp.vol_low_filter_enabled,
+            sp.vol_low_keep_ratio,
+            sp.vol_low_keep_num,
+            sp.vol_low_vol_days,
+            sp.vol_low_keep_highest,
+        )
+
+    split_ts = pd.Timestamp(split_date).normalize()
+    results: dict[str, Small3PanelResult] = {}
+    comp_rows: list[dict[str, Any]] = []
+    split_rows: list[dict[str, Any]] = []
+    ret_map: dict[str, pd.Series] = {}
+    nav_map: dict[str, pd.Series] = {}
+
+    for spec in spec_list:
+        sk = _sel_key(spec.params)
+        if sk not in sel_cache:
+            sel_cache[sk] = precompute_small3_selection(
+                data, spec.params, start_date=start_date, end_date=end_date
+            )
+        res = run_small3_panel_backtest(
+            data,
+            start_date=start_date,
+            end_date=end_date,
+            initial_cash=initial_cash,
+            params=spec.params,
+            cost_config=costs,
+            precomputed_risk=risk_table,
+            precomputed_micro_timing=micro_table,
+            precomputed_selection=sel_cache[sk],
+        )
+        results[spec.arm_id] = res
+        ret_map[spec.arm_id] = res.daily_returns
+        nav_map[spec.arm_id] = res.nav
+        avg_exp = float(res.risk_log["actual_exposure"].mean()) if not res.risk_log.empty else 0.0
+        avg_hold = float(res.risk_log["holdings"].mean()) if not res.risk_log.empty else 0.0
+        comp_rows.append(
+            {
+                "实验臂": spec.arm_id,
+                "分组": spec.group,
+                "说明": spec.description,
+            }
+            | build_return_metrics(res.daily_returns)
+            | {
+                "期末资产": res.final_equity,
+                "日均持股数": avg_hold,
+                "平均实际仓位": avg_exp,
+                "日均双边换手": res.avg_daily_turnover,
+                "止盈次数": res.take_profit_count,
+                "总摩擦成本": res.total_commission + res.total_stamp_duty + res.total_slippage,
+            }
+        )
+        dev_ret = res.daily_returns.loc[res.daily_returns.index < split_ts]
+        oos_ret = res.daily_returns.loc[res.daily_returns.index >= split_ts]
+        if len(dev_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"Dev(<{split_ts.strftime('%Y-%m-%d')})", dev_ret))
+        if len(oos_ret) >= 2:
+            split_rows.append(_summarize_slice_row(spec.arm_id, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_ret))
+
+    # 附加双账本季调组合对照：V04_Blend50 vs V04_Blend50_V31、V05_Blend50 vs V05_Blend50_V31
+    blend_pairs = [
+        ("V04_Blend50_QE(V03+C2)", "V03_Base", "V04_C2_Base"),
+        ("V04_Blend50_QE_V31(V31+C2_V31)", "V31_VolLow24", "V04_C2_V31"),
+        ("V05_Blend50_QE(S1+S4)", "V05_S1_Base", "V05_S4_Base"),
+        ("V05_Blend50_QE_V31(S1_V31+S4_V31)", "V05_S1_V31", "V05_S4_V31"),
+    ]
+    for blabel, key_a, key_b in blend_pairs:
+        if key_a not in ret_map or key_b not in ret_map:
+            continue
+        bret, bnav, _ = blend_sleeve_returns(
+            ret_map[key_a], ret_map[key_b], weight_a=0.50, rebalance_freq="QE", rebalance_cost_rate=0.0015
+        )
+        ret_map[blabel] = bret
+        nav_map[blabel] = bnav
+        comp_rows.append(
+            {"实验臂": blabel, "分组": "双账本组合", "说明": f"50/50 季调组合({key_a}+{key_b})"}
+            | build_return_metrics(bret)
+            | {
+                "期末资产": float(initial_cash * bnav.iloc[-1]),
+                "日均持股数": float("nan"),
+                "平均实际仓位": float("nan"),
+                "日均双边换手": float("nan"),
+                "止盈次数": 0,
+                "总摩擦成本": float("nan"),
+            }
+        )
+        dev_b = bret.loc[bret.index < split_ts]
+        oos_b = bret.loc[bret.index >= split_ts]
+        if len(dev_b) >= 2:
+            split_rows.append(_summarize_slice_row(blabel, f"Dev(<{split_ts.strftime('%Y-%m-%d')})", dev_b))
+        if len(oos_b) >= 2:
+            split_rows.append(_summarize_slice_row(blabel, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_b))
+
+    # 冻结名单直接验证（V03 30只名单 & V05 30只名单）
+    diag_frames: list[pd.DataFrame] = []
+    v3_key = _sel_key(p)
+    if v3_key in sel_cache:
+        diag_frames.append(
+            analyze_vol_low_frozen_list(data, sel_cache[v3_key], label="V03_Frozen30", split_date=split_date)
+        )
+    v5_key = _sel_key(small5_v03_params(p))
+    if v5_key in sel_cache:
+        diag_frames.append(
+            analyze_vol_low_frozen_list(data, sel_cache[v5_key], label="V05_Frozen30", split_date=split_date)
+        )
+    frozen_diag = pd.concat(diag_frames, ignore_index=True) if diag_frames else pd.DataFrame()
+
+    comparison = pd.DataFrame(comp_rows)
+    split_metrics = pd.DataFrame(split_rows)
+    daily_returns = pd.DataFrame(ret_map)
+    cumulative_returns = pd.DataFrame(nav_map)
+    yearly_returns = (
+        daily_returns.groupby(daily_returns.index.year)
+        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
+        .rename_axis("年份")
+        .reset_index()
+    )
+
+    if output_dir is not None:
+        date_labels = daily_returns.index.strftime("%Y-%m-%d")
+        ret_export = daily_returns.copy()
+        ret_export.insert(0, "Date", date_labels)
+        nav_export = cumulative_returns.copy()
+        nav_export.insert(0, "Date", date_labels)
+        manifest = {
+            "version": "V3.1",
+            "start_date": str(date_labels[0]),
+            "end_date": str(date_labels[-1]),
+            "split_date": split_ts.strftime("%Y-%m-%d"),
+            "trading_days": len(date_labels),
+            "initial_cash": initial_cash,
+            "data_sources": data.data_sources,
+            "cost_config": {
+                "commission_rate": costs.commission_rate,
+                "min_commission": costs.min_commission,
+                "stamp_duty_rate": costs.stamp_duty_rate,
+                "slippage_rate": costs.slippage_rate,
+                "idle_cash_annual_rate": costs.idle_cash_annual_rate,
+                "enforce_tradability": costs.enforce_tradability,
+            },
+        }
+        with atomic_file_batch(output_dir) as batch:
+            split_metrics.to_csv(batch.path("split_metrics.csv"), index=False, encoding="utf-8-sig")
+            yearly_returns.to_csv(batch.path("yearly_returns.csv"), index=False, encoding="utf-8-sig")
+            frozen_diag.to_csv(batch.path("frozen_list_diagnostics.csv"), index=False, encoding="utf-8-sig")
+            ret_export.to_csv(batch.path("daily_returns.csv"), index=False, encoding="utf-8-sig")
+            nav_export.to_csv(batch.path("cumulative_returns.csv"), index=False, encoding="utf-8-sig")
+            batch.path("manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
+
+    bundle = Small4ResearchBundle(
+        comparison=comparison,
+        split_metrics=split_metrics,
+        yearly_returns=yearly_returns,
+        daily_returns=daily_returns,
+        cumulative_returns=cumulative_returns,
+        results=results,
+        micro_signals=micro_signals,
+    )
+    return bundle, frozen_diag

@@ -22,6 +22,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, ROUND_HALF_UP
 import math
+from typing import Any
 
 import backtrader as bt
 import numpy as np
@@ -112,6 +113,24 @@ class Small3Params:
 	industry_max_pct: float = 1.0
 	dividend_idle_mode: str = "off"  # "off" | "always" | "ma20"
 	dividend_idle_cap: float = 1.0
+	# 九、V3.1 放量低位二阶段筛选（选完 stock_num 后再按放量低位分从高到低保留前 80%，默认关闭）
+	vol_low_filter_enabled: bool = False
+	vol_low_keep_ratio: float = 0.80
+	vol_low_keep_num: int | None = None
+	vol_low_vol_days: int = 20
+	vol_low_keep_highest: bool = True
+
+
+def small3_v31_params(base: Small3Params | None = None) -> Small3Params:
+	"""返回 Small3.1 (V3.1) 预设：在基础选股选出 30 只后再按放量低位分从高到低保留前 24 只。"""
+	return replace(
+		base or Small3Params(),
+		vol_low_filter_enabled=True,
+		vol_low_keep_ratio=0.80,
+		vol_low_keep_num=24,
+		vol_low_vol_days=20,
+		vol_low_keep_highest=True,
+	)
 
 
 def small5_v03_params(base: Small3Params | None = None) -> Small3Params:
@@ -281,6 +300,108 @@ def compute_rsrs_slope(
 	return beta * r2
 
 
+def compute_vol_low_score(
+	amount: float,
+	prev_amounts: np.ndarray | pd.Series,
+	high: float,
+	low: float,
+	close: float,
+	*,
+	pre_close: float | None = None,
+	pct_chg: float | None = None,
+) -> float:
+	"""计算单只标的在信号日 T-1 的 V3.1 放量低位分数：``20日量比 × (1 - 日内位置)``。
+
+	- 20 日量比 = 当日成交额 ÷ 前 N 个交易日成交额均值（不含当日）
+	- 日内位置 = (收盘 - 当日最低) ÷ (当日最高 - 当日最低)；若最高 == 最低，按涨跌取 1(涨)/0(跌)/0.5(平)
+	"""
+	if not (
+		_is_finite(amount)
+		and float(amount) > 0.0
+		and _is_finite(high)
+		and _is_finite(low)
+		and _is_finite(close)
+	):
+		return float("nan")
+	prev = np.asarray(prev_amounts, dtype=float)
+	prev = prev[np.isfinite(prev) & (prev > 0.0)]
+	if prev.size == 0:
+		return float("nan")
+	mean_prev = float(prev.mean())
+	if not (math.isfinite(mean_prev) and mean_prev > 0.0):
+		return float("nan")
+	vol_ratio = float(amount) / mean_prev
+
+	h, l, c = float(high), float(low), float(close)
+	span = h - l
+	if span > 1e-12:
+		intraday_pos = max(0.0, min(1.0, (c - l) / span))
+	elif span >= -1e-12:
+		if _is_finite(pct_chg):
+			delta = float(pct_chg)
+		elif _is_finite(pre_close) and float(pre_close) > 0.0:
+			delta = c - float(pre_close)
+		else:
+			delta = 0.0
+		if delta > 1e-12:
+			intraday_pos = 1.0
+		elif delta < -1e-12:
+			intraday_pos = 0.0
+		else:
+			intraday_pos = 0.5
+	else:
+		return float("nan")
+	return vol_ratio * (1.0 - intraday_pos)
+
+
+def compute_vol_low_score_panel(
+	amount: pd.DataFrame,
+	high: pd.DataFrame,
+	low: pd.DataFrame,
+	close: pd.DataFrame,
+	*,
+	pre_close: pd.DataFrame | None = None,
+	pct_chg: pd.DataFrame | None = None,
+	vol_days: int = 20,
+) -> pd.DataFrame:
+	"""向量化计算全市场逐日 V3.1 放量低位分数矩阵（第 ``d`` 行严格仅含截至 ``d`` 日收盘信息）。"""
+	window = max(int(vol_days), 1)
+	amt_pos = amount.where(amount > 0.0)
+	prev_mean = amt_pos.shift(1).rolling(window, min_periods=1).mean()
+	vol_ratio = amt_pos.div(prev_mean.where(prev_mean > 0.0))
+
+	h_arr = high.to_numpy(dtype=float)
+	l_arr = low.to_numpy(dtype=float)
+	c_arr = close.to_numpy(dtype=float)
+	span = h_arr - l_arr
+	valid_hlc = np.isfinite(h_arr) & np.isfinite(l_arr) & np.isfinite(c_arr)
+	has_span = valid_hlc & (span > 1e-12)
+	flat_bar = valid_hlc & (span <= 1e-12) & (span >= -1e-12)
+
+	intraday_pos = np.full(c_arr.shape, np.nan, dtype=float)
+	with np.errstate(divide="ignore", invalid="ignore"):
+		raw_pos = np.where(has_span, (c_arr - l_arr) / span, np.nan)
+	intraday_pos = np.where(has_span, np.clip(raw_pos, 0.0, 1.0), intraday_pos)
+
+	if flat_bar.any():
+		if pct_chg is not None:
+			delta = pct_chg.reindex_like(close).to_numpy(dtype=float)
+		elif pre_close is not None:
+			pc = pre_close.reindex_like(close).to_numpy(dtype=float)
+			delta = np.where(np.isfinite(pc) & (pc > 0.0), c_arr - pc, np.nan)
+		else:
+			delta = np.zeros_like(c_arr)
+		flat_val = np.where(
+			np.isfinite(delta) & (delta > 1e-12),
+			1.0,
+			np.where(np.isfinite(delta) & (delta < -1e-12), 0.0, 0.5),
+		)
+		intraday_pos = np.where(flat_bar, flat_val, intraday_pos)
+
+	score_arr = vol_ratio.to_numpy(dtype=float) * (1.0 - intraday_pos)
+	return pd.DataFrame(score_arr, index=close.index, columns=close.columns)
+
+
 def _mad_zscore(series: pd.Series) -> pd.Series:
 	"""截面 MAD 去极值 + Z-score 标准化（遵循申万宏源价值因子预处理规范）。"""
 	vals = pd.to_numeric(series, errors="coerce").astype(float)
@@ -403,6 +524,18 @@ def score_small3_pool(candidates: pd.DataFrame, params: Small3Params) -> pd.Data
 		ranked = ranked.iloc[chosen_idx]
 	else:
 		ranked = ranked.head(params.stock_num)
+	if params.vol_low_filter_enabled and not ranked.empty:
+		if "vol_low_score" not in ranked.columns:
+			raise ValueError("启用 V3.1 放量低位二阶段筛选需要提供 vol_low_score 列")
+		if params.vol_low_keep_num is not None and int(params.vol_low_keep_num) > 0:
+			keep_n = min(len(ranked), int(params.vol_low_keep_num))
+		else:
+			keep_n = min(len(ranked), max(1, int(round(len(ranked) * float(params.vol_low_keep_ratio)))))
+		ranked = ranked.sort_values(
+			["vol_low_score", "score", "cap", "code"],
+			ascending=[not params.vol_low_keep_highest, False, True, True],
+			na_position="last",
+		).head(keep_n)
 	return ranked.set_index("code")
 
 
@@ -713,6 +846,11 @@ class SmallCapStrategy(BaseStrategy):
 		("micro_timing_off_pos", 0.0),
 		("micro_bottom_panic_mode", "off"),
 		("micro_bottom_bypass_ramp", False),
+		("vol_low_filter_enabled", False),
+		("vol_low_keep_ratio", 0.80),
+		("vol_low_keep_num", None),
+		("vol_low_vol_days", 20),
+		("vol_low_keep_highest", True),
 		("use_prev_bar_signals", True),
 		("universe_snapshot", None),
 		("universe_snapshots", None),
@@ -795,6 +933,11 @@ class SmallCapStrategy(BaseStrategy):
 			micro_timing_off_pos=float(self.p.micro_timing_off_pos),
 			micro_bottom_panic_mode=str(self.p.micro_bottom_panic_mode),
 			micro_bottom_bypass_ramp=bool(self.p.micro_bottom_bypass_ramp),
+			vol_low_filter_enabled=bool(self.p.vol_low_filter_enabled),
+			vol_low_keep_ratio=float(self.p.vol_low_keep_ratio),
+			vol_low_keep_num=int(self.p.vol_low_keep_num) if self.p.vol_low_keep_num is not None else None,
+			vol_low_vol_days=int(self.p.vol_low_vol_days),
+			vol_low_keep_highest=bool(self.p.vol_low_keep_highest),
 		)
 		self.state = Small3State(self.v03_params)
 
@@ -876,7 +1019,10 @@ class SmallCapStrategy(BaseStrategy):
 
 	def _required_bars(self) -> int:
 		params = self.v03_params
-		base = max(params.mom_days + 1, params.vol_days + 1, params.rsrs_days, params.pool_ret_days + 1, 2)
+		req_list = [params.mom_days + 1, params.vol_days + 1, params.rsrs_days, params.pool_ret_days + 1, 2]
+		if params.vol_low_filter_enabled:
+			req_list.append(params.vol_low_vol_days + 1)
+		base = max(req_list)
 		return base + (1 if self.p.use_prev_bar_signals else 0)
 
 	def _frame_for_signal(self, data: bt.feed.DataBase) -> pd.DataFrame:
@@ -888,8 +1034,11 @@ class SmallCapStrategy(BaseStrategy):
 		close = list(data.close.get(ago=ago, size=win))
 		high = list(data.high.get(ago=ago, size=win))
 		low = list(data.low.get(ago=ago, size=win))
-		frame = pd.DataFrame({"high": high, "low": low, "close": close})
-		if len(frame) < win or not np.isfinite(frame.to_numpy(dtype=float)).all():
+		cols_dict: dict[str, list[float]] = {"high": high, "low": low, "close": close}
+		if self.v03_params.vol_low_filter_enabled and hasattr(data, "amount"):
+			cols_dict["amount"] = list(data.amount.get(ago=ago, size=win))
+		frame = pd.DataFrame(cols_dict)
+		if len(frame) < win or not np.isfinite(frame[["high", "low", "close"]].to_numpy(dtype=float)).all():
 			return pd.DataFrame()
 		return frame
 
@@ -937,7 +1086,21 @@ class SmallCapStrategy(BaseStrategy):
 			cap = self.snapshot.market_cap_for(code, prefer_total=(params.cap_basis == "total"))
 			if not (_is_finite(cap) and _is_finite(mom) and _is_finite(vol) and _is_finite(rsrs)):
 				continue
-			rows.append({"code": code, "cap": cap, "mom": mom, "vol": vol, "rsrs": rsrs})
+			row_item: dict[str, Any] = {"code": code, "cap": cap, "mom": mom, "vol": vol, "rsrs": rsrs}
+			if params.vol_low_filter_enabled:
+				if "amount" in frame.columns and len(frame) > params.vol_low_vol_days:
+					amt_series = frame["amount"]
+					row_item["vol_low_score"] = compute_vol_low_score(
+						float(amt_series.iloc[-1]),
+						amt_series.iloc[-params.vol_low_vol_days - 1 : -1],
+						float(frame["high"].iloc[-1]),
+						float(frame["low"].iloc[-1]),
+						price,
+						pre_close=float(close.iloc[-2]),
+					)
+				else:
+					row_item["vol_low_score"] = float("nan")
+			rows.append(row_item)
 		pool_ret = float(np.mean(pool_rets)) if pool_rets else None
 		if not rows:
 			return [], {}, pool_ret
