@@ -206,8 +206,11 @@ class TushareProvider(MarketDataProvider):
         kwargs = dict(request.options)
         if request.symbols:
             kwargs["ts_code"] = ",".join(self.ticker_mapper.to_tushare(item) for item in request.symbols)
-        frame = self._call("stock_basic", **kwargs)
-        return self._result(self._frame(frame), DataKind.STOCK_BASIC, request)
+        frame = self._frame(self._call("stock_basic", **kwargs))
+        if not request.symbols and "ts_code" in frame:
+            # 退市/暂停全市场列表偶含 T600018 等非 6 位历史脏代码，批量查询时丢弃以免阻断标准化。
+            frame = frame[frame["ts_code"].astype(str).str.fullmatch(r"\d{6}\.(SH|SZ|BJ)")].reset_index(drop=True)
+        return self._result(frame, DataKind.STOCK_BASIC, request)
 
     def get_trade_calendar(self, request: DataRequest) -> DataResult:
         kwargs = dict(request.options)
