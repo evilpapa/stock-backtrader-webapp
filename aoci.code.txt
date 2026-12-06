@@ -4,10 +4,11 @@
 .gitattributes[FV4T]: F:为 Git 自动识别的文本固定 LF 检出换行，保留二进制内容 | R:code:AGENTS.md | A:* text=auto eol=lf | S:AOCI 字节指纹要求跨平台检出一致。
 .gitignore[FV4S]: F:声明不纳入版本控制的缓存、数据、构建输出、凭证配置、任务笔记和机器绑定工具文件 | R:- | A:数据目录、DuckDB、桥接配置、GOAL.txt及本机MCP忽略规则 | S:qmt-adapter是邻接集成路径，同名目录被忽略。
 .pre-commit-config.yaml[FQ5T]: F:配置提交阶段的项目架构测试及 isort、Ruff 与 Black 检查 | R:code:tests/architecture_test.py | A:architecture-check | S:架构测试不接收文件名，每次提交阶段都运行。
-AGENTS.md[SC6S]: F:定义仓库开发约定、行情和回测依赖边界、模拟验证与 AOCI 认知维护流程 | R:code:CODE_SKILLS.md,code:docs/datahub/README.md,code:src/datahub/config/datahub.yaml,code:src/utils/commission.py | A:项目约定、数据流、AOCI 接入与收尾 | S:本地 ETF 日线缓存要求显式使用不复权。财务回测保留公告时点查询。AOCI 客户端按机器签发的当前批次创作和回绑，不使用历史摘要替代交付。
+AGENTS.md[SC6M]: F:定义仓库开发约定、行情与回测依赖边界、本地数据路径、模拟验证及AOCI仓库认知维护流程 | R:code:CODE_SKILLS.md,code:docs/datahub/README.md,code:src/datahub/config/datahub.yaml,code:src/utils/commission.py | A:项目结构、关键约定、DataHub用法、测试门禁、AOCI接入与收尾 | S:本地ETF日线缓存要求显式不复权；财务回测须保留公告时点查询；业务层禁直连第三方SDK；AOCI按机器签发当前批次创作并回绑。
 CLAUDE.md[SQ2T]: F:将 Claude 使用的仓库说明指向共享编程指南 | R:code:AGENTS.md | A:AGENTS.md 引用 | S:-
 CODE_SKILLS.md[SQ4L]: F:指导用 Python 控制流、数据结构、迭代、数据模型和上下文管理简化量化项目实现 | R:code:AGENTS.md | A:条件分支、容器、函数式工具、资源管理 | S:合法假值需要按 None 显式区分。
-README.md[SG5M]: F:说明策略回测应用的安装、DataHub 数据接入、账户资产及策略页面的日常使用 | R:code:app.py,code:docs/datahub/README.md,code:docs/trading/README.md,code:src/asset_qmt_config.py,code:src/strategy_evaluation.py | A:应用启动、数据接入、资产刷新和策略评分说明 | S:实盘清仓入口记录待手动执行计划。QMT 测试盘资产与委托刷新共用桥接，查询无需派单授权；提交须配置同一仿真账户并开放桥接委托。
+GEMINI.md[SQ2T]: F:将Gemini使用的仓库规范指引指向共享AGENTS.md | R:code:AGENTS.md | A:AGENTS.md引用 | S:-
+README.md[SG5M]: F:说明股票回测应用的安装、DataHub配置、资产管理、策略管理、策略评分与内建策略清单 | R:code:app.py,code:docs/datahub/README.md,code:docs/trading/README.md,code:src/asset_qmt_config.py,code:src/strategy_evaluation.py | A:快速开始、资产管理、策略管理、DataHub编程接口、策略评分与策略列表 | S:实盘清仓仅记手动计划；QMT测试盘查询无需派单授权，提交须匹配授权仿真账户且桥接开放委托；ETF缓存模式须显式传none。
 STOP_LOSS_RULES.md[SB4T]: F:记录个股、基金与组合整体回撤的分层止损讨论和风险预算纪律 | R:code:README.md | A:个股止损、ETF 风险、账户回撤动作 | S:连续跌停可让实际亏损超过预设止损线。
 app.py[EU8L]: F:编排Streamlit策略回测、资产与策略管理，选择专用页面或单标的引擎并渲染结果 | R:code:src/strategy_catalog.py,code:src/frames/backtest_result.py,code:src/frames/asset_management.py,code:src/frames/strategy_management.py,code:src/backtest_ohlcv.py,code:src/utils/processing.py | A:main,render_single_symbol_strategy,render_strategy_result_frames,render_etf_momentum_page,render_rotation_page,render_turtle_page | S:ETF与QB、两种轮动和海龟各自保存成功返回帧，编辑及失败不重读共享文件，明确重读才恢复文件模式。共用绘图前校验Date列且非空，缺列不崩溃。单标的扫描缓存含评分版本，空证券不取数，转换显式允许同日多行，参数日志排除令牌。
 pyproject.toml[FV5T]: F:声明量化应用的构建元数据、运行依赖、包资源、本地可编辑源及开发工具组 | R:code:AGENTS.md | A:build-system,project,setuptools包与资源,uv.sources,dependency-groups,pytest标记 | S:bigqmt-adapter[valkey]依赖邻接../bigqmt-adapter可编辑安装；qmt-parser仅列入qmt-tools组。元数据允许Python>=3.12与指南3.13不同，声明不证明低版本或真实集成可运行。
@@ -67,71 +68,16 @@ observed_evidence_review.md[SQ5T]: F:记录 34 项 Observe 变更的源码复核
 progress.md[SW5L]: F:逐批记录架构收敛、独立复审、验证与合回情况，并记录QMT同步模块拆分 | R:code:docs/architecture/README.md,code:docs/architecture/decisions.md,code:docs/architecture/backlog.md | A:治理批次验收,离线验证与限制,QMT同步迁出 | S:既有模拟验证不替代真实QMT、Tushare或KDB-X联调。12月2日记录的同步CLI和定时器属于独立qmt-sync项目，不应在本仓库找同名运行入口。
 
 ===/<repository>/docs/datahub/===
-README.md[SD7M]: F:说明DataHub请求、路由、标准化、缓存与持久化、实时订阅及QMT执行行情契约 | R:code:src/datahub/config/datahub.yaml,code:src/datahub/router.py,code:src/datahub/storage.py,code:src/datahub/normalizer.py,code:src/datahub/config/trading.yaml | A:统一数据接口,路由与切换,实时订阅,存储复现,外部同步与归档 | S:默认路由以DataRouter.DEFAULT_POLICIES为准，交易配置不继承且关闭重试和缓存。行情按周期与复权、财务按表与报告类型隔离，未知公告日保留。QMT收盘归档已迁出，研究和回测只读消费本地归档。
-
-===/<repository>/docs/etf_momentum/===
-README_PYTHON.md[SA3T]: F:归档早期 ETF 动量 Python 示例启动、风险调整权重、参数和交付文件说明 | R:code:src/strategy/etf_momentum.py,code:docs/etf_momentum/RESEARCH.md | A:运行示例和输出清单 | S:运行路径按早期示例记录。
-REBALANCE_IMPORVE.md[SA4M]: F:研究 ETF 动量调仓频率、交易成本和最小调整量阈值，给出参数扫描设计与接线示意 | R:code:src/strategy/etf_momentum.py,code:src/config/strategy.yaml | A:rebalance_days,momentum_window,最小调仓阈值 | S:文中收益和费率是研究背景，不构成运行默认值。
-RESEARCH.md[SA4T]: F:解释 ETF 跨资产池、风险调整动量、正信号归一分配和独立回测局限 | R:code:src/strategy/etf_momentum.py,code:docs/etf_momentum/全天候动量轮动ETF策略.txt | A:资产选择、因子、权重与基准 | S:所有动量均不为正时持有现金。
-全天候动量轮动ETF策略.txt[SA3S]: F:保存 ETF 动量参考文章中的跨资产、风险调整动量、正分配和回测价格近似 | R:code:docs/etf_momentum/RESEARCH.md | A:研究原文与策略设计依据 | S:原文用次日收盘近似执行价格。
-
-===/<repository>/docs/free_cash_flow/===
-README.md[SA5S]: F:记录增强自由现金流研报本地复现的样本筛选、因子、财务假设、基准和结果局限 | R:code:src/strategy/free_cash_flow.py,code:scripts/fetch_free_cash_flow_data.py,code:examples/free_cash_flow.py,code:docs/free_cash_flow/account_experiment.md | A:运行、研报方法、复现对比和输出 | S:旧回测的首次公告日可能对应后续修订数，不能视为严格时点结果。
-account_experiment.md[SA5T]: F:记录自由现金流账户回测的整手成交、约束、行业历史覆盖、财务版本及输出对照 | R:code:examples/free_cash_flow_account.py,code:scripts/fetch_citic_industry_history.py,code:src/utils/commission.py | A:对照规则、历史行业矩阵、模拟成交产物 | S:历史行业匹配采用左闭右开区间并保留缺失。期初信号建仓文件是历史模拟。
-
-===/<repository>/docs/index_timing_replication/===
-README.md[SA5T]: F:说明沪深300的MA与RSRS固定研报复现、发表后对照、可追溯输入、产物和自定义回测交互 | R:code:examples/index_timing_replication.py,code:src/index_timing.py,code:src/frames/strategy_pages.py,code:src/utils/research_strategy_backtest.py | A:四条规则与固定窗口,成交口径,归档产物,清除自定义结果 | S:固定MA列名与自定义列名不同但公式共用。早期缺开盘用收盘，区间首日不计前窗隔夜收益。编辑参数和失败保留会话结果；清除既不删固定档案也不删行情缓存。
-
-===/<repository>/docs/intraday_factors/===
-README.md[SA6L]: F:说明46因子的取数、周频研究、刷新、组合计算发布和页面结果选择 | R:code:src/strategy/intraday_artifacts.py,code:scripts/refresh_intraday_factors.py,code:src/utils/intraday_all_factor_backtest.py | A:数据口径,运行命令,产物入口,验证限制,页面结果选择 | S:月快照加31日为近似，240分钟含15:00且缺日不补；缓存只认核验源码。writer经atomic_file_batch末尾替换净值与指标仍非内核事务；缺nav.csv返None，空或无净值列抛ValueError且不丢快照。
-SESSION_HANDOFF.md[SA4M]: F:交接46因子研究的数据布局、计算规则、刷新步骤与历史验证证据 | R:code:docs/intraday_factors/README.md,code:docs/intraday_factors/refresh_20261030.md | A:历史研究交接、续更检查清单 | S:旧日因子为硬链接，参考数据含符号链接，独立目录不是独立备份；不可原地修改共享文件。正文主要为历史记录，开头最新产物指针不使旧日期和限制自动成为当前事实。
-auction_tick_data.md[SD5T]: F:规定集合竞价CSV及历史日分区缓存的字段、整理校验和来源审计口径 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:19列数据说明、日分区命名与整理命令 | S:min/max是价格上下限而非阶段极值；盘口数量存在小数，不可取整。日历齐全不证明逐股或阶段完整；单边产物与partial须检查，不以覆盖或删除绕过来源冲突。
-execution_20261116.md[SO4T]: F:归档46因子目标经公共账本与订单引擎回放、单期模拟和QMT只读联通的验证结果 | R:code:src/trading/replay.py,code:docs/trading/README.md | A:实现范围,历史模拟结果,单独模拟,已执行验证,重现命令,尚未验证和已知限制 | S:参考bigqmt-adapter及桥接0.3.78，未改服务端禁派。整数股执行与连续份额研究口径不同，差额非策略改善；只读联通与Fake SDK不构成实盘验收。
-refresh_20261030.md[SA4S]: F:记录共同因子截止2026-10-30的刷新来源、组合规则、48只历史目标及回测审计 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py | A:覆盖表、历史名单、回测指标、重现命令 | S:11月2日仅为下一执行估值日；旧因子校验后硬链接复用，不是独立备份。月度快照延迟非已核实公告时点，adjusted_shares为公司行为代理份额而非券商股数。
-refresh_20261123.md[SA4T]: F:记录因子及参考数据补至2026-11-23的刷新、47只目标与独立单期模拟 | R:code:scripts/refresh_intraday_factors.py,code:docs/trading/strategies.md | A:历史信号日期、回测验证、刷新命令 | S:11月20日信号对应11月23日执行；在11月25日自动执行会因非当日目标被拒。研究使用连续份额和近似开盘成交，单期Paper结果不代表QMT真实委托。
-
-===/<repository>/docs/leading_rotation/===
-README_PYTHON.md[SA4T]: F:介绍龙头股票风险调整动量轮动的Python集成、参数和独立回测用法 | R:code:src/strategy/leading_rotation.py,code:docs/leading_rotation/RESEARCH.md | A:momentum_window、rebalance_days、top_l及输出清单 | S:应用只暴露整数参数；基准排除和最小调仓阈值沿用类默认值，不能把基准ETF自动纳入22股选股池。
-RESEARCH.md[SA3M]: F:阐述龙头轮动的R研究流程、正动量筛选、风险调整加权与双基准比较 | R:code:docs/leading_rotation/README_PYTHON.md | A:N/K/L研究参数、指标解释、结果归档步骤 | S:滞后一日权重用于研究收益，不能由此推定实盘无滑点或收益有保证。
-龙头动量轮动策略.txt[SA1T]: F:保存龙头动量轮动文章的外部来源链接 | R:code:docs/leading_rotation/RESEARCH.md | A:微信公众号URL | S:-
-
-===/<repository>/docs/micro_cap_timing_plus/===
-README.md[SA6T]: F:总结微盘MA择时、底部增强与顶部退出的研报规则、数据重建、复现实验和偏差 | R:code:src/strategy/micro_cap_timing_plus.py,code:src/utils/micro_cap_data.py,code:scripts/fetch_micro_cap_data.py | A:因子规则表、结果对照、数据review及敏感性记录 | S:重建最小市值400股并非官方万得指数，成分与高低点口径有假设；资金流用net_mf_amount，RSI采用Wilder。顶部增强与综合收益未复现，不能把资金口径、小样本和不可成交假设下的结果外推为实盘结论。
-
-===/<repository>/docs/mysterious_spiral/===
-神秘螺旋策略.txt[SA4M]: F:保存RPS相对强度与TD序列择时的来源讲解及月度五股研究代码 | R:- | A:RPS、TD Setup/Countdown说明与R回测示例 | S:文内具体实验以五股横截面RPS60叠加近期TD低九转加分选两股，不等同于全市场RPS250大于90筛选；主题和时段样本限制使结果不可直接外推。
-
-===/<repository>/docs/qb_etf_momentum/===
-README.md[SB6T]: F:界定QB短周期ETF动量迁移的排名、周内调仓、仓位门控及未迁移依赖 | R:code:src/strategy/qb_etf_momentum.py,code:src/config/strategy.yaml | A:QbEtfMomentumStrategy、rebalance_history及参数入口 | S:本迁移不替换EtfMomentumStrategy；NHNL依赖全市场运行数据，当前OHLCV流不提供，不能声称已迁移或隐式补算；Small2也不在此适配范围。
+README.md[SD7M]: F:说明DataHub统一接口、路由与重试、实时订阅、存储隔离、本地研究仓库及QMT执行状态契约 | R:code:src/datahub/config/datahub.yaml,code:src/datahub/router.py,code:src/datahub/storage.py,code:src/datahub/normalizer.py,code:src/datahub/config/trading.yaml | A:最小用法、路由与切换、实时订阅、存储复现、本地研究缓存、QMT执行补充 | S:默认路由以DataRouter.DEFAULT_POLICIES为准，trading.yaml关闭缓存和重试；行情按周期复权、财务按表与报告类型隔离且保留未知公告日；QMT同步与收盘归档已迁至独立qmt-sync。
 
 ===/<repository>/docs/risk_control/===
 README.md[SR7M]: F:说明统一风控规则、预设、Backtrader混入、页面与CLI接入和审计输出 | R:code:src/risk/config.py,code:src/risk/manager.py,code:src/risk/mixin.py,code:src/risk/report.py | A:RiskConfig、RiskManager、RiskControlMixin、risk_events.csv、risk_summary.csv | S:next/next_open在类定义时包装，同一根只评估一次；开盘上下文用开盘价。波动率只降仓不加杠杆，熔断冷却后可重新建仓；未复权除权断层可能误触止损，none缓存只适于路径验证，不能当成有效风控收益证据。
-
-===/<repository>/docs/sector_rotation/===
-README_PYTHON.md[SA4T]: F:说明行业ETF风险调整动量轮动的Python参数、应用调用与独立回测输出 | R:code:src/strategy/sector_rotation.py,code:docs/sector_rotation/RESEARCH.md | A:momentum_window、rebalance_days、top_l及测试命令 | S:-
-RESEARCH.md[SA3S]: F:解释行业ETF动量研究的R取数、正动量筛选、加权、双基准和绩效留存流程 | R:code:docs/sector_rotation/README_PYTHON.md | A:N/K/L规则、滞后权重收益、图表与CSV输出说明 | S:文中优势与无滑点表述是研究说明，不是实盘成交或策略收益的验证证据。
-行业动量轮动ETF策略.txt[SA1T]: F:保存行业动量轮动ETF文章的外部来源链接 | R:code:docs/sector_rotation/RESEARCH.md | A:微信公众号URL | S:-
-
-===/<repository>/docs/sector_rotation_dual/===
-data.md[SD6T]: F:列出双轮行业ETF原始数据、正反向因子、周频配置及运行和缓存生命周期 | R:code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/strategy.py,code:scripts/sector_rotation_dual_weekly.py | A:数据可得性、heat选择、因子定义、周频目标输出 | S:行业与池映射非PIT，THS热榜只是部分替代；份额T+1披露，实盘需滞后一日。近期10天重取绕过两层缓存；借入客户端由调用方关闭，周CLI只出目标，commit仅登记本地状态而非下单。
-review.md[SA6S]: F:审查双轮行业ETF报告歧义、数据代理、DTW失效、费用差异和热度研究证据 | R:code:docs/sector_rotation_dual/data.md,code:src/strategy/sector_rotation_dual/dtw.py,code:src/strategy/sector_rotation_dual/heat.py | A:取舍清单、实测差距、敏感性与后续核对项 | S:G12按公式取加号，历史复核默认DTW有效周为零，改阈值仅为敏感性实验。热榜短样本与静态成分不能证明原报告复现；默认项目佣金与旧千一结果不可直接比较，周脚本仍固定ths_etf。
-
-===/<repository>/docs/small_cap/===
-README.md[SB6T]: F:说明Small2策略迁移、股票池状态映射、时点快照、防前视及客户端所有权 | R:code:src/strategy/small_cap.py,code:src/utils/datahub_universe.py,code:src/utils/small_cap_backtest.py | A:DatahubUniverseClient、StockUniverseSnapshot、load_small_cap_inputs | S:缺失流通股本不伪造市值，市场NHNL等因子须显式传入；仅用当日或更早快照。起点装配关闭自建客户端，逐期快照的借入客户端由调用者关闭。文内QMT接口表是迁移映射说明，不代表当前会直接调用这些SDK。
 
 ===/<repository>/docs/trading/===
 README.md[SB7M]: F:说明策略目标、公共资金持仓账本、券商执行、历史回放和安全运行边界 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/qmt_trading.py,code:docs/trading/order_lifecycle.md | A:模块与数据流,公共持仓模块约定,新策略接入示例,当前策略运行命令,已验证与限制 | S:依赖bigqmt-adapter>=0.3.78，同物理账户须共用账本、策略预算分离，手工持仓不自动归属。受理非成交，终态缺成交仍冻结，unknown不自动重发。SQLite原子性不构成券商分布式事务，对账差异须显式处理，模拟不视作投产验收。
 execution_20261118.md[SO5T]: F:归档一次510300买入100份的预检、提交、查询、账本修正及验证限制 | R:code:src/datahub/providers/qmt_trading.py,code:src/trading/execution.py,code:docs/trading/order_lifecycle.md | A:预检,桥接返回,账本修正,验证记录 | S:桥接状态57为查无单诊断，不是券商拒绝证据。因无真实合同号，未补单、未盲撤；账本恢复unknown并保留冻结，模拟测试不证明真实成交或撤成。
 order_lifecycle.md[SR7T]: F:说明公共现金限价委托、状态查询、撤单以及QMT示例的实盘边界 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/trading/market.py,code:src/datahub/providers/qmt_trading.py | A:submit_order,order_status,cancel,生命周期示例 | S:本地原子预留后至多一次自动发送，不保证券商端精确一次或篮子回滚。桥接查无单不等于拒绝，终态但成交未齐仍冻结；撤单受理非撤成，不换身份重试。现金证券openInt为交易状态。
 strategies.md[SB7M]: F:说明16个策略的原生信号适配、目标格式、输入清单和统一公共交易命令 | R:code:src/trading/strategies.py,code:src/trading/targets.py,code:examples/strategy_execution.py,code:src/trading/execution.py | A:list/generate、targets.csv、calendar.csv及各策略输入契约 | S:空代码零权重表示清仓，缺行表示不调仓；日历不得用工作日猜测。海龟必须显式禁做空，负权重和杠杆直接拒绝。开盘策略保留原执行日期不重复平移；微盘须有时点可交易成分，研究份额与收益不等同真实成交。
-
-===/<repository>/docs/turnover_stability/===
-README.md[SA6S]: F:说明量稳换手率五因子的定义、预处理、分组与多头复现实验及样本外对照 | R:code:src/strategy/turnover_stability.py,code:src/utils/turnover_stability_backtest.py,code:examples/turnover_stability.py | A:Turn20、PctTurn20、STR、SCR、PureSCR及结果清单 | S:PureSCR使用本地风格代理和中信行业，不是商业Barra与原申万分类。G1为低因子值，多空分组不计成本；多头仅项目佣金，无税费滑点。重叠期和发表后样本外须分开，不能把代理数据结果当作原报告精确复现。
-
-===/<repository>/docs/turtle_trading/===
-README_PYTHON.md[SA4T]: F:说明Python海龟策略的突破、ATR定仓、加仓、止损、应用参数和独立回测用法 | R:code:src/strategy/turtle_trading.py,code:src/utils/turtle_backtest.py | A:entry_period、exit_period、atr_period、max_units及输出清单 | S:Python研究版本保留双向交易，不可将其默认做空能力视为公共现金多头交易引擎已支持融资；应用仅暴露整数参数，risk_pct和lot_size沿用默认值。
-RESEARCH.md[SA3S]: F:介绍海龟交易的历史背景、波动率定仓、双向突破、金字塔与止损离场规则 | R:code:docs/turtle_trading/README_PYTHON.md | A:20/55日突破、0.5N加仓、2N止损和10/20日离场说明 | S:这是方法背景，不证明当前程序实现两套系统或A股现金账户可做空。
-海龟交易法则策略.txt[SA1T]: F:保存海龟交易法则文章的外部来源链接 | R:code:docs/turtle_trading/RESEARCH.md | A:微信公众号URL | S:-
 
 ===/<repository>/examples/===
 __init__.py[EA1T]: F:标识项目研究与回测示例Python包 | R:- | A:examples包 | S:-
@@ -148,13 +94,13 @@ intraday_factors.py[EA6T]: F:经DataHub获取单证券单日分钟行情，计�
 leading_rotation.py[EA5T]: F:以LeadingRotation规格启动共享轮动研究CLI，生成图表和绩效输出 | R:code:examples/rotation_example.py,code:src/utils/rotation_backtest.py | A:main入口及leading输出前缀 | S:共享CLI覆盖输出到leading_rotation根目录；页面规格默认backtest_results，两套旧结果不能混作同次运行。
 local_minute_factor_research.py[EA6T]: F:合并已校验分钟与竞价因子、资格及预计算未来收益，导出周频截面研究和输入来源清单 | R:code:src/strategy/intraday_artifacts.py,code:src/strategy/intraday_factor_research.py,code:src/datahub/duckdb_frames.py | A:main,sha,weekly_research.csv,factor_summary.csv,manifest.json | S:资格日期充当日历并留14自然日余量，缺少任一天因子直接拒绝；缓存必须校验公式、股票池和来源版本，不补因子。先按可见信号分组再剔除未来缺价，研究无成交约束成本，不是可交易净值。
 micro_cap_timing_plus.py[EA6T]: F:解析微盘指数重建及研究区间参数，调用共享五种择时对照回测并打印绩效和信号数量 | R:code:src/utils/research_strategy_backtest.py,code:src/utils/micro_cap_data.py,code:src/strategy/micro_cap_timing_plus.py | A:main,--size,--min-listed-days,--large-code,--small-code,--output-dir | S:只读本地缓存，不下单；默认最小市值400股、上市60交易日及沪深300对中证2000。合成指数并非万得官方微盘，收益采用次日开盘及固定千一单边成本，不是整手账户净值。
-mysterious_spiral.py[EA6T]: F:运行五股RPS60叠加近期TD低九转的月首开盘轮动回测，导出绩效、调仓与成交日志 | R:code:src/strategy/mysterious_spiral.py,code:src/utils/backtest_common.py,code:examples/bootstrap.py | A:run_backtest,UNIVERSE,performance_metrics.csv,rebalance_history.json,trade_log.csv | S:至少两只有效行情，策略还要求各流满足预热；月首使用前日已知信号并启用cheat_on_open。取数未显式指定来源，共享默认为Tushare前复权，说明中的QMT不是硬路由。使用项目佣金，仅研究不下单。
+mysterious_spiral.py[EA6T]: F:运行五股RPS60叠加近期TD低九转的月首开盘轮动回测，导出绩效、调仓与成交日志 | R:code:src/strategy/mysterious_spiral.py,code:src/utils/backtest_common.py,code:examples/bootstrap.py | A:run_backtest,UNIVERSE,performance_metrics.csv,rebalance_history.json,trade_log.csv | S:至少两只有效行情且满足预热；月首使用前日信号并启用cheat_on_open；取数共享默认Tushare前复权而非硬路由QMT，仅研究不下单。
 qmt_order_lifecycle.py[EB7S]: F:用共享交易引擎演示QMT单笔现金限价委托、查询、撤单及账户对账，默认只准备和查询 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/qmt_trading.py,code:src/datahub/resource_lifecycle.py | A:main,exit_code,redact,预检与执行报告 | S:执行须双命令开关与服务端权限；同身份恢复保存委托价，已有未明委托不重发。查到券商标识且未终态才撤单，查询价在派单前刷新，报告遮蔽账户号。输出目录先于券商初始化创建，finally经close_resources全尝试关闭资源。
 rotation_example.py[EA5T]: F:共享行业与龙头轮动示例的参数解析、策略运行和图表指标输出 | R:code:src/utils/rotation_backtest.py,code:examples/backtest_common.py,code:src/risk/cli.py | A:main,parse_risk_config | S:风控参数解析忽略其余参数；标的、基准和起始日期来自共享策略规格。
 sector_rotation.py[EA3T]: F:调用共享入口运行行业 ETF 动量轮动示例 | R:code:examples/rotation_example.py | A:SectorRotation 示例入口 | S:-
-sector_rotation_dual.py[EA6T]: F:以 DataHub 加载复用或刷新的行业 ETF 池，运行双轮研究并导出组合指标、配比与图表 | R:code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/strategy.py | A:main,--heat,--refresh-pool,--no-dtw,summary.csv与weights.csv | S:默认使用同花顺 ETF 热榜代理，旧期可逐格退化为仅净申赎。取数完成后关闭自建客户端再运行策略；none 显式允许热度缺失。
+sector_rotation_dual.py[EA6T]: F:以DataHub加载复用或刷新的行业ETF池，运行双轮研究并导出组合指标、配比与图表 | R:code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/strategy.py,code:src/datahub/config.py | A:main,--heat,--refresh-pool,--no-dtw,summary.csv与weights.csv | S:默认同花顺ETF热榜代理，旧期逐格退化为仅净申赎；经resolve_tushare_token取凭证，取数完在closing内关闭自建客户端。
 sector_rotation_dual_heat.py[EA5T]: F:加载行业 ETF 池与 Tushare 代理数据，比较关注热度候选的秩 IC 并输出样本统计 | R:code:examples/sector_rotation_dual.py,code:src/strategy/sector_rotation_dual/heat.py,code:src/strategy/sector_rotation_dual/tushare_loader.py | A:main,--skip-turnover,--skip-hot,--turnover-start,heat_ic.csv | S:热度比率取负后比较未来五日收益，分别统计全期和2024-09起。依赖已存在的研究池 CSV，获取阶段用后关闭客户端。
-small_cap.py[EA6S]: F:解析 Small Cap 股票池及回测参数，加载共享 DataHub 输入并导出指标、时点快照和调仓记录 | R:code:src/utils/small_cap_backtest.py,code:src/utils/datahub_universe.py,code:src/strategy/small_cap.py | A:main,parse_args,load_market_factors,指标及快照产物 | S:默认少数样本证券，全市场与自定义代码互斥。仅用起点快照，缺少显式市场因子时关闭市场门控。示例将持仓数限制在合格证券数内。
+small_cap.py[EA6M]: F:提供Small3(V03)至Small5(V05)全市场面板回测、V04/V05研究矩阵与Backtrader冒烟回测CLI入口 | R:code:src/utils/small_cap_backtest.py,code:src/utils/small_cap_panel.py,code:src/strategy/small_cap.py | A:main,parse_args,load_market_factors,--mode(backtrader/panel/v4-research/v5-research) | S:panel/v4/v5读取本地全市场面板与DataHub缓存日经ETF；backtrader模式全市场与自定义代码互斥且缺因子CSV时关闭市场与成交额门控；仅本地回测不下单。
 strategy_execution.py[EB7S]: F:以共享策略目录验证策略身份，从原生数据导出统一交易目标并转接公共交易命令 | R:code:src/strategy_catalog.py,code:src/trading/strategies.py,code:src/trading/targets.py,code:examples/intraday_execution.py | A:main,generate,read_calendar,read_weights,list与generate及公共交易命令 | S:要求实际交易日历，原生权重的空标的零权重行只表示全清仓，与其他行混合时拒绝。预生成目标还须校验策略 ID 与执行日期。转接前验证策略身份。
 turnover_stability.py[EA6M]: F:调用量稳换手率共享回测，导出因子及组合报告、图表和特定组合原生交易权重 | R:code:src/utils/turnover_stability_backtest.py,code:src/strategy/turnover_stability.py,code:src/trading/strategies.py | A:main,--skip-param-grid,--skip-index-universes,nav.png与deciles.png,native_weights.csv | S:本地日频数据与分片缓存指数成分供研究，缺缓存可经 DataHub 取数。报告区分研报重叠和发表后窗口，多空组图与计佣长仓组合口径不同。
 turtle_trading.py[EA5S]: F:解析海龟研究参数并调用共享回测，打印绩效及相邻交易方向价格计算的胜率 | R:code:src/utils/turtle_backtest.py | A:parse_args,print_stats,main | S:默认允许做空且交易单位为一股；打印胜率只配对相邻反向日志价格，不核算手续费或完整持仓生命周期，不能当作现金多头实盘胜率。
@@ -303,6 +249,7 @@ pool.csv[PD4T]: F:保存周度目标生成使用的 61 只 ETF 与跟踪指数�
 target_20261023.csv[PA4T]: F:保存双轮行业 ETF 历史周信号相对上期状态的 12 行调仓建议 | R:code:scripts/sector_rotation_dual_weekly.py | A:etf、名称、行业、当前权重与目标权重、调整、动作 | S:当前权重来自本地状态，CSV 动作是目标差额而非券商委托或成交。
 
 ===/<repository>/examples/small_cap/===
+.gitignore[FV2T]: F:排除Small Cap的v03_panel、v04_panel、v04_followup和v05_panel生成目录 | R:code:examples/small_cap.py | A:面板与研究输出目录忽略规则 | S:-
 rebalance_history.json[PA4L]: F:保存 Small Cap 示例的 32 次历史调仓记录、候选评分、目标权重与暴露 | R:code:examples/small_cap.py | A:date,selected_names,scores,target_weights_by_name,exposure | S:日期保存为毫秒 Epoch；零权重和非零权重都是目标，不能推定成交。
 universe_snapshot.csv[PD4T]: F:保存 Small Cap 冒烟样本的四只证券、上市状态、流通股本和市值快照 | R:code:examples/small_cap.py,code:src/utils/datahub_universe.py | A:code与name、上市退市日、ST与停牌退市标记、float_shares、float_market_cap | S:这是历史单点小样本；退市标志与含可疑哨兵的日期字段必须区分。
 
@@ -385,7 +332,7 @@ broker_contracts.py[CB8T]: F:定义执行引擎与券商适配共享的不可变
 constants.py[CG4T]: F:提供回测公共配色、资金和扫描参数常量以及默认结束日期计算 | R:code:src/utils/turtle_backtest.py,code:src/strategy/sector_rotation_dual/strategy.py | A:INITIAL_CASH,DEFAULT_MOMENTUM_WINDOW,DEFAULT_REBALANCE_DAYS,DEFAULT_TOP_L,default_backtest_end | S:默认结束日取 UTC+8 的昨日，不推断交易日。
 execution_targets.py[DB8M]: F:统一回测信号到可执行组合的权重与日期验证、交易日转换和原子导出 | R:code:src/atomic_file.py,code:src/strategy_catalog.py,code:src/datahub/ticker.py,code:src/trading/strategies.py,code:src/strategy/_base.py | A:TargetPortfolio,validate_targets,target_weights,weight_targets,backtrader_targets,write_targets | S:每执行日只对应一个更早信号日，空证券零权重单行表清仓。禁止负权重和杠杆，执行日来自显式交易日历；已有Backtrader执行日须匹配日历，海龟现金执行要求禁空，策略身份须匹配运行实例。write_targets经atomic_file暂存发布。
 index_timing.py[KA7T]: F:提供固定与参数化指数择时共享的均线和RSRS信号、执行仓位、区间日收益及换仓统计 | R:code:src/strategy_evaluation.py | A:IndexTimingParams,DEFAULT_INDEX_TIMING_PARAMS,build_signals,backtest_period,summarize | S:指标接收已按时间排序并含预热的行情，阈值相等维持仓位，当前斜率不参与自身标准化。目标先滞后一天再取窗口；首日可继承之前信号但不计窗外隔夜损益，缺开盘用收盘执行。收益不扣交易成本。
-strategy_catalog.py[FC7S]: F:集中定义稳定策略身份、名称、类型、Backtrader类名和页面键，并生成执行与应用映射 | R:code:src/trading/strategies.py,code:src/frames/strategy_management.py | A:StrategyDefinition、StrategySpec、STRATEGY_CATALOG、STRATEGIES、APP_STRATEGIES、strategy_spec | S:kind为None的条目仍可出现在应用映射，但不进入可执行STRATEGIES；页面反查兼容应用键、去Strategy后缀的类名别名及稳定身份，不能把显示标题当执行键。
+strategy_catalog.py[FC7S]: F:集中定义稳定策略身份、名称、简介、类型、Backtrader类名与页面键，并生成执行与应用映射 | R:code:src/trading/strategies.py,code:src/frames/strategy_management.py | A:StrategyDefinition、StrategySpec、STRATEGY_CATALOG、STRATEGIES、APP_STRATEGIES、strategy_spec | S:kind为None的条目出现在应用映射但不进入可执行STRATEGIES；small_cap已更新Small3 V03简介但页面键保持Small2兼容；反查支持应用键、去Strategy别名与稳定身份，不可用显示标题作执行键。
 strategy_evaluation.py[KA7S]: F:由周期小数收益计算统一收益风险指标、回撤及百分制评分，供研究和页面共用 | R:code:src/strategy/_performance.py,code:src/frames/summary.py | A:BacktestEvaluation、evaluate_returns、drawdown_from_nav、drawdown_from_returns、summarize_research_returns、supplementary_return_metrics | S:回撤从收益前净值1计起；非有限或低于负100%的收益使评价不可用。零波动夏普为空但评分项计0；不足两样本不评分。统一夏普按均值年化除波动，研究展示回撤为正幅度。
 
 ===/<repository>/src/charts/===
@@ -443,7 +390,7 @@ holding_actions.py[EU7S]: F:把持仓表点击映射到止损设置或清仓确�
 risk.py[EU5S]: F:渲染共享风控侧栏，以预设和逐项覆盖生成RiskConfig，支持页面键前缀隔离 | R:code:src/risk/config.py | A:risk_control_ui | S:启用开关默认关闭；单标的权重上限输入0时回退预设值，其余比例0按规则关闭语义保留。
 sidebar.py[EU5T]: F:收集证券、区间、复权、Tushare连接和Backtrader资金及佣金参数，返回统一参数模型 | R:code:src/utils/schemas.py | A:market_data_source_ui、market_data_selector_ui、backtrader_selector_ui | S:Token以密码输入呈现并默认读取环境；行情日期转为年月日字符串，回测日期保留日期对象。
 strategy_management.py[EU6M]: F:管理策略资料与每周计划日，按策略账本展示持仓估值、调仓批次及实际成交 | R:code:src/trading/strategy_management.py,code:src/datahub/bootstrap.py | A:render_strategy_management | S:计划日期只是展示，不触发交易。日线估值缓存五分钟且查询服务在缓存函数内关闭；北京时间16点前取前一自然日，历史回放不越过账本日期。
-strategy_pages.py[EU7L]: F:编排小市值、螺旋、双轮、自由现金流、微盘、量稳、46因子及指数研究页的参数、回测与展示 | R:code:src/frames/backtest_result.py,code:src/utils/research_strategy_backtest.py,code:src/utils/small_cap_backtest.py,code:src/utils/mysterious_spiral_backtest.py | A:各render策略页面函数 | S:七类持久化页共用会话所有权，编辑、失败与外部改删不替换当前帧；46因子切目录放弃快照，纯归档保留自动刷新与缺失回退。指数与FCF账户归档均捕获加载异常提示不崩溃，会话非跨文件事务。
+strategy_pages.py[EU7L]: F:编排Small3小市值、螺旋、双轮、自由现金流、微盘、量稳、46因子及指数研究页的参数、回测与展示 | R:code:src/frames/backtest_result.py,code:src/utils/research_strategy_backtest.py,code:src/utils/small_cap_backtest.py,code:src/utils/mysterious_spiral_backtest.py | A:render_small_cap_page等八类策略页面渲染函数 | S:小市值页已升级Small3参数（错峰份数、总市值、恐慌与止盈）并兼容旧Small2归档行；七类持久化页共用会话快照，编辑与失败不丢当前帧；会话非跨文件事务。
 summary.py[EU5S]: F:兼容多种绩效字段并渲染收益、回撤、夏普、卡玛和策略评分摘要卡片 | R:code:src/strategy_evaluation.py | A:render_performance_summary、render_summary_from_metric_row、cumulative_return_from_frame | S:兼容字段return与dd按百分数转小数；回撤统一显示负值，非有限数显示N/A。评分等级只接受统一评价模块的既定等级。
 
 ===/<repository>/src/risk/===
@@ -455,7 +402,7 @@ mixin.py[IR7M]: F:在Backtrader策略钩子前评估风险，将决策落实为�
 report.py[IO5T]: F:把风控事件和统计转换成固定中文列的明细表、指标表与命令行摘要 | R:code:src/risk/manager.py | A:build_risk_event_frame、build_risk_summary_frame、format_risk_summary | S:兼容策略risk_summary或管理器summary；缺失或非字典摘要按未启用处理，比例指标在报告边界格式化。
 
 ===/<repository>/src/strategy/===
-__init__.py[CB5T]: F:集中导出Backtrader策略基类、分析器、绩效兼容入口及已接入的策略类 | R:code:src/strategy/_base.py,code:src/strategy/_performance.py,code:src/strategy/rotation_base.py | A:__all__ | S:这是策略类导出集合，不是执行身份注册表；可执行策略身份由strategy_catalog另行定义。
+__init__.py[CB5T]: F:集中导出Backtrader策略基类、分析器、绩效兼容入口、Small3Params及已接入策略类 | R:code:src/strategy/_base.py,code:src/strategy/_performance.py,code:src/strategy/rotation_base.py,code:src/strategy/small_cap.py | A:__all__ | S:仅为策略类与参数导出集合，不是可执行策略注册表；可执行策略身份由strategy_catalog定义。
 _analyzer.py[KA4T]: F:记录每日日期与经纪商总权益，回测结束后按相邻权益计算日收益数组 | R:code:src/strategy/_performance.py | A:CustomAnalyzer | S:收益长度比权益少一，stop同时去掉首个日期以保持对应；不记录首个权益观测前的收益。
 _base.py[CB8S]: F:统一Backtrader策略风控、挂单追踪、成交通知、决策意图记录和执行目标导出 | R:code:src/risk/mixin.py,code:src/execution_targets.py,code:src/risk/report.py | A:BaseStrategy、_track_order、notify_order、export_execution_targets | S:Submitted、Accepted、Partial都保留挂单，终态仅移除对应ref而不清空其他订单。开盘决策意图用前一交易日信号和当前开盘价；记录的是提交时目标数量，不是成交确认。
 _equal_weight.py[DB4T]: F:在首个可交易日对全部数据源一次性提交等权目标，作为买入持有基准 | R:code:src/strategy/_base.py | A:EqualWeightStrategy | S:仅投入99%目标权益留佣金缓冲；提交后即标记已买入，拒单不会自动重做整组初始配置。
@@ -473,19 +420,19 @@ intraday_factors_fast.py[KP6S]: F:用证券日矩阵批量计算与原实现同�
 leading_rotation.py[DA5T]: F:以龙头轮动名称暴露共享风险调整动量策略，复用父类指标、选样与调仓逻辑 | R:code:src/strategy/rotation_base.py | A:LeadingRotationStrategy | S:子类只改变策略名称，不另设龙头识别或股票池发现规则，实际候选由调用方数据源决定。
 ma.py[DB5T]: F:对首个数据源按收盘价高于或低于简单均线进行单均线择时交易 | R:code:src/strategy/_base.py | A:MaStrategy | S:判断的是价格与均线当前相对位置，不要求当根发生穿越；买入数量由Backtrader的Sizer决定，已有挂单时不重复提交。
 macross.py[DB5T]: F:对首个数据源用快慢简单均线交叉信号买入或平仓，并复用订单与风控基类 | R:code:src/strategy/_base.py | A:MaCrossStrategy | S:-
-micro_cap_timing_plus.py[KA6S]: F:构建微盘股趋势、普通底部、危机底部及顶部信号，用锁定持仓状态机比较择时变体 | R:code:src/strategy_evaluation.py | A:MicroCapTimingParams、compute_signals、build_positions、backtest、summarize_timing_variants | S:底部强制持有期优先于其他信号，底部可覆盖顶部空仓锁；RSI实际用Wilder平滑。收盘目标滞后一日开盘生效，隔夜沿旧仓、日内用新仓，换仓才扣单边比例成本。
+micro_cap_timing_plus.py[KA6M]: F:构建微盘股MA15趋势、普通与危机底部及顶部信号，以状态机输出目标仓位、诊断列与择时对照绩效 | R:code:src/strategy_evaluation.py | A:MicroCapTimingParams,compute_signals,build_position_states,build_positions,backtest,summarize_timing_variants | S:底部强制持有优先且可覆写顶部空仓锁；RSI用Wilder平滑；支持默认关闭的趋势退出缓冲与确认日数滞后参数；收盘目标滞后一日开盘生效，换仓扣单边比例成本。
 mysterious_spiral.py[DA6S]: F:以上月末RPS相对强度和近期TD买入Setup加分选择资产，在月首开盘等权调仓 | R:code:src/strategy/_base.py,code:src/utils/mysterious_spiral_backtest.py | A:MysteriousSpiralStrategy | S:next_open只在自然月切换时运行，评分读前一交易日；TD Setup要求连续九根收盘低于四根前，默认还校验perfection。先处理零目标持仓，再调整入选标的。
 qb_etf_momentum.py[DA6S]: F:按指定工作日的短周期ROC排名等权持有前N只ETF，以绝对动量和防御资产领导力门控敞口 | R:code:src/strategy/_base.py | A:QbEtfMomentumStrategy | S:未迁移依赖外部全市场CSV的NHNL门控；high_return_mode只绕过策略自身动量与防御门控，统一风控仍可裁剪目标。有效标的不足top_n时不调仓。
 rotation_base.py[DA6S]: F:为龙头与行业轮动共享收益、波动率、正动量排名、目标权重和调仓记录实现 | R:code:src/strategy/_base.py,code:src/strategy/leading_rotation.py,code:src/strategy/sector_rotation.py | A:RotationStrategyBase | S:可选benchmark_index从候选选样中排除；无正风险调整得分时目标全零。交易差额须超过权益阈值，权重裁剪后的剩余敞口不补回。
 sector_rotation.py[DA5T]: F:以行业轮动名称暴露共享正风险调整动量的多资产轮动实现 | R:code:src/strategy/rotation_base.py,code:src/strategy/leading_rotation.py | A:SectorRotationStrategy | S:本类不获取行业归属或ETF池，只改父类名称，行业候选必须由调用方提供。
-small_cap.py[DA7M]: F:按外部小市值快照筛选反转、流动性和形态得分，结合月份回避及市场门控周期调仓 | R:code:src/utils/datahub_universe.py,code:src/strategy/_base.py | A:SmallCapPandasData、SmallCapStrategy | S:按日快照只选不晚于当前日的最新一份，单快照模式由调用方保证时点有效。市场因子缺失时保持正常仓位；涨跌幅±9.5%过滤只是代理，不是逐证券真实涨跌停约束。
+small_cap.py[DA7L]: F:实现Small3(V03)至Small5(V05)纯领域规则、预设参数工厂与Backtrader五份错峰轮动策略 | R:code:src/utils/datahub_universe.py,code:src/strategy/_base.py | A:Small3Params,small5_v03_params,small5_c2_params,score_small3_pool,compute_shenwan_value_score,SmallCapStrategy | S:Small3Params默认保持V03兼容（V04/V05开关全关）；所有常规风控与恐慌仅读T-1收盘；金融地产行业自动剔除FCF因子；单份行业上限缺候补时允许降级补齐；涨跌停按板块四舍五入至分。
 turnover_stability.py[KA7L]: F:构造换手率及其稳定性因子，完成截面中性化、月度分组、共享权重回测和IC及年度研究统计 | R:code:src/strategy/_weights.py,code:src/strategy_evaluation.py,code:src/utils/commission.py | A:TurnoverStabilityParams,compute_cross_section_factors,precompute_pct_turn_base,select_equal_weight,backtest_weights,evaluate_factor_monthly | S:backtest_weights委托_weights并保留DEFAULT_COMMISSION默认值。预计算基准按行位置对齐，基准均值滞后一日，SCR对比不重叠窗口；多空用净值比率，模块夏普以年化复利除波动，区别于统一评价口径。
 turtle_trading.py[DA6M]: F:用前期唐奇安通道突破和ATR风险单位执行海龟入场、顺势加仓、止损及通道退出 | R:code:src/strategy/_base.py | A:TurtleTradingStrategy | S:类默认允许空头，现金多头使用方须显式关闭；同根上下通道都突破时不入场。触发价只是决策条件，提交的是市价订单；单元和止损状态在Completed后才更新。
 
 ===/<repository>/src/strategy/sector_rotation_dual/===
 __init__.py[CA5T]: F:导出双轮数据容器、模拟数据、策略结果、统计和DataHub查询加载器 | R:code:src/strategy/sector_rotation_dual/data.py,code:src/strategy/sector_rotation_dual/strategy.py,code:src/strategy/sector_rotation_dual/metrics.py,code:src/strategy/sector_rotation_dual/tushare_loader.py | A:__all__ | S:-
 allocation.py[KA6T]: F:把周频趋势乖离、反正向收益差和DTW预期收益标准分合成为正向配置权重 | R:code:src/strategy/sector_rotation_dual/strategy.py | A:trend_state_tz、style_rebalance_g、dtw_position、combine_score、score_to_weight | S:DTW缺失时从分母移除该信号而非当作有效零值；趋势或风格信号未就绪时最终权重取中性0.5，成熟信号经sigmoid并截断上下限。
-data.py[DD6T]: F:定义双轮开收盘、份额、热度、行业和历史净值输入容器，并提供热度聚合与可复现模拟数据 | R:code:src/strategy/sector_rotation_dual/strategy.py,code:src/strategy/sector_rotation_dual/tushare_loader.py | A:SectorRotationData、aggregate_index_heat、make_mock_data | S:开盘、份额和热度须与close严格同序同索引，行业映射不得缺证券；heat_available只检查热度非None，不保证有效覆盖，历史净值不参与同形校验。
+data.py[DD6T]: F:定义双轮开收盘、份额、热度、行业和历史净值输入容器，并提供热度聚合与可复现模拟数据 | R:code:src/strategy/sector_rotation_dual/strategy.py,code:src/strategy/sector_rotation_dual/tushare_loader.py | A:SectorRotationData、aggregate_index_heat、make_mock_data | S:开盘、份额和热度须与close严格同序同索引，行业映射不得缺证券；heat_available只检查热度非None，历史净值不参与同形校验。
 dtw.py[KA7T]: F:用带宽约束DTW比较短长净值形态，筛选历史相似阶段并返回其后续收益均值 | R:code:src/strategy/sector_rotation_dual/strategy.py | A:dtw_distance_batch、dtw_score | S:历史阶段终点最晚为t减horizon，保证后续收益在信号日已知；sim_lookback限制相似度阈值统计基线而不截断全部候选历史。无合格样本返回NaN表示弃权。
 factors.py[KA7T]: F:构造双轮动量、乖离剔除、行业净申赎分位和关注过热复合因子，分别选择强势与冷门篮子 | R:code:src/strategy/sector_rotation_dual/strategy.py,code:src/strategy/sector_rotation_dual/data.py | A:momentum_score、bias_filter_mask、net_flow_percentile、reverse_score、select_positive、select_reverse | S:净申赎先按行业汇总再映射ETF，同行业分值相同；热度缺失按单元格退化为仅净申赎，不使整行失效。正向取高分，反向取低分，不能同向排序。
 heat.py[KA6S]: F:由换手率、个股ETF或板块热榜构造ETF热度代理，并提供RankIC与显著性统计 | R:code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/factors.py | A:turnover_heat、hot_list_heat、etf_hot_list_heat、board_industry_heat、rank_ic、ic_summary | S:代理不等于论文点击总热度；热榜覆盖期内未上榜记0，起点以前保持NaN。板块行业占比为静态当前成分，未映射股票也计分母；榜单范围不同使宽窄指数不可直接比较。
@@ -513,20 +460,22 @@ __init__.py[CA4T]: F:提供历史工具包的单标的回测与OHLCV列转换稳
 backtest_common.py[CA7L]: F:共享多资产行情清洗、统一Backtrader引擎、策略与基准对照及收益评分和结果导出 | R:code:src/atomic_file.py,code:src/utils/datahub_client.py,code:src/utils/commission.py,code:src/strategy_evaluation.py,code:src/risk/report.py | A:prepare_price_data,build_cerebro,run_strategy_backtest,run_equal_weight_backtest,restore_metric_scores,save_results | S:自建客户端finally关闭，单资产失败跳过会缩池；缺列非正OHLC剔除，比较取共同日并用项目佣金。save_results经atomic_file_batch暂存且末尾提交performance_metrics.csv，非内核多文件事务。
 commission.py[CB8T]: F:定义Backtrader股票比例佣金加最低收费模型，并累计佣金计算调用的金额 | R:code:src/utils/backtest_common.py,code:src/trading/portfolio.py,code:src/utils/intraday_all_factor_backtest.py | A:ChinaStockCommission,_getcommission | S:默认买卖均按绝对名义额万0.854且每次计算最低五元，不含印花税、过户费或滑点。pseudoexec并不抑制累计，total_commission可能包含试算，不能当作实际结算费用；公共账本另按同订单累计成交金额计算增量最低收费。
 datahub_client.py[ID8L]: F:把DataHub标准查询适配为旧脚本行情、财务、板块和载荷格式，提供数据源选择及关闭接口 | R:code:src/datahub/bootstrap.py,code:src/datahub/router.py,code:src/datahub/providers/local_cache.py,code:src/datahub/resource_lifecycle.py | A:DataHubClient,query,history_ohlcv,market_bars,financial_period,local_data | S:cache仅启用本地日线Provider且必须给路径；偏好QMT改变优先级并非隔绝备用源。构造部分失败清理已获资源，close即使注入service也转发关闭，不具借入免关闭契约。instrument_detail投影股票基础信息，is_detail不改变查询；local_data是显式Adapter原始缓存边界，不走普通标准化查询。报告期财务不自动as_of过滤，调用方负责PIT；首表财务失败可回退daily_basic。旧载荷时间和列转换仅兼容，不可替代Normalizer。
-datahub_universe.py[AD6M]: F:经DataHub装配Small2股票池截面与基础过滤，兼容历史股本、上市及ST字段 | R:code:src/utils/datahub_client.py,code:src/datahub/ticker.py,code:src/utils/small_cap_backtest.py | A:StockUniverseSnapshot,eligible_codes,DatahubUniverseClient,snapshot,close | S:市值用股数乘价格换算亿元，缺流通股本不伪造；上市年龄是自然日而非交易日。缺日线或零量视停牌，数字上市日期先按YYYYMMDD解析。当前名称、合约和股本回退并不保证严格历史PIT，也不补NHNL；自建data_client由close释放。
+datahub_universe.py[AD6M]: F:经DataHub装配Small3与Small2股票池截面与基础过滤，支持总市值和流通市值、上市及ST字段 | R:code:src/utils/datahub_client.py,code:src/datahub/ticker.py,code:src/utils/small_cap_backtest.py | A:StockUniverseSnapshot,market_cap_column,eligible_codes,DatahubUniverseClient,snapshot,close | S:市值以亿元计，Small3优先total_market_cap并兼容仅含float_market_cap的旧快照，缺股本不伪造；上市年龄按自然日计算，缺日线或零量视停牌；数字上市日先按YYYYMMDD解析；当前名称与合约回退不证严格历史PIT，自建data_client由close释放。
 etf_momentum_backtest.py[AA6M]: F:共享ETF动量、单ETF基准和等权对照的回测装配、风险结果及CSV读取导出 | R:code:src/utils/backtest_common.py,code:src/strategy/etf_momentum.py,code:src/utils/schemas.py | A:EtfMomentumFrames,load_etf_momentum_results,run_etf_momentum_backtest,build_etf_momentum_weight_frame | S:基准须在池内且有行情，等权含基准。缺五核心CSV返None；核心全空抛ValueError，daily_returns空时不覆写指标行，空权重与风控CSV兼容。daily_weights是调仓目标非每日实持。
 free_cash_flow_data.py[PD7S]: F:读取FCF与量稳共享日频及报告期缓存，装配行情截面、财报版本、行业和指数参考 | R:code:src/datahub/duckdb_frames.py,code:src/strategy/free_cash_flow.py,code:src/utils/industry_history.py | A:load_daily_table,load_panels,load_financials,financials_as_of,industry_asof,market_snapshot | S:load_daily_table支持自定义daily_dir且缺缓存抛FileNotFoundError，供FCF与量稳共用。旧load_financials非严格PIT；financials_as_of先截断再算TTM。industry_asof为全仓唯一实现，缺史回退最新分类。
 industry_history.py[KD6T]: F:按历史成员区间构造日期证券一级行业矩阵，保留未知与重叠冲突 | R:code:src/utils/free_cash_flow_data.py,code:scripts/validate_citic_industry_by_stock.py | A:build_industry_matrix | S:成员左闭右开；缺入选日期丢弃、缺剔除日期视仍在。同一级行业重复只去重，跨一级重叠标缺失，不用最新或未来行业猜补。
 intraday_all_factor_backtest.py[AA8M]: F:校验46因子与IC输入，计算周频组合完整结果并通过独立writer发布研究归档 | R:code:src/atomic_file.py,code:src/strategy/intraday_artifacts.py,code:src/datahub/research_daily_repository.py,code:src/datahub/bootstrap.py,code:src/utils/commission.py,code:src/strategy_evaluation.py | A:IntradayBacktestResult,calculate_intraday_backtest,write_intraday_backtest_results,execute_intraday_backtest,training_directions,weekly_execution_dates | S:每因子须52个已结束IC，零均值正向；46因子连续五交易日齐全，至少20样本，选前十分之一向上取整。输入来源和摘要白名单不放宽；默认缺日历可远程取，显式缺日历拒绝，日线服务接管关闭。计算不发布结果但可晋升旧输入缓存；writer经atomic_file_batch暂存全部产物并在末尾依次提交scores.duckdb、nav.csv和metrics.json，中途失败不污旧档但仍非内核跨文件事务。连续股数和前收比例为研究代理，旧价只估值不成交，不模拟涨跌停、整手、税费滑点或退市清算。
 load.py[FC4T]: F:以UTF8读取策略YAML并对文件或语法错误记录日志后重新抛出 | R:code:src/utils/logs.py,code:src/config/strategy.yaml | A:load_strategy | S:safe_load不等于业务模式校验，空文件可返回None；缺文件或非法YAML不回退默认配置。
 logs.py[CO4T]: F:配置共享Loguru文件日志，按天轮转并保留七天 | R:code:src/utils/processing.py,code:src/utils/load.py | A:logger | S:导入即登记以当前工作目录为根的sink，delay只延迟建文件；重复执行登记可增加sink，不自动清洗凭证或敏感字段。
-micro_cap_data.py[KA7S]: F:以本地日频面板重建近似微盘指数、时点成分及广度资金流和大小盘风格因子 | R:code:src/datahub/duckdb_frames.py,code:src/strategy/micro_cap_timing_plus.py,code:scripts/fetch_micro_cap_data.py | A:load_raw_panels,listing_matrix,select_constituents,build_micro_index,build_factors,build_timing_dataset | S:前日最小市值成分次日生效，默认400只且剔除北交、ST、新股和无成交。缺上市日填1990，早于样本起点视早已上市，是复现假设。合成高低点为相对前收均值近似，非官方微盘指数；资金流取net_mf_amount、成交额千元转万元，研究指数不证明可成交或含成本。
+micro_cap_data.py[KA7S]: F:以本地日频面板重建近似微盘指数、时点成分及广度资金流和大小盘风格因子，支持注入上市日序列 | R:code:src/datahub/duckdb_frames.py,code:src/strategy/micro_cap_timing_plus.py,code:scripts/fetch_micro_cap_data.py | A:load_raw_panels,listing_matrix,select_constituents,build_micro_index,build_factors,build_timing_dataset | S:前日最小市值成分次日生效，默认400只且剔北交、ST、新股和停牌；listing_matrix与select_constituents可选注入list_dates，缺上市日填1990且早于起点视已上市；合成高低点为相对前收均值近似，资金流取net_mf_amount、成交额千元转万元，不证可成交或含成本。
 mysterious_spiral_backtest.py[AA6M]: F:共享神秘螺旋多股回测、等权对照、统一评分及调仓成交结果读写 | R:code:src/atomic_file.py,code:src/strategy/mysterious_spiral.py,code:src/utils/backtest_common.py,code:src/strategy_evaluation.py | A:MysteriousSpiralFrames,load_mysterious_spiral_results,run_mysterious_spiral_backtest | S:至少两只有效行情，cheat_on_open用项目佣金。导出经atomic_file_batch末尾提交指标CSV。缺指标返None，全空归档抛ValueError；调仓JSON忽略坏格式或非字典项，兼容仅指标旧目录。
 processing.py[AA7T]: F:提供单标的DataHub行情读取与旧中文列格式，运行Backtrader参数寻优并输出统一指标评分 | R:code:src/utils/datahub_client.py,code:src/utils/schemas.py,code:src/strategy_evaluation.py,code:src/strategy/__init__.py | A:load_stock_ohlcv,gen_stock_df,run_backtrader | S:取数在closing内释放客户端；寻优maxcpus=1，频率年化分别252、52、12。此入口用页面commission_fee传setcommission，不是ChinaStockCommission最低收费；return和dd为百分数，total_return及波动为比例。策略名动态匹配NameStrategy，缓存调用方须保留评分版本。
 research_strategy_backtest.py[AA8L]: F:装配六类研究查询、结果发现与归档加载，将当前计算结果投影为展示帧 | R:code:src/atomic_file.py,code:src/index_timing.py,code:src/utils/free_cash_flow_data.py,code:src/utils/micro_cap_data.py,code:src/utils/turnover_stability_backtest.py,code:src/utils/intraday_all_factor_backtest.py,code:src/strategy/sector_rotation_dual/strategy.py,code:src/strategy_evaluation.py | A:run_sector_rotation_dual_backtest,run_free_cash_flow_backtest,run_micro_cap_timing_backtest,run_turnover_stability_backtest,run_intraday_all_factor_backtest,run_index_timing_backtest | S:FCF、微盘、量稳与46因子不回读新归档，计算与loader共用纯投影；双轮、FCF与微盘写入经atomic_file_batch暂存且末尾提交主指标CSV，非内核事务。六个loader统一缺必需文件返None、核心全空或46因子缺净值列抛ValueError；FCF账户全NaN防IndexError，46因子忽略非对象metrics.json，指数拒绝非对象summary.json。微盘CLI二元组无position而服务有；量稳空可选表不混旧档；FCF重合度与46因子截面汇总为独立历史输入。
 rotation_backtest.py[AA6M]: F:共享龙头股票与行业ETF轮动规格、三组合回测装配、选股明细及结果读写 | R:code:src/utils/backtest_common.py,code:src/strategy/leading_rotation.py,code:src/strategy/sector_rotation.py | A:RotationSpec,RotationFrames,normalize_assets,load_rotation_results,run_rotation_backtest | S:固定池非历史PIT；等权排基准。缺五核心CSV返None，全空核心抛ValueError，daily_returns空时不覆写指标，空风控及明细CSV兼容。页面默认backtest_results与CLI目录不同，写入走save_results批次暂存。
 schemas.py[CC5T]: F:声明行情来源、单证券日期请求、Backtrader资金手续费及页面策略参数的Pydantic模型 | R:code:src/utils/datahub_client.py,code:src/utils/processing.py | A:DataSourceParams,MarketDataParams,BacktraderParams,StrategyBase | S:默认前复权与本地none缓存不相容，cache调用方须显式不复权；旧bigqmt字段仅兼容不再连行情。模型主要校验类型，不验证日期顺序、正资金或可交易证券。
-small_cap_backtest.py[AA6M]: F:装配Small2股票池快照和含金额日线，运行Backtrader并保存与读取页面研究结果 | R:code:src/atomic_file.py,code:src/utils/datahub_universe.py,code:src/strategy/small_cap.py,code:src/utils/commission.py,code:src/strategy_evaluation.py | A:build_small_cap_snapshots,prepare_small_cap_price_data,load_small_cap_inputs,run_small_cap_backtest,load_small_cap_results,run_small_cap_page_backtest | S:起点装配关闭自建客户端，逐期借入不关。输出经atomic_file_batch末尾提交指标CSV；三类核心文件全无返None，全空抛ValueError，调仓JSON忽略非字典项。页面关闭market_guard不补NHNL。
+small_cap_backtest.py[AA7L]: F:统筹Small3至Small5的Backtrader页面回测、全市场面板消融、V04/V05研究矩阵、双账本合成与目标导出 | R:code:src/atomic_file.py,code:src/utils/small_cap_panel.py,code:src/strategy/small_cap.py,code:src/execution_targets.py,code:src/utils/commission.py | A:run_small3_full_market_backtest,run_small4_timing_research,run_small5_shenwan_research,export_small_cap_panel_targets,blend_sleeve_returns,run_small_cap_page_backtest | S:起点装配关闭自建客户端，逐期借入不关；各类归档经atomic_file_batch末尾提交指标CSV；三类核心文件全无返None、全空抛ValueError；export_small_cap_panel_targets默认导出剔除T日止盈的严格T-1盘前权重，兼容Small3与旧Small2名称。
+small_cap_fundamentals.py[KD7M]: F:按严格公告日事件回放构建全A日频PIT财务质量与自由现金流矩阵、历史中信一级行业矩阵及红利全收益序列 | R:code:src/datahub/duckdb_frames.py,code:src/utils/industry_history.py,code:src/utils/small_cap_panel.py | A:Small5FundamentalData,build_pit_fundamental_panels,load_small5_fundamental_data | S:每条财报可见日期取max(ann_date,f_ann_date)，逐事件回放禁止修订报回填至初版公告日；历史中信行业仅在in_date/out_date变更节点调用build_industry_matrix后前向填充，缺史与冲突保持NaN不借当前行业回填；仅只读消费本地DuckDB缓存。
+small_cap_panel.py[KA7L]: F:加载全A日频、指数、微盘择时与V05基本面面板，预计算风控与选股并执行五份错峰回测与红利闲置轮动 | R:code:src/strategy/small_cap.py,code:src/strategy/micro_cap_timing_plus.py,code:src/utils/small_cap_fundamentals.py,code:src/utils/micro_cap_data.py,code:src/datahub/bootstrap.py | A:Small3MarketData,Small3CostConfig,load_small3_market_data,compute_market_risk_table,precompute_small3_selection,run_small3_panel_backtest | S:选股、风控、恐慌、微盘择时与红利MA20均严格读T-1收盘；14:54逐只止盈在日频面板以当日high/close代理；默认强制停牌与板块四舍五入涨跌停约束并计佣金、卖方印花税与滑点；日经ETF缺本地缓存时经DataHub获取并原子落盘，finally关闭自建服务。
 turnover_stability_backtest.py[AA7L]: F:共享量稳缓存装配、因子及组合研究、参数网格和结果报告发布规则 | R:code:src/atomic_file.py,code:src/datahub/config.py,code:src/strategy/turnover_stability.py,code:src/utils/free_cash_flow_data.py,code:src/utils/datahub_client.py | A:load_market_panels,load_index_weights,calculate_turnover_stability,write_turnover_stability_results,TurnoverStabilityResult.report_tables,TurnoverStabilityResult.export_metadata | S:复用free_cash_flow_data.industry_asof与load_daily_table无重复实现，指数成分取数经resolve_tushare_token解析凭证。writer经atomic_file_batch末尾提交主指标与summary.json，不删旧可选CSV，非内核事务；网格用净值比且无成本。
 turtle_backtest.py[AA6M]: F:共享海龟参数、行情准备、单标的策略回测和权益成交指标图表的导出与加载 | R:code:src/atomic_file.py,code:src/strategy/turtle_trading.py,code:src/utils/backtest_common.py,code:src/strategy_evaluation.py,code:src/utils/schemas.py | A:TurtleBacktestConfig,TurtleFrames,run_turtle_strategy,load_turtle_results,run_turtle_backtest,run_configured_turtle_backtest | S:默认允空且一股为单位，非现金多头配置。save_outputs兼容三参并经atomic_file_batch末尾提交权益与指标CSV。缺权益或成交返None，空权益抛ValueError；空或无评分指标由权益重建，兼容空成交CSV。
 
@@ -541,3 +490,69 @@ qmt.py[EN5L]: F:提供大QMT行情、账户、期权计算、全推、交易、�
 
 ===/<repository>/.agents/rules/===
 worktree-auto-merge.md[SW4T]: F:规定隔离worktree或临时克隆在完成验证后自动合回主仓库分支、重跑校验及对齐AOCI的常驻规则 | R:code:AGENTS.md | A:always_on规则,ff-only合回,主目录收尾闭环,暂停边界,跨分区克隆约定 | S:合回不得覆盖主工作区无关本地修改，遇冲突、重叠或只读.git暂停；默认不git push。跨挂载分区克隆须用--no-hardlinks或worktree add防跨设备硬链接失败。
+
+===/<repository>/.agents/skills/quant-strategy-research/===
+SKILL.md[XA5S]: F:指导将量化策略线索与券商研报转化为可复现研发方案，规范证据卡、因子卡、数据契约和G0至G4门槛审计 | R:- | A:策略拆解与研报证据卡、因子与数据契约、G0至G4门槛、回测审计重点 | S:规格须区分stated/inferred/proposed/unknown；原文结论与本地实证分开记录，实盘或付费取数须显式授权。
+
+===/<repository>/docs/strategies/etf_momentum/===
+README_PYTHON.md[SA3T]: F:归档早期ETF动量Python示例启动、风险调整权重、参数和交付文件说明 | R:code:src/strategy/etf_momentum.py,code:docs/strategies/etf_momentum/RESEARCH.md | A:运行示例和输出清单 | S:运行路径按早期示例记录。
+REBALANCE_IMPORVE.md[SA4M]: F:研究ETF动量调仓频率、交易成本和最小调整量阈值，给出参数扫描设计与接线示意 | R:code:src/strategy/etf_momentum.py,code:src/config/strategy.yaml | A:rebalance_days、momentum_window、最小调仓阈值 | S:文中收益和费率是研究背景，不构成运行默认值。
+RESEARCH.md[SA4T]: F:解释ETF跨资产池、风险调整动量、正信号归一分配和独立回测局限 | R:code:src/strategy/etf_momentum.py,code:docs/strategies/etf_momentum/全天候动量轮动ETF策略.txt | A:资产选择、因子、权重与基准 | S:所有动量均不为正时持有现金。
+全天候动量轮动ETF策略.txt[SA3S]: F:保存ETF动量参考文章中的跨资产、风险调整动量、正分配和回测价格近似 | R:code:docs/strategies/etf_momentum/RESEARCH.md | A:研究原文与策略设计依据 | S:原文用次日收盘近似执行价格。
+
+===/<repository>/docs/strategies/free_cash_flow/===
+README.md[SA5S]: F:记录增强自由现金流研报本地复现的样本筛选、因子、财务假设、基准和结果局限 | R:code:src/strategy/free_cash_flow.py,code:scripts/fetch_free_cash_flow_data.py,code:examples/free_cash_flow.py,code:docs/strategies/free_cash_flow/account_experiment.md | A:运行、研报方法、复现对比和输出 | S:旧回测的首次公告日可能对应后续修订数，不能视为严格时点结果。
+account_experiment.md[SA5T]: F:记录自由现金流账户回测的整手成交、约束、行业历史覆盖、财务版本及输出对照 | R:code:examples/free_cash_flow_account.py,code:scripts/fetch_citic_industry_history.py,code:src/utils/commission.py | A:对照规则、历史行业矩阵、模拟成交产物 | S:历史行业匹配采用左闭右开区间并保留缺失；期初信号建仓文件是历史模拟。
+
+===/<repository>/docs/strategies/index_timing_replication/===
+README.md[SA5T]: F:说明沪深300的MA与RSRS固定研报复现、发表后对照、可追溯输入、产物和自定义回测交互 | R:code:examples/index_timing_replication.py,code:src/index_timing.py,code:src/frames/strategy_pages.py,code:src/utils/research_strategy_backtest.py | A:四条规则与固定窗口、成交口径、归档产物、清除自定义结果 | S:固定MA列名与自定义列名不同但公式共用；早期缺开盘用收盘，区间首日不计前窗隔夜收益；清除不删固定档案与缓存。
+
+===/<repository>/docs/strategies/intraday_factors/===
+README.md[SA6L]: F:说明46因子的取数、周频研究、刷新、组合计算发布和页面结果选择 | R:code:src/strategy/intraday_artifacts.py,code:scripts/refresh_intraday_factors.py,code:src/utils/intraday_all_factor_backtest.py | A:数据口径、运行命令、产物入口、验证限制、页面结果选择 | S:月快照加31日为近似，240分钟含15:00且缺日不补；缓存只认核验源码；writer经atomic_file_batch发布仍非内核事务；缺nav.csv返None，空或无净值列抛ValueError。
+SESSION_HANDOFF.md[SA4M]: F:交接46因子研究的数据布局、计算规则、刷新步骤与历史验证证据 | R:code:docs/strategies/intraday_factors/README.md,code:docs/strategies/intraday_factors/refresh_20261030.md | A:历史研究交接、续更检查清单 | S:旧日因子为硬链接且参考数据含软链接，不可原地修改共享文件；正文主要为历史记录，开头最新指针不使旧限制自动失效。
+auction_tick_data.md[SD5T]: F:规定集合竞价CSV及历史日分区缓存的字段、整理校验和来源审计口径 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:19列数据说明、日分区命名与整理命令 | S:min/max是价格上下限而非阶段极值；盘口数量存在小数不可取整；日历齐全不证明逐股完整，不以覆盖绕过来源冲突。
+execution_20261116.md[SO4T]: F:归档46因子目标经公共账本与订单引擎回放、单期模拟和QMT只读联通的验证结果 | R:code:src/trading/replay.py,code:docs/trading/README.md | A:实现范围、历史模拟结果、单独模拟、已执行验证、重现命令、已知限制 | S:参考bigqmt-adapter及桥接0.3.78，未改服务端禁派；整数股执行与连续份额研究口径不同；只读联通与Fake SDK不构成实盘验收。
+refresh_20261030.md[SA4S]: F:记录共同因子截止2026-10-30的刷新来源、组合规则、48只历史目标及回测审计 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py | A:覆盖表、历史名单、回测指标、重现命令 | S:11月2日仅为下一执行估值日；旧因子硬链接复用非独立备份；月度快照延迟非核实公告时点，adjusted_shares非真实券商股数。
+refresh_20261123.md[SA4T]: F:记录因子及参考数据补至2026-11-23的刷新、47只目标与独立单期模拟 | R:code:scripts/refresh_intraday_factors.py,code:docs/trading/strategies.md | A:历史信号日期、回测验证、刷新命令 | S:11月20日信号对应23日执行，25日自动执行会因非当日目标被拒；研究连续份额与单期Paper不代表QMT真实委托。
+
+===/<repository>/docs/strategies/leading_rotation/===
+README_PYTHON.md[SA4T]: F:介绍龙头股票风险调整动量轮动的Python集成、参数和独立回测用法 | R:code:src/strategy/leading_rotation.py,code:docs/strategies/leading_rotation/RESEARCH.md | A:momentum_window、rebalance_days、top_l及输出清单 | S:应用只暴露整数参数；基准排除和最小调仓阈值沿用类默认值，不能把基准ETF自动纳入22股选股池。
+RESEARCH.md[SA3M]: F:阐述龙头轮动的R研究流程、正动量筛选、风险调整加权与双基准比较 | R:code:docs/strategies/leading_rotation/README_PYTHON.md | A:N/K/L研究参数、指标解释、结果归档步骤 | S:滞后一日权重仅用于研究，不代表实盘无滑点。
+龙头动量轮动策略.txt[SA1T]: F:保存龙头动量轮动文章的外部来源链接 | R:code:docs/strategies/leading_rotation/RESEARCH.md | A:微信公众号URL | S:-
+
+===/<repository>/docs/strategies/micro_cap_timing_plus/===
+README.md[SA6T]: F:总结微盘MA15择时、底部增强与顶部退出的研报规则、数据重建、复现实验、敏感性与偏差 | R:code:src/strategy/micro_cap_timing_plus.py,code:src/utils/micro_cap_data.py,code:scripts/fetch_micro_cap_data.py | A:因子规则表、结果对照、数据review及敏感性记录 | S:重建最小市值400股非官方万得指数，高低点与成分有假设；资金流用net_mf_amount、RSI为Wilder；顶部增强与综合收益未复现，不可外推实盘。
+SUMMARY.md[SA4T]: F:提炼微盘股择时增强研报的三段式优先级决策链与基础数据字段口径 | R:code:docs/strategies/micro_cap_timing_plus/README.md,code:src/strategy/micro_cap_timing_plus.py | A:底部启动、顶部退出、MA15趋势锚、基础数据口径表 | S:内容为研报原文摘要（万得微盘8841431.WI与逐笔主力资金口径），不等同本仓库本地Tushare重建复现结果。
+
+===/<repository>/docs/strategies/mysterious_spiral/===
+神秘螺旋策略.txt[SA4M]: F:保存RPS相对强度与TD序列择时的来源讲解及月度五股研究代码 | R:- | A:RPS与TD Setup/Countdown说明、R回测示例 | S:文内实验以五股横截面RPS60叠加近期TD低九转加分选两股，不等同全市场RPS250筛选；样本受限不可直接外推。
+
+===/<repository>/docs/strategies/oversold-auction-reversal/===
+RESEARCH_PLAN.md[SA5S]: F:规划A股短线超跌竞价反转与T+1退出策略的路线A/B时序、Tushare数据探测、MVP打分、实验登记及G0至G4门槛 | R:code:.agents/skills/quant-strategy-research/SKILL.md | A:研究假设H1至H4、路线A/B时序、Tushare可行性、S00至S12实验登记、G0至G4门槛 | S:当前状态为待取数与待回测，文中阈值和分档均为拟议设定，尚无本地数据权限核验或实证结果。
+
+===/<repository>/docs/strategies/qb_etf_momentum/===
+README.md[SB6T]: F:界定QB短周期ETF动量迁移的排名、周内调仓、仓位门控及未迁移依赖 | R:code:src/strategy/qb_etf_momentum.py,code:src/config/strategy.yaml | A:QbEtfMomentumStrategy、rebalance_history及参数入口 | S:不替换EtfMomentumStrategy；NHNL依赖全市场运行数据，当前OHLCV流不提供，不能声称已迁移或隐式补算。
+
+===/<repository>/docs/strategies/sector_rotation/===
+README_PYTHON.md[SA4T]: F:说明行业ETF风险调整动量轮动的Python参数、应用调用与独立回测输出 | R:code:src/strategy/sector_rotation.py,code:docs/strategies/sector_rotation/RESEARCH.md | A:momentum_window、rebalance_days、top_l及测试命令 | S:-
+RESEARCH.md[SA3S]: F:解释行业ETF动量研究的R取数、正动量筛选、加权、双基准和绩效留存流程 | R:code:docs/strategies/sector_rotation/README_PYTHON.md | A:N/K/L规则、滞后权重收益、图表与CSV输出说明 | S:文中无滑点研究说明不构成实盘成交或收益证明。
+行业动量轮动ETF策略.txt[SA1T]: F:保存行业动量轮动ETF文章的外部来源链接 | R:code:docs/strategies/sector_rotation/RESEARCH.md | A:微信公众号URL | S:-
+
+===/<repository>/docs/strategies/sector_rotation_dual/===
+data.md[SD6T]: F:列出双轮行业ETF原始数据、正反向因子、周频配置及运行和缓存生命周期 | R:code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/strategy.py,code:scripts/sector_rotation_dual_weekly.py | A:数据可得性、heat选择、因子定义、周频目标输出 | S:行业与池映射非PIT，THS热榜为代理；份额T+1披露须滞后一日；近10天重取绕过缓存，周CLI只出目标不下单。
+review.md[SA6S]: F:审查双轮行业ETF报告歧义、数据代理、DTW失效、费用差异和热度研究证据 | R:code:docs/strategies/sector_rotation_dual/data.md,code:src/strategy/sector_rotation_dual/dtw.py,code:src/strategy/sector_rotation_dual/heat.py | A:取舍清单、实测差距、敏感性与后续核对项 | S:G12按公式取加号，默认DTW有效周为零；热榜短样本与静态成分不能证原报告复现，项目佣金与旧千一不可直比。
+
+===/<repository>/docs/strategies/small_cap/===
+README.md[SB6T]: F:总览Small3(V03)至Small5(V05)小市值策略架构、严格PIT数据模块、命令行入口与口径边界 | R:code:src/strategy/small_cap.py,code:src/utils/small_cap_panel.py,code:src/utils/small_cap_fundamentals.py,code:src/utils/small_cap_backtest.py,code:docs/strategies/small_cap/V05_SHENWAN_ENHANCEMENT_RESEARCH.md | A:核心架构索引、panel/v4-research/v5-research/backtrader运行命令、无前视与实盘限制 | S:全市场面板共同截止2026-10-23；14:54止盈为日频近似；仅用于研究与目标导出，不自动发送实盘委托。
+RESEARCH_PLAN.md[SA6S]: F:记录Small3(V03)相对旧Small2的9项出入审计、G0至G4规格假设、11组全市场消融与成本敏感性 | R:code:docs/strategies/small_cap/V03_README.md,code:src/strategy/small_cap.py,code:src/utils/small_cap_panel.py | A:9项出入对照、G0假设清单、G1数据契约、11组消融与成本表、G0至G4判定 | S:本地复现截止2026-10-23，恐慌层6.5年仅1次事件3个生效日且2026年内为负；14:54止盈为日线代理，风控阈值存在拟合风险。
+V03_README.md[SB5S]: F:规定Small3(V03)五份错峰、总市值四因子选股、五道常规风控、恐慌满仓层与14:54逐只止盈规格 | R:code:docs/strategies/small_cap/RESEARCH_PLAN.md,code:src/strategy/small_cap.py | A:五份错峰结构、选股过滤与四因子、五道风控、恐慌层、逐只止盈与每日流程 | S:文中51.5%年化为来源参考回测至2026-11-17；恐慌事件样本极少，实盘流动性收缩期可能无法按账面回撤成交。
+V04_MICRO_TIMING_RESEARCH.md[SA6M]: F:记录Small4(V04)引入micro_cap_timing_plus的11组融合实验、V04.1滞后缓冲证伪、V03+C2双账本与G4 replay.py整手审计 | R:code:docs/strategies/small_cap/RESEARCH_PLAN.md,code:docs/strategies/micro_cap_timing_plus/README.md,code:src/strategy/micro_cap_timing_plus.py,code:src/trading/replay.py | A:H-401至H-404假设、11组消融、滞后缓冲证伪、双账本组合、6组replay.py审计 | S:叠加门控与滞后缓冲均已证伪（缓冲在2016–2019熊市溃败）；20万小账户最低5元佣金使实际费率升至15–19bps，建议单账本资金>=100万。
+V05_SHENWAN_ENHANCEMENT_RESEARCH.md[SA6M]: F:归档Small5(V05)申万微盘降波框架的20组消融、严格PIT审计、干净定型方案(价值打分+行业15%上限)及G4 replay.py整手验证 | R:code:docs/strategies/small_cap/V04_MICRO_TIMING_RESEARCH.md,code:src/strategy/small_cap.py,code:src/utils/small_cap_fundamentals.py,code:src/trading/replay.py | A:研报证据卡、PIT数据契约、20组消融含证伪项、参数/滑点/熊市稳健性、G4整手审计 | S:前置硬质量剔除与闲置资金切红利均已证伪淘汰；仅value_w=+0.25叠行业15%上限实现全周期与G4严格帕累托占优；依赖本地财报持续同步，仅研究不下单。
+
+===/<repository>/docs/strategies/turnover_stability/===
+README.md[SA6S]: F:说明量稳换手率五因子的定义、预处理、分组与多头复现实验及样本外对照 | R:code:src/strategy/turnover_stability.py,code:src/utils/turnover_stability_backtest.py,code:examples/turnover_stability.py | A:Turn20、PctTurn20、STR、SCR、PureSCR及结果清单 | S:PureSCR使用本地风格代理和中信行业，非商业Barra与原申万分类；G1为低因子值，多空不计成本，多头仅计佣金无税滑。
+
+===/<repository>/docs/strategies/turtle_trading/===
+README_PYTHON.md[SA4T]: F:说明Python海龟策略的突破、ATR定仓、加仓、止损、应用参数和独立回测用法 | R:code:src/strategy/turtle_trading.py,code:src/utils/turtle_backtest.py | A:entry_period、exit_period、atr_period、max_units及输出清单 | S:研究版本保留双向交易，不可视作公共现金多头交易引擎支持融资；应用仅暴露整数参数，risk_pct与lot_size用默认值。
+RESEARCH.md[SA3S]: F:介绍海龟交易的历史背景、波动率定仓、双向突破、金字塔与止损离场规则 | R:code:docs/strategies/turtle_trading/README_PYTHON.md | A:20/55日突破、0.5N加仓、2N止损和10/20日离场说明 | S:方法背景不证明A股现金账户可做空。
+海龟交易法则策略.txt[SA1T]: F:保存海龟交易法则文章的外部来源链接 | R:code:docs/strategies/turtle_trading/RESEARCH.md | A:微信公众号URL | S:-
