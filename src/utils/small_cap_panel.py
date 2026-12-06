@@ -29,6 +29,7 @@ from src.strategy.small_cap import (
 	check_stock_take_profit,
 	compute_rsrs_slope,
 	compute_shenwan_value_score,
+	compute_vol_low_score_panel,
 	score_small3_pool,
 )
 from src.strategy_evaluation import BacktestEvaluation, drawdown_from_nav, evaluate_returns
@@ -560,6 +561,19 @@ def precompute_small3_selection(
 	use_value = (params.value_w != 0.0) or (params.value_top_pct < 1.0)
 	use_ind_cap = params.industry_max_pct < 1.0
 	use_fund = use_quality or use_value or use_ind_cap
+	use_vol_low = bool(params.vol_low_filter_enabled)
+	if use_vol_low:
+		vol_low_arr = compute_vol_low_score_panel(
+			data.amount,
+			data.high,
+			data.low,
+			data.close,
+			pre_close=data.pre_close,
+			pct_chg=data.pct_chg,
+			vol_days=params.vol_low_vol_days,
+		).to_numpy(dtype=float)
+	else:
+		vol_low_arr = None
 	if use_fund:
 		if data.fundamentals is None:
 			raise ValueError("启用 V05 质量/价值/行业约束需要包含 fundamentals 面板；请使用 include_fundamentals=True 加载")
@@ -671,6 +685,8 @@ def precompute_small3_selection(
 					row_item["value"] = val_scores_by_idx.get(int(s_idx), float("nan"))
 				if use_ind_cap:
 					row_item["industry"] = ind_arr[prev_i, s_idx]
+				if use_vol_low and vol_low_arr is not None:
+					row_item["vol_low_score"] = float(vol_low_arr[prev_i, s_idx])
 				rows.append(row_item)
 		if rows:
 			scored = score_small3_pool(pd.DataFrame(rows), params)

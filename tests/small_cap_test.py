@@ -1,5 +1,6 @@
 """Small3 (V03) 小市值核心规则、Backtrader 策略与全市场面板防前视测试（仅使用合成/模拟数据）。"""
 
+from dataclasses import replace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -883,6 +884,203 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		arm_ids = [arm.arm_id for arm in build_v05_experiment_arms()]
 		self.assertIn("V05_S1_ValInd_OnV03", arm_ids)
 		self.assertIn("V05_S4_ValInd_OnC2", arm_ids)
+
+	def test_v31_vol_low_score_formula_and_panel_equivalence(self) -> None:
+		from src.strategy.small_cap import compute_vol_low_score, compute_vol_low_score_panel
+
+		prev_20 = np.full(20, 100.0)
+		# 普通 K 线：量比=3.0，日内位置=(10.5-10)/(12-10)=0.25 -> 3.0 * 0.75 = 2.25
+		self.assertAlmostEqual(
+			compute_vol_low_score(300.0, prev_20, 12.0, 10.0, 10.5, pre_close=10.0, pct_chg=5.0),
+			2.25,
+			places=12,
+		)
+		# 一字涨/跌/平（high == low）分别取 intraday_pos = 1.0 / 0.0 / 0.5
+		self.assertAlmostEqual(
+			compute_vol_low_score(200.0, prev_20, 10.5, 10.5, 10.5, pre_close=10.0, pct_chg=5.0),
+			0.0,
+			places=12,
+		)
+		self.assertAlmostEqual(
+			compute_vol_low_score(200.0, prev_20, 9.5, 9.5, 9.5, pre_close=10.0, pct_chg=-5.0),
+			2.0,
+			places=12,
+		)
+		self.assertAlmostEqual(
+			compute_vol_low_score(200.0, prev_20, 10.0, 10.0, 10.0, pre_close=10.0, pct_chg=0.0),
+			1.0,
+			places=12,
+		)
+
+		# 向量化矩阵与标量公式逐格一致，且严格不含当日成交额
+		dates = pd.bdate_range("2024-01-02", periods=25)
+		cols = ["600001.SH", "600002.SH", "600003.SH", "600004.SH"]
+		amount = pd.DataFrame(100.0, index=dates, columns=cols)
+		amount.iloc[22] = [300.0, 200.0, 200.0, 200.0]
+		amount.iloc[10, 0] = np.nan  # 模拟前 20 日中停牌 1 天
+		high = pd.DataFrame(12.0, index=dates, columns=cols)
+		low = pd.DataFrame(10.0, index=dates, columns=cols)
+		close = pd.DataFrame(11.0, index=dates, columns=cols)
+		pre_close = pd.DataFrame(10.0, index=dates, columns=cols)
+		pct_chg = pd.DataFrame(0.0, index=dates, columns=cols)
+
+		# 第 22 行：4 股分别为普通、一字涨、一字跌、一字平
+		high.iloc[22] = [12.0, 10.5, 9.5, 10.0]
+		low.iloc[22] = [10.0, 10.5, 9.5, 10.0]
+		close.iloc[22] = [10.5, 10.5, 9.5, 10.0]
+		pct_chg.iloc[22] = [5.0, 5.0, -5.0, 0.0]
+
+		panel = compute_vol_low_score_panel(amount, high, low, close, pre_close=pre_close, pct_chg=pct_chg, vol_days=20)
+		for col_idx, code in enumerate(cols):
+			expected = compute_vol_low_score(
+				float(amount.iloc[22, col_idx]),
+				amount.iloc[2:22, col_idx],
+				float(high.iloc[22, col_idx]),
+				float(low.iloc[22, col_idx]),
+				float(close.iloc[22, col_idx]),
+				pre_close=float(pre_close.iloc[22, col_idx]),
+				pct_chg=float(pct_chg.iloc[22, col_idx]),
+			)
+			self.assertAlmostEqual(float(panel.iloc[22, col_idx]), expected, places=12)
+
+	def test_v31_second_stage_filter_keeps_top_24_from_frozen_30_and_scales_weight(self) -> None:
+		from src.strategy.small_cap import small3_v31_params
+
+		rows = []
+		for i in range(40):
+			rows.append(
+				{
+					"code": f"60{i:04d}.SH",
+					"cap": 10.0 + i * 0.5,  # 市值越小排名越前，前 30 只固定为 600000..600029
+					"mom": 0.0,
+					"vol": 0.02,
+					"rsrs": 1.0,
+					# 池外第 31..40 只故意给极大放量低位分，验证绝不会破坏一阶段 30 只冻结名单
+					"vol_low_score": (100.0 + i) if i >= 30 else (float("nan") if i == 0 else float(i) * 0.1),
+				}
+			)
+		df = pd.DataFrame(rows)
+		p_v3 = Small3Params(stock_num=30)
+		p_v31 = small3_v31_params(p_v3)
+
+		picked_v3 = score_small3_pool(df, p_v3)
+		picked_v31 = score_small3_pool(df, p_v31)
+		self.assertEqual(len(picked_v3), 30)
+		self.assertEqual(len(picked_v31), 24)
+		# V3.1 必须严格是 V3 冻结 30 只的子集（绝不纳入 600030..600039）
+		self.assertTrue(set(picked_v31.index).issubset(set(picked_v3.index)))
+		# 保留分数最高的 24 只：600006..600029（600000 为 NaN 且 600001..600005 分数最低被剔除）
+		expected_kept = {f"60{i:04d}.SH" for i in range(6, 30)}
+		self.assertEqual(set(picked_v31.index), expected_kept)
+
+		# 反向证伪模式：保留最低 24 只（NaN 仍排最后，故保留 600001..600024）
+		p_rev = replace(p_v31, vol_low_keep_highest=False)
+		picked_rev = score_small3_pool(df, p_rev)
+		self.assertEqual(set(picked_rev.index), {f"60{i:04d}.SH" for i in range(1, 25)})
+
+		# 缺 vol_low_score 列时直接报错，不静默跳过
+		with self.assertRaises(ValueError):
+			score_small3_pool(df.drop(columns=["vol_low_score"]), p_v31)
+
+		# 5 档满仓单只权重为 1 / 24 / 5 = 0.0083333...
+		state = Small3State(p_v31)
+		for _ in range(5):
+			weights = state.update_tranches(picked_v31.index.tolist(), 1.0)
+		self.assertEqual(len(weights), 24)
+		self.assertAlmostEqual(sum(weights.values()), 1.0, places=12)
+		for w in weights.values():
+			self.assertAlmostEqual(w, 1.0 / 24.0, places=12)
+		# 单份独立标的时单只权重 = 1 / 24 / 5
+		state2 = Small3State(p_v31)
+		for slot_idx in range(5):
+			slot_codes = [f"S{slot_idx}_{k:02d}.SH" for k in range(24)]
+			w_disjoint = state2.update_tranches(slot_codes, 1.0)
+		self.assertAlmostEqual(next(iter(w_disjoint.values())), 1.0 / 24.0 / 5.0, places=12)
+
+	def test_v31_panel_backtest_is_strictly_causal_under_future_perturbation(self) -> None:
+		from src.strategy.small_cap import small3_v31_params
+
+		base = make_synthetic_market_data(periods=90)
+		dates = base.close.index
+		cutoff = dates[65]
+		after = dates > cutoff
+
+		pert_amount = base.amount.copy()
+		pert_high = base.high.copy()
+		pert_low = base.low.copy()
+		pert_close = base.close.copy()
+		pert_pct = base.pct_chg.copy()
+		pert_amount.loc[after] *= 9.0
+		pert_high.loc[after] *= 1.5
+		pert_low.loc[after] *= 0.7
+		pert_close.loc[after] *= 0.8
+		pert_pct.loc[after] = -8.0
+		d_pert = Small3MarketData(
+			**(
+				base.__dict__
+				| {
+					"amount": pert_amount,
+					"high": pert_high,
+					"low": pert_low,
+					"close": pert_close,
+					"pct_chg": pert_pct,
+				}
+			)
+		)
+
+		params = small3_v31_params(
+			Small3Params(
+				tranche_count=5,
+				stock_num=5,
+				pool_num=10,
+				turnover_top_n=3,
+				avoid_months=(1,),
+				panic_dd_days=20,
+			)
+		)
+		params = replace(params, vol_low_keep_num=4)
+		res_orig = run_small3_panel_backtest(base, start_date=dates[35], end_date=dates[-1], params=params)
+		res_pert = run_small3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
+		pd.testing.assert_series_equal(res_orig.nav.loc[:cutoff], res_pert.nav.loc[:cutoff])
+		pd.testing.assert_series_equal(res_orig.daily_returns.loc[:cutoff], res_pert.daily_returns.loc[:cutoff])
+
+	def test_v31_presets_and_comparison_registry(self) -> None:
+		from src.strategy.small_cap import small3_v31_params, small5_c2_params, small5_v03_params
+		from src.utils.small_cap_backtest import build_v31_comparison_arms
+
+		base = Small3Params()
+		self.assertFalse(base.vol_low_filter_enabled)
+
+		v31 = small3_v31_params()
+		self.assertTrue(v31.vol_low_filter_enabled)
+		self.assertEqual(v31.stock_num, 30)
+		self.assertEqual(v31.vol_low_keep_num, 24)
+		self.assertAlmostEqual(v31.vol_low_keep_ratio, 0.80)
+		self.assertEqual(v31.vol_low_vol_days, 20)
+		self.assertTrue(v31.vol_low_keep_highest)
+		self.assertEqual(v31.avoid_months, (1, 4))
+		self.assertTrue(v31.panic_enabled)
+
+		v5_s1_v31 = small3_v31_params(small5_v03_params())
+		self.assertEqual(v5_s1_v31.value_w, 0.25)
+		self.assertEqual(v5_s1_v31.industry_max_pct, 0.15)
+		self.assertTrue(v5_s1_v31.vol_low_filter_enabled)
+
+		v5_s4_v31 = small3_v31_params(small5_c2_params())
+		self.assertTrue(v5_s4_v31.micro_timing_enabled)
+		self.assertTrue(v5_s4_v31.vol_low_filter_enabled)
+
+		arm_ids = [arm.arm_id for arm in build_v31_comparison_arms()]
+		for expected_id in (
+			"V03_Base",
+			"V31_VolLow24",
+			"V03_Top24_NoVolLow",
+			"V31_Reverse24_Falsify",
+			"V04_C2_V31",
+			"V05_S1_V31",
+			"V05_S4_V31",
+		):
+			self.assertIn(expected_id, arm_ids)
 
 
 if __name__ == "__main__":

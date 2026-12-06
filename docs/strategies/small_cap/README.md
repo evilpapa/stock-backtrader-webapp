@@ -8,11 +8,13 @@
 
 引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的 **Small5 (V05)** 严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V05_SHENWAN_ENHANCEMENT_RESEARCH.md](V05_SHENWAN_ENHANCEMENT_RESEARCH.md)。
 
+引入“放量低位”二阶段筛选（30 只留 24 只）的 **Small3.1 (V3.1)** 冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V31_VOL_LOW_FILTER_RESEARCH.md)。
+
 ## 核心架构
 
 - **单一权威领域规则 + Backtrader 策略**：[src/strategy/small_cap.py](../../../src/strategy/small_cap.py)
-  - `Small3Params` / `small5_v03_params` / `small5_c2_params` / `Small3RiskInputs` / `Small3ExposureDecision` / `Small3State`
-  - 纯领域函数：`score_small3_pool`、`compute_shenwan_value_score`、`apply_shenwan_quality_filter`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
+  - `Small3Params` / `small3_v31_params` / `small5_v03_params` / `small5_c2_params` / `Small3RiskInputs` / `Small3ExposureDecision` / `Small3State`
+  - 纯领域函数：`score_small3_pool`、`compute_vol_low_score`、`compute_vol_low_score_panel`、`compute_shenwan_value_score`、`apply_shenwan_quality_filter`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
   - `SmallCapStrategy`（Backtrader，默认执行 V03 全部规则；支持 `run_backtrader_signals` 与页面回测）
 - **V05 严格 PIT 基本面与历史行业矩阵**：[src/utils/small_cap_fundamentals.py](../../../src/utils/small_cap_fundamentals.py)
   - 严格按 `vis_date = max(ann_date, f_ann_date)` 事件回放财报（禁止修订值回填）并复用 `src.utils.industry_history.build_industry_matrix()` 构造左闭右开历史中信一级行业矩阵，加载中证红利全收益 `H00922.CSI`
@@ -47,6 +49,14 @@ uv run python examples/small_cap.py --mode v5-research --start-date 2019-06-25 -
 ```
 
 输出目录默认 `examples/small_cap/v05_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
+
+### 3.1 V3.1 放量低位二阶段筛选横跨 V3 / V4 / V5 对比研究
+
+```bash
+uv run python examples/small_cap.py --mode v31-research --start-date 2019-06-25
+```
+
+输出目录默认 `examples/small_cap/v31_panel/`，包含 `frozen_list_diagnostics.csv`、`comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。其他模式也可附加 `--v31` 启用 30->24 放量低位二筛。
 
 ### 4. V05_Blend50_QE 模拟盘每日自动化执行（100 万起点）
 
