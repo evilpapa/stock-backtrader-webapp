@@ -42,8 +42,8 @@ class ExecutionEngine:
             if event.kind == "adapter_error":
                 raise RuntimeError(f"broker event normalization/connection error: {event.detail}")
             row = self.ledger.resolve_event(event)
-            if not row:
-                continue  # Do not attribute manual or other strategies' trades.
+            if not row or row["strategy"] != self.strategy_id:
+                continue
             if event.kind == "trade":
                 if event.broker_id:
                     self.ledger.update_status(row["client_id"], row["status"], event.broker_id)

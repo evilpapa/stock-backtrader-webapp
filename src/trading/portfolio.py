@@ -316,7 +316,7 @@ class PortfolioLedger:
 
     def resolve_event(self, event: BrokerEvent):
         row = self.order(event.client_id) if event.client_id else None
-        if row is None and event.broker_id:
+        if not event.client_id and event.broker_id:
             # Broker order ids may repeat across days: constrain by event day.
             rows = list(self._db.execute("SELECT * FROM orders WHERE account=? AND broker_id=? AND trade_date=?",
                         (event.account_id, event.broker_id, event.timestamp.date().isoformat())))
@@ -324,6 +324,7 @@ class PortfolioLedger:
         if row and (row["account"] != event.account_id or
                     (event.symbol and row["symbol"] != event.symbol) or
                     (event.side and row["side"] != event.side) or
+                    (row["broker_id"] and event.broker_id and row["broker_id"] != event.broker_id) or
                     row["trade_date"] != event.timestamp.date().isoformat()):
             raise ValueError("event identity differs from durable order")
         return row

@@ -78,6 +78,10 @@ uv run python scripts/small_cap_v05_daily.py cleanup --account 99021736 --capita
 uv run python scripts/small_cap_v05_daily.py reconcile --account 99021736 --capital 1000000
 ```
 
+在默认日历校验下，计划和执行使用上一交易日信号。执行、盘尾撤单和盘后对账均保留
+JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表示调仓拒绝或终态有未完成
+订单，`3` 表示仍有未决结果，`4` 表示账户对账失败。
+
 ### 5. Backtrader 冒烟/自定义标的回测
 
 ```bash

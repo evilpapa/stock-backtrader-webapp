@@ -89,7 +89,9 @@ def _check_is_trading_day(target_day: str) -> tuple[bool, str | None, str]:
 		return resolve_exchange_trade_dates(client, target_day)
 
 
-def _load_today_targets(state_dir: Path, trade_day: str, strategy_id: str) -> tuple[str, dict[str, float], Path]:
+def _load_today_targets(
+	state_dir: Path, trade_day: str, strategy_id: str, *, expected_signal_day: str | None = None,
+) -> tuple[str, dict[str, float], Path]:
 	day_tag = trade_day.replace("-", "")
 	day_path = state_dir / f"targets_{day_tag}.csv"
 	path = day_path if day_path.exists() else (state_dir / "targets_latest.csv")
@@ -102,6 +104,8 @@ def _load_today_targets(state_dir: Path, trade_day: str, strategy_id: str) -> tu
 	if group.empty:
 		raise ValueError(f"目标文件 {path} 不包含当日 {trade_day} 的调仓计划")
 	signal_day = str(group["signal_date"].iloc[0])
+	if expected_signal_day is not None and signal_day != expected_signal_day:
+		raise ValueError(f"目标文件信号日期 {signal_day} 与上一交易日 {expected_signal_day} 不一致")
 	return signal_day, target_weights(group), path
 
 
@@ -154,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
 		state_info = json.loads(state_file.read_text(encoding="utf-8")) if state_file.exists() else None
 		wallet = positions = orders = unresolved = None
 		if args.ledger.exists():
-			with closing(PortfolioLedger(args.ledger)) as ledger:
+			with closing(PortfolioLedger(args.ledger, read_only=True)) as ledger:
 				try:
 					wallet = ledger.wallet(args.account, args.strategy)
 					positions = ledger.positions(args.account, args.strategy)
@@ -205,8 +209,9 @@ def main(argv: list[str] | None = None) -> int:
 			return 0
 
 		# 以下均为需要 QMT 联通的阶段：先校验是否交易日（非交易日优雅退出 0）
+		expected_signal_day = None
 		if not args.skip_calendar_check:
-			is_open, _, trade_day = _check_is_trading_day(target_day)
+			is_open, expected_signal_day, trade_day = _check_is_trading_day(target_day)
 			if not is_open:
 				_dump({"command": args.command, "status": "non_trading_day", "trade_date": trade_day})
 				return 0
@@ -225,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
 				if prep.get("status") == "non_trading_day":
 					_dump({"command": "execute", **prep})
 					return 0
+			signal_day, weights, target_path = _load_today_targets(
+				args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
+			)
 
 		ledger, broker, service, engine = create_v05_trading_context(
 			account_id=args.account,
@@ -236,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
 		try:
 			engine.sync()
 			if args.command == "plan":
-				signal_day, weights, target_path = _load_today_targets(args.state_dir, target_day, args.strategy)
+				signal_day, weights, target_path = _load_today_targets(
+					args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
+				)
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
 				held = ledger.positions(broker.account_id, args.strategy)
 				symbols = set(weights) | set(held)
@@ -279,7 +289,6 @@ def main(argv: list[str] | None = None) -> int:
 				return 0
 
 			if args.command == "execute":
-				signal_day, weights, target_path = _load_today_targets(args.state_dir, target_day, args.strategy)
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
 				exec_result, last_quotes = execute_v05_rebalance_session(
 					engine,
@@ -303,7 +312,11 @@ def main(argv: list[str] | None = None) -> int:
 					},
 				)
 				_dump({"command": "execute", "rebalance": exec_result, "account_summary": summary})
-				return 0
+				if not summary["reconciliation_ok"]:
+					return 4
+				if exec_result["status"] in {"rejected", "incomplete"}:
+					return 2
+				return 0 if exec_result["status"] in {"completed", "completed_with_deviation"} else 3
 
 			if args.command == "cleanup":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -319,7 +332,9 @@ def main(argv: list[str] | None = None) -> int:
 					run_dir, engine, quotes, extra_report={"phase": "cleanup", "cleanup": clean_res}
 				)
 				_dump({"command": "cleanup", "cleanup": clean_res, "account_summary": summary})
-				return 0
+				if not summary["reconciliation_ok"]:
+					return 4
+				return 3 if clean_res["remaining_unresolved"] else 0
 
 			if args.command == "reconcile":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -346,7 +361,9 @@ def main(argv: list[str] | None = None) -> int:
 				}
 				log_path = _append_daily_nav_log(args.state_dir, nav_row)
 				_dump({"command": "reconcile", "nav_row": nav_row, "nav_log": str(log_path), "account_summary": summary})
-				return 0
+				if not summary["reconciliation_ok"]:
+					return 4
+				return 3 if summary["unresolved_count"] else 0
 		finally:
 			close_resources([r for r in (engine or broker, ledger, service) if r is not None])
 	return 0
