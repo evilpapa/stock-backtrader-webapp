@@ -225,6 +225,27 @@ class ExecutionTest(unittest.TestCase):
             self.ledger.resolve_event(BrokerEvent("trade", "other", NOW, "c1", "00123",
                                                   SYMBOL, "buy", quantity=100, price=10., trade_id="x"))
 
+    def test_only_owned_events_are_applied_from_account_wide_poll(self):
+        self.reserve(quantity=100)
+        self.ledger.create_portfolio("test", "beta", 10_000., "2026-11-16")
+        self.ledger.reserve(OrderRequest("c2", "test", "beta", "b2", SYMBOL, "buy", 100, 10., "2026-11-16"))
+        self.ledger.update_status("c2", "submitted", "00234")
+        own_trade = BrokerEvent("trade", "test", NOW, "c1", "00123", SYMBOL, "buy", quantity=100,
+                                price=10., trade_id="alpha-fill")
+        beta_trade = replace(own_trade, client_id="", broker_id="00234", trade_id="beta-fill")
+        external_trade = replace(beta_trade, client_id="manual-remark", trade_id="manual-fill")
+        self.assertIsNone(self.ledger.resolve_event(external_trade))
+        with self.assertRaisesRegex(ValueError, "identity"):
+            self.ledger.resolve_event(replace(beta_trade, client_id="c2", broker_id="00345"))
+        self.broker.poll = lambda: [external_trade, beta_trade, own_trade]
+
+        self.assertEqual(self.engine.order_status("c1", refresh=True)["strategy"], "alpha")
+        self.assertTrue(self.engine.order_status("c1")["success"])
+        self.assertEqual(self.ledger.order("c2")["filled"], 0)
+        beta = ExecutionEngine(self.ledger, self.broker, "beta")
+        self.assertTrue(beta.order_status("c2", refresh=True)["success"])
+        self.assertEqual(len(self.ledger.read_activity()[0].rows), 2)
+
     def test_direct_public_fill_api_rejects_wrong_symbol_and_side(self):
         self.reserve()
         wrong = BrokerEvent("trade", "test", NOW, "c1", "00123", "600000.SH", "sell",
@@ -323,9 +344,25 @@ class QmtAdapterTest(unittest.TestCase):
     def test_actual_string_broker_id_and_cancel_zero_contract(self):
         self.provider.enable_orders = True
         self.assertEqual(self.provider.submit(self.order), "0000123")
+        self.assertEqual(self.trader.calls[-1][1][-2:], ("alpha", "abc"))
         self.provider.cancel(self.order, "0000123")
         args = self.trader.calls[-1][1]
         self.assertEqual(args[-1], "0000123")
+
+    def test_poll_does_not_invent_a_contract_number_from_the_order_remark(self):
+        row = SimpleNamespace(account_id="test", stock_code=SYMBOL, order_type=23, order_status=57,
+                              order_id="abc", order_sysid="", user_order_id="abc", strategy_name="")
+        event = self.provider.normalize("order", row)
+        self.assertEqual((event.client_id, event.broker_id, event.status), ("abc", "", "unknown"))
+        row.order_sysid = "0000123"
+        event = self.provider.normalize("order", row)
+        self.assertEqual((event.broker_id, event.status), ("0000123", "rejected"))
+
+    def test_unconfirmed_submission_keeps_the_bridge_diagnostic(self):
+        self.provider.enable_orders = True
+        self.trader.order_stock_result = lambda *args: {"message": "submitted but UNCONFIRMED"}
+        with self.assertRaisesRegex(RuntimeError, "reconcile by remark.*UNCONFIRMED"):
+            self.provider.submit(self.order)
 
     def test_normalize_push_fields_and_bad_trade_identity(self):
         raw = SimpleNamespace(account_id="test", stock_code=SYMBOL, order_type=23, order_sysid="0000123",

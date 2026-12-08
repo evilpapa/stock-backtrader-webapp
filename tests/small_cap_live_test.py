@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+import pytest
 
+from scripts import small_cap_v05_daily as daily
 from src.broker_contracts import BrokerEvent
+from src.datahub.providers.qmt_trading import QmtTradingProvider
+from src.execution_targets import TargetPortfolio
 from src.strategy.small_cap import Small3Params
 from src.strategy_catalog import APP_STRATEGIES, STRATEGIES
 from src.trading.execution import ExecutionEngine
@@ -26,6 +32,7 @@ from src.utils.small_cap_live import (
 	write_v05_signal_artifacts,
 )
 from src.utils.small_cap_panel import Small3MarketData
+from tests.trading_execution_test import FakeTrader
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -329,6 +336,74 @@ class Small5LiveAutomationTest(unittest.TestCase):
 		provider = TushareProvider(pro_client=_FakePro())
 		res = provider.get_stock_basic(DataRequest(options={"list_status": "D"}))
 		self.assertEqual(res.data["ts_code"].tolist(), ["600000.SH", "000001.SZ"])
+
+
+def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeypatch, tmp_path):
+	now = datetime(2026, 12, 7, 13, tzinfo=SHANGHAI)
+	trade_day, signal_day = "2026-12-07", "2026-12-04"
+	symbol = "600000.SH"
+	ledger_path = tmp_path / "portfolios.sqlite"
+	target_path = tmp_path / "targets_20261207.csv"
+	targets = TargetPortfolio(STRATEGY_ID, signal_day, trade_day, {symbol: 0.01}).to_frame()
+	trader = FakeTrader()
+	trader.asset.cash = 1_000_000.0
+	trader.order_stock_result = lambda *args: trader.calls.append(("submit", args)) or {"message": "UNCONFIRMED"}
+	quote = Quote(symbol, 10.0, now, "xtquant", upper_limit=11.0, lower_limit=9.0)
+	context_calls = []
+
+	def context(*, account_id, strategy_id, ledger_path, datahub_config, enable_orders):
+		context_calls.append(enable_orders)
+		ledger = PortfolioLedger(ledger_path)
+		broker = QmtTradingProvider(account_id, trader=trader, enable_orders=enable_orders, clock=lambda: now)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, strategy_id)
+
+	def run(command, *flags):
+		return daily.main([command, "--account", "test", "--trade-date", trade_day,
+		                  "--state-dir", str(tmp_path), "--ledger", str(ledger_path), "--seconds", "0", *flags])
+
+	monkeypatch.setattr(daily, "create_v05_trading_context", context)
+	monkeypatch.setattr(daily, "_check_is_trading_day", lambda date: (True, signal_day, date))
+	monkeypatch.setattr(daily, "run_v05_live_quotes", lambda *_: {symbol: quote})
+	monkeypatch.setattr(daily, "execute_v05_rebalance_session",
+	                    lambda *args, **kwargs: execute_v05_rebalance_session(*args, **kwargs, now_fn=lambda: now))
+
+	targets.assign(signal_date="2026-12-03").to_csv(target_path, index=False)
+	with pytest.raises(ValueError, match="上一交易日"):
+		run("execute", "--enable-orders")
+	assert context_calls == []
+
+	targets.to_csv(target_path, index=False)
+	assert run("plan") == 0
+	assert run("execute", "--enable-orders") == 3
+	assert run("execute", "--enable-orders") == 3
+	assert run("cleanup", "--cancel-unfilled", "--enable-orders") == 3
+	assert run("reconcile") == 3
+	with closing(PortfolioLedger(ledger_path, read_only=True)) as ledger:
+		[order] = ledger.unresolved("test", STRATEGY_ID)
+	assert order["status"] == "unknown"
+	assert "UNCONFIRMED" in order["detail"]
+	[submit] = [args for name, args in trader.calls if name == "submit"]
+	assert submit[-2:] == (STRATEGY_ID, order["client_id"])
+	assert not any(name == "cancel" for name, _ in trader.calls)
+
+	fill = dict(account_id="test", stock_code=symbol, order_type=23, order_sysid="0000123",
+	            order_remark=order["client_id"], traded_volume=order["quantity"], strategy_name="")
+	trader.query_stock_orders = lambda *args, **kwargs: [
+		SimpleNamespace(**fill, order_status=56, order_time=now.timestamp())]
+	trader.query_stock_trades = lambda *args, **kwargs: [
+		SimpleNamespace(**fill, trade_id="fake-fill", traded_time=now.timestamp(), traded_price=10.0)]
+	trader.query_stock_positions = lambda *args: [
+		SimpleNamespace(account_id="test", stock_code=symbol, volume=order["quantity"], can_use_volume=0)]
+	trader.asset.cash -= order["quantity"] * 10.0
+
+	assert run("reconcile") == 0
+	assert run("status") == 0
+	with closing(PortfolioLedger(ledger_path, read_only=True)) as ledger:
+		assert not ledger.unresolved("test", STRATEGY_ID)
+		assert ledger.order(order["client_id"])["broker_id"] == "0000123"
+		assert ledger.positions("test", STRATEGY_ID)[symbol]["quantity"] == order["quantity"]
+		assert len(ledger.read_activity()[0].rows) == 1
+	assert pd.read_csv(tmp_path / "daily_nav_log.csv")["unresolved_count"].tolist() == [0]
 
 
 if __name__ == "__main__":

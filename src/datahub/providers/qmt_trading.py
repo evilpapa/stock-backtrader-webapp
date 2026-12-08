@@ -87,9 +87,15 @@ class QmtTradingProvider:
             raise ValueError("only ordinary cash stock buy/sell are supported")
         side = {23: "buy", 24: "sell"}.get(raw_side, "")
         status = STATUSES.get(int(field(obj, "order_status", field(obj, "status", 255))), "unknown")
-        broker_id = str(field(obj, "order_sysid", "") or field(obj, "order_sys_id", "") or field(obj, "order_id", "") or "")
+        # The compatibility SDK can synthesize order_id from order_remark
+        # while the counter has yet to assign a contract number.
+        broker_id = str(field(obj, "order_sysid", "") or field(obj, "order_sys_id", "") or "").strip()
+        if broker_id in {"0", "-1"}:
+            broker_id = ""
         detail = str(field(obj, "error_msg", "") or field(obj, "status_msg", "") or "")
-        if kind == "order_error" and (not broker_id or "order not found in system" in detail.lower()):
+        if (kind == "order_error" or status == "rejected") and (
+            not broker_id or "order not found in system" in detail.lower()
+        ):
             # The bridge synthesizes status 57 after a settlement lookup timeout.
             # That is not proof the counter rejected it: retain the reservation.
             status = "unknown"
@@ -98,7 +104,7 @@ class QmtTradingProvider:
             filled = max(filled, int(field(obj, "order_volume", 0) or 0))
         return BrokerEvent(
             kind, account, self._time(obj, kind),
-            str(field(obj, "order_remark", "") or ""),
+            str(field(obj, "order_remark", "") or field(obj, "user_order_id", "") or "").strip(),
             broker_id,
             symbol, side, status,
             int(field(obj, "traded_volume", 0) or 0) if kind == "trade" else 0,
@@ -154,10 +160,13 @@ class QmtTradingProvider:
             if "ORDER_DISABLED" in str(exc) or "rpc method is not allowed" in str(exc):
                 raise OrderDisabled("server order dispatch disabled") from exc
             raise  # Timeout is unknown; never resubmit.
-        broker_id = result.get("order_sys_id") if isinstance(result, dict) else None
-        if not broker_id or str(broker_id) in {"0", "-1"}:
-            raise RuntimeError("QMT returned no confirmed broker order id; reconcile by remark")
-        return str(broker_id)
+        result = result if isinstance(result, dict) else {}
+        broker_id = str(result.get("order_sys_id") or "").strip()
+        if not broker_id or broker_id in {"0", "-1"}:
+            detail = str(result.get("message") or "").strip()
+            message = "QMT returned no confirmed broker order id; reconcile by remark"
+            raise RuntimeError(f"{message}. {detail}" if detail else message)
+        return broker_id
 
     def cancel(self, order, broker_id):
         if not self.enable_orders:
@@ -176,6 +185,8 @@ class QmtTradingProvider:
         return orders + [self.normalize("trade", t) for t in trades]
 
     def read_orders(self):
+        # QMT's native strategy filter can hide rows before the bridge can
+        # restore the caller's strategy name. The ledger resolves ownership.
         orders = self.trader.query_stock_orders(self.account, cancelable_only=False, strategy_name="")
         if orders is None:
             raise RuntimeError("incomplete broker order query")
