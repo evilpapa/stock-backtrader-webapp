@@ -160,6 +160,14 @@ __marimo__
 
 # agents
 .claude/
+.codex/
+.copilot/
+.dsh/
+.gemini/
+.hermes/
+.junie/
+.opencode/
+.pi/
 .omx/
 *.log
 /.codebase-memory/
@@ -175,5 +183,3 @@ sync.sh
 .pi/mcp.json
 .pi/mcp.json.backup.*
 GOAL.txt
-
-.obsidian/
