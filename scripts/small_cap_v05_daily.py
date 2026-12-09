@@ -7,7 +7,7 @@
   plan       只读初始化 100 万模拟钱包并基于 QMT 行情输出调仓计划预览（绝不下单）
   execute    执行当日目标调仓（需显式 --enable-orders；先卖后买 + 自动报价刷新续跑）
   cleanup    盘尾同步并按需撤销未成交挂单（14:50，防止未决订单阻塞次日推进）
-  reconcile  收盘后最终同步、估值、对账并记录 daily_nav_log.csv（15:10）
+  reconcile  收盘后估值对账（15:10），或用 --order-evidence 导入已核验的柜台凭证
   status     只读查看本地钱包、持仓、委托与最新信号状态
 
 安全边界：
@@ -22,6 +22,7 @@ import argparse
 from contextlib import closing, contextmanager
 from datetime import datetime
 import fcntl
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -33,10 +34,11 @@ if __package__ in (None, ""):
 	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.atomic_file import atomic_file
+from src.broker_contracts import BrokerEvent
 from src.datahub.config import resolve_tushare_token
 from src.datahub.resource_lifecycle import close_resources
 from src.execution_targets import iso_day
-from src.trading.portfolio import PortfolioLedger
+from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.trading.replay import read_targets
 from src.trading.targets import target_weights
 from src.utils.datahub_client import DataHubClient
@@ -123,6 +125,50 @@ def _append_daily_nav_log(state_dir: Path, row: dict) -> Path:
 	return log_path
 
 
+def _import_order_evidence(args: argparse.Namespace) -> dict:
+	if not args.ledger.is_file():
+		raise FileNotFoundError("导入柜台凭证需要现有账本")
+	content = args.order_evidence.read_bytes()
+	evidence = json.loads(content)
+	if (evidence["account_id"], evidence["strategy_id"]) != (args.account, args.strategy):
+		raise ValueError("柜台凭证的账户或策略与当前参数不一致")
+	source_ref = evidence["source_ref"]
+	if not isinstance(source_ref, str) or not source_ref.strip():
+		raise ValueError("必须提供已核验的柜台来源编号")
+	trade_day = iso_day(evidence["trade_date"])
+	identity = {
+		"account_id": args.account,
+		"client_id": evidence["client_id"],
+		"broker_id": evidence["broker_id"],
+		"symbol": evidence["symbol"],
+		"side": evidence["side"],
+	}
+	if any(not isinstance(value, str) or value != value.strip() for value in identity.values()):
+		raise ValueError("柜台凭证的身份字段必须使用原始字符串")
+	settlement = BrokerEvent(
+		"verified_settlement", timestamp=datetime.fromisoformat(trade_day).replace(tzinfo=SHANGHAI),
+		status=evidence["status"], filled_quantity=evidence["reported"],
+		detail=f"verified counter evidence: {source_ref.strip()}, sha256={hashlib.sha256(content).hexdigest()}", **identity,
+	)
+	fills = []
+	for item in evidence["fills"]:
+		timestamp = datetime.fromisoformat(item["timestamp"])
+		if timestamp.utcoffset() is None:
+			raise ValueError("柜台成交时间必须含时区")
+		trade_id = item["trade_id"]
+		if not isinstance(trade_id, str) or not trade_id or trade_id != trade_id.strip():
+			raise ValueError("柜台成交编号必须使用原始字符串")
+		fills.append(BrokerEvent(
+			"trade", timestamp=timestamp.astimezone(SHANGHAI), trade_id=trade_id,
+			quantity=item["quantity"], price=item["price"], **identity,
+		))
+	with closing(PortfolioLedger(args.ledger)) as ledger:
+		row = ledger.reconcile_terminal_order(args.strategy, settlement, fills)
+	return {"command": "reconcile", "mode": "verified_order_evidence", "trade_date": row["trade_date"],
+	        "client_ref": hashlib.sha256(row["client_id"].encode()).hexdigest()[:10],
+	        "status": row["status"], "filled": row["filled"]}
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser = argparse.ArgumentParser(description="Small5 (V05) V05_Blend50_QE 每日自动化模拟/交易执行 CLI")
 	parser.add_argument(
@@ -143,7 +189,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument("--seconds", type=float, default=600.0, help="execute/cleanup 持续监听推进时长（秒）")
 	parser.add_argument("--interval", type=float, default=5.0, help="轮询间隔（秒）")
 	parser.add_argument("--skip-calendar-check", action="store_true", help="跳过 Tushare 日历校验（仅调试用）")
-	return parser.parse_args(argv)
+	parser.add_argument("--order-evidence", type=Path, help="reconcile 模式导入已核验的柜台终态和完整成交凭证")
+	args = parser.parse_args(argv)
+	if args.order_evidence and (args.command != "reconcile" or args.enable_orders):
+		parser.error("--order-evidence 仅用于不启用委托的 reconcile")
+	return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -188,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
 		raise SystemExit("拒绝撤单：cleanup --cancel-unfilled 必须显式传入 --enable-orders")
 
 	with _exclusive_lock(args.state_dir / ".lock"):
+		if args.order_evidence:
+			_dump(_import_order_evidence(args))
+			return 0
+
 		if args.command == "sync":
 			is_open, signal_day, trade_day = _check_is_trading_day(target_day)
 			if not is_open or signal_day is None:
@@ -290,15 +344,33 @@ def main(argv: list[str] | None = None) -> int:
 
 			if args.command == "execute":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
-				exec_result, last_quotes = execute_v05_rebalance_session(
-					engine,
-					lambda syms, ts: run_v05_live_quotes(service, syms, ts),
-					weights=weights,
-					signal_date=signal_day,
-					trade_date=target_day,
-					seconds=args.seconds,
-					interval=args.interval,
-				)
+				try:
+					exec_result, last_quotes = execute_v05_rebalance_session(
+						engine,
+						lambda syms, ts: run_v05_live_quotes(service, syms, ts),
+						weights=weights,
+						signal_date=signal_day,
+						trade_date=target_day,
+						seconds=args.seconds,
+						interval=args.interval,
+					)
+				except UnresolvedRollover as exc:
+					report = {
+						"command": "execute", "status": "blocked_unresolved_rollover",
+						"checked_at": datetime.now(SHANGHAI).isoformat(),
+						"trade_date": target_day, "wallet_day": exc.wallet_day,
+						"unresolved": [
+							{"client_ref": hashlib.sha256(row["client_id"].encode()).hexdigest()[:10],
+							 "trade_date": row["trade_date"], "status": row["status"],
+							 "has_broker_id": bool(row["broker_id"]), "reported": row["reported"], "filled": row["filled"]}
+							for row in exc.orders
+						],
+					}
+					run_dir.mkdir(parents=True, exist_ok=True)
+					with atomic_file(run_dir / "blocked_rollover.json") as staged:
+						staged.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+					_dump(report)
+					return 3
 				summary = export_v05_run_snapshot(
 					run_dir,
 					engine,

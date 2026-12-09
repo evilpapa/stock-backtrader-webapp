@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from datetime import datetime
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import pandas as pd
 import pytest
 
 from scripts import small_cap_v05_daily as daily
-from src.broker_contracts import BrokerEvent
+from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.providers.qmt_trading import QmtTradingProvider
 from src.execution_targets import TargetPortfolio
 from src.strategy.small_cap import Small3Params
@@ -404,6 +405,103 @@ def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeyp
 		assert ledger.positions("test", STRATEGY_ID)[symbol]["quantity"] == order["quantity"]
 		assert len(ledger.read_activity()[0].rows) == 1
 	assert pd.read_csv(tmp_path / "daily_nav_log.csv")["unresolved_count"].tolist() == [0]
+
+
+def test_prior_day_rollover_requires_verified_counter_evidence(monkeypatch, tmp_path):
+	ledger_path = tmp_path / "ledger.sqlite"
+	old_day, today = "2026-12-07", "2026-12-08"
+	symbol = "600000.SH"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 1_000_000, old_day)
+		ledger.reserve(OrderRequest("originalRemark", "test", STRATEGY_ID, "batch", symbol, "buy", 300, 10, old_day))
+		ledger.update_status("originalRemark", "unknown")
+	TargetPortfolio(STRATEGY_ID, old_day, today, {symbol: 0.1}).to_frame().to_csv(
+		tmp_path / "targets_20261208.csv", index=False,
+	)
+	trader = FakeTrader()
+	monkeypatch.setattr(daily, "_check_is_trading_day", lambda _: (True, old_day, today))
+	clock = datetime.fromisoformat(today + "T09:31:00+08:00")
+	quote = Quote(symbol, 10, clock, "xtquant", upper_limit=11, lower_limit=9)
+	monkeypatch.setattr(daily, "run_v05_live_quotes", lambda *_: {symbol: quote})
+	monkeypatch.setattr(daily, "execute_v05_rebalance_session",
+	                    lambda *args, **kwargs: execute_v05_rebalance_session(*args, **kwargs, now_fn=lambda: clock))
+
+	def context(*, account_id, strategy_id, ledger_path, datahub_config, enable_orders):
+		ledger = PortfolioLedger(ledger_path)
+		broker = QmtTradingProvider(account_id, trader=trader, enable_orders=enable_orders)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, strategy_id)
+
+	monkeypatch.setattr(daily, "create_v05_trading_context", context)
+	common = ["--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path)]
+	execute = ["execute", *common, "--trade-date", today, "--enable-orders", "--seconds", "0"]
+	assert daily.main(execute) == 3
+	report = json.loads((tmp_path / "runs/20261208/blocked_rollover.json").read_text())
+	assert report["status"] == "blocked_unresolved_rollover"
+	assert report["wallet_day"] == old_day
+	assert report["unresolved"][0]["has_broker_id"] is False
+	assert not any(method in {"submit", "cancel"} for method, _ in trader.calls)
+
+	evidence = {
+		"account_id": "test", "strategy_id": STRATEGY_ID, "trade_date": old_day, "symbol": symbol, "side": "buy",
+		"client_id": "originalRemark", "broker_id": "0000456", "status": "canceled", "reported": 200,
+		"source_ref": "synthetic-counter-export",
+		"fills": [
+			{"trade_id": "one", "timestamp": old_day + "T10:00:00+08:00", "quantity": 100, "price": 10},
+			{"trade_id": "two", "timestamp": old_day + "T10:03:00+08:00", "quantity": 100, "price": 11},
+		],
+	}
+	path = tmp_path / "evidence.json"
+	args = ["reconcile", *common, "--order-evidence", str(path)]
+	path.write_text(json.dumps(evidence))
+	with pytest.raises(ValueError, match="fill violates limit price"):
+		daily.main(args)
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		assert ledger.order("originalRemark")["filled"] == 0
+		assert ledger.order("originalRemark")["status"] == "unknown"
+		assert ledger.positions("test", STRATEGY_ID) == {}
+
+	evidence["fills"][1]["price"] = 9.9
+	path.write_text(json.dumps(evidence))
+	assert daily.main(args) == 0
+	assert daily.main(args) == 0
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		assert not ledger.unresolved("test", STRATEGY_ID)
+		assert ledger.positions("test", STRATEGY_ID)[symbol]["quantity"] == 200
+		assert len(ledger.read_activity()[0].rows) == 2
+		trader.asset.cash = ledger.wallet("test", STRATEGY_ID)["cash"]
+	trader.query_stock_positions = lambda *_: [
+		SimpleNamespace(account_id="test", stock_code=symbol, volume=200, can_use_volume=200),
+	]
+	assert daily.main(execute) == 3  # The Fake has acknowledged the fresh order, with no fill yet.
+	[submit] = [args for name, args in trader.calls if name == "submit"]
+	assert submit[-1] != "originalRemark"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		assert ledger.wallet("test", STRATEGY_ID)["day"] == today
+		assert ledger.order(submit[-1])["status"] == "submitted"
+	assert daily.main(args) == 0
+
+
+def test_verified_no_fill_rejection_clears_reservation_without_contract(monkeypatch, tmp_path):
+	day = "2026-12-07"
+	ledger_path = tmp_path / "portfolios.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 10_000, day)
+		ledger.reserve(OrderRequest("originalRemark", "test", STRATEGY_ID, "batch", "600000.SH", "buy", 100, 10, day))
+		ledger.update_status("originalRemark", "unknown")
+		assert ledger.available_cash("test", STRATEGY_ID) < 10_000
+	monkeypatch.setattr(daily, "create_v05_trading_context", lambda **_: pytest.fail("evidence import connected to QMT"))
+	path = tmp_path / "evidence.json"
+	path.write_text(json.dumps({
+		"account_id": "test", "strategy_id": STRATEGY_ID, "trade_date": day, "symbol": "600000.SH", "side": "buy",
+		"client_id": "originalRemark", "broker_id": "", "status": "rejected", "reported": 0, "fills": [],
+		"source_ref": "synthetic-rejection-record",
+	}))
+	assert daily.main(["reconcile", "--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path),
+	                   "--order-evidence", str(path)]) == 0
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		assert ledger.order("originalRemark")["status"] == "rejected"
+		assert ledger.available_cash("test", STRATEGY_ID) == 10_000
+		assert not ledger.unresolved("test", STRATEGY_ID)
 
 
 if __name__ == "__main__":

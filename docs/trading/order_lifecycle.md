@@ -43,6 +43,37 @@ QMT 轮询账户全量委托和成交。策略按账本中同账户、同交易�
 回报没有备注时用该日唯一的已知柜台合同编号恢复。QMT 的策略名可能为空或是桥接进程名，
 SDK 从备注生成的兼容委托编号也不能充当柜台合同编号。
 
+## Small5 跨日未决委托
+
+跨日被旧单阻塞时，`execute` 返回退出码 `3`，并在当日运行目录写入
+`blocked_rollover.json`，列出旧交易日、状态、合同号是否存在和委托备注指纹。
+查询空列表、桥接超时或只有终端发送日志时，委托仍保持未决。
+
+取得并人工核验柜台终态和完整成交流水后，可将记录整理成 JSON，再执行
+`python scripts/small_cap_v05_daily.py reconcile --order-evidence <凭证文件>`。
+此入口只对现有本地账本写入，原子记录终态、成交流水和凭证摘要，同一凭证可重复导入。
+账户、策略、交易日、原备注、证券和方向须与原订单吻合。下面是无成交撤单凭证的格式示例。
+
+```json
+{
+  "source_ref": "柜台回单或导出记录的可核实引用",
+  "account_id": "原资金账号",
+  "strategy_id": "small_cap_v05_blend50",
+  "trade_date": "2026-12-07",
+  "client_id": "原始委托备注",
+  "broker_id": "柜台合同编号",
+  "symbol": "600000.SH",
+  "side": "buy",
+  "status": "canceled",
+  "reported": 0,
+  "fills": []
+}
+```
+
+终态为 `filled`、`canceled` 或 `rejected`。每笔成交提供 `trade_id`、带时区的
+`timestamp`、`quantity`、`price`，合计须等于 `reported`。仅有可核实的柜台拒单凭证且确实没有
+合同号时，`rejected` 的 `broker_id` 可为空。导入后，下次正常调仓仍会检查资金、持仓与行情。
+
 ## 原子性的边界
 
 SQLite `BEGIN IMMEDIATE` 在一个事务中检查资金/可卖股数、验证订单身份并写入

@@ -41,6 +41,13 @@ class LedgerTable:
         return cls(tuple(column[0] for column in cursor.description or ()), [tuple(row) for row in cursor])
 
 
+class UnresolvedRollover(RuntimeError):
+    def __init__(self, wallet_day: str, orders: list[dict]):
+        super().__init__("previous-day orders unresolved; reconcile before rollover")
+        self.wallet_day = wallet_day
+        self.orders = orders
+
+
 class PortfolioLedger:
     def __init__(self, path: str | Path, *, read_only: bool = False, rebuildable: bool = False):
         """Use reduced SQLite sync only when the caller can rebuild the ledger."""
@@ -194,8 +201,9 @@ class PortfolioLedger:
             if day < old:
                 raise ValueError("portfolio time cannot go backwards")
             if day > old:
-                if self.unresolved(account, strategy):
-                    raise RuntimeError("previous-day orders unresolved; reconcile before rollover")
+                unresolved = self.unresolved(account, strategy)
+                if unresolved:
+                    raise UnresolvedRollover(old, unresolved)
                 self._db.execute("UPDATE positions SET sellable=quantity WHERE account=? AND strategy=?", (account, strategy))
                 self._db.execute("UPDATE wallets SET day=? WHERE account=? AND strategy=?", (day, account, strategy))
 
@@ -330,57 +338,109 @@ class PortfolioLedger:
         return row
 
     def record_event(self, event: BrokerEvent):
+        with self.transaction():
+            self._record_event(event)
+
+    def _record_event(self, event: BrokerEvent):
         payload = json.dumps(asdict(event), sort_keys=True, default=str, allow_nan=False)
         key = hashlib.sha256(payload.encode()).hexdigest()
+        self._db.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (key, payload))
+
+    def reconcile_terminal_order(self, strategy: str, event: BrokerEvent, fills: list[BrokerEvent]):
+        """Apply an operator-verified counter record and its complete set of fills."""
+        if event.kind != "verified_settlement" or event.status not in TERMINAL or not event.detail.strip():
+            raise ValueError("verified counter evidence and a terminal status are required")
+        if not event.client_id or event.timestamp.utcoffset() is None:
+            raise ValueError("original order remark and trading date are required")
+        if event.broker_id in {"0", "-1", event.client_id} or (not event.broker_id and event.status != "rejected"):
+            raise ValueError("a genuine counter order id is required unless explicitly rejected")
+
         with self.transaction():
-            self._db.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (key, payload))
+            order = self.order(event.client_id)
+            day = event.timestamp.date().isoformat()
+            if order is None or (order["account"], order["strategy"], order["trade_date"], order["symbol"], order["side"]) != (
+                event.account_id, strategy, day, event.symbol, event.side,
+            ):
+                raise ValueError("counter evidence differs from the original order identity")
+            if order["broker_id"] and order["broker_id"] != event.broker_id:
+                raise ValueError("conflicting broker identity")
+            if event.broker_id and self._db.execute(
+                "SELECT 1 FROM orders WHERE account=? AND trade_date=? AND broker_id=? AND client_id<>?",
+                (event.account_id, day, event.broker_id, event.client_id),
+            ).fetchone():
+                raise ValueError("counter order id already belongs to another order")
+            if order["status"] in TERMINAL and order["status"] != event.status:
+                raise ValueError("counter evidence conflicts with a recorded terminal status")
+            reported = event.filled_quantity
+            if (type(reported) is not int or not order["reported"] <= reported <= order["quantity"]
+                    or (event.status == "filled") != (reported == order["quantity"])
+                    or event.status == "rejected" and reported != 0):
+                raise ValueError("counter terminal status and filled quantity disagree")
+            if len({fill.trade_id for fill in fills}) != len(fills) or sum(fill.quantity for fill in fills) != reported:
+                raise ValueError("the complete, nonduplicated counter fill records are required")
+            for fill in fills:
+                if (fill.kind != "trade" or fill.timestamp.utcoffset() is None or fill.timestamp.date().isoformat() != day
+                        or (fill.account_id, fill.client_id, fill.broker_id, fill.symbol, fill.side)
+                        != (event.account_id, event.client_id, event.broker_id, event.symbol, event.side)):
+                    raise ValueError("counter fill identity differs from original order")
+                self._apply_fill(fill, event.client_id)
+                self._record_event(fill)
+            if self.order(event.client_id)["filled"] != reported:
+                raise ValueError("counter fills disagree with fills already booked")
+            self._db.execute("UPDATE orders SET status=?,broker_id=?,reported=?,detail=? WHERE client_id=?",
+                             (event.status, event.broker_id, reported, event.detail, event.client_id))
+            self._record_event(event)
+            return self.order(event.client_id)
 
     def apply_fill(self, event: BrokerEvent, client_id: str):
+        with self.transaction():
+            return self._apply_fill(event, client_id)
+
+    def _apply_fill(self, event: BrokerEvent, client_id: str):
         if not event.trade_id or type(event.quantity) is not int or event.quantity <= 0:
             raise ValueError("fill needs a stable trade id and positive integer quantity")
         positive(event.price, "fill price")
         day = event.timestamp.date().isoformat()
-        with self.transaction():
-            existing = self._db.execute("SELECT * FROM fills WHERE account=? AND trade_date=? AND symbol=? AND trade_id=?",
-                                       (event.account_id, day, event.symbol, event.trade_id)).fetchone()
-            if existing:
-                if existing["client_id"] != client_id or existing["quantity"] != event.quantity or existing["price"] != event.price:
-                    raise ValueError("same trade id has conflicting fill payload")
-                return False
-            row = self.order(client_id)
-            if (row is None or row["account"] != event.account_id or row["trade_date"] != day
-                    or row["symbol"] != event.symbol or row["side"] != event.side):
-                raise ValueError("fill has no matching order/date")
-            if self.wallet(row["account"], row["strategy"])["day"] != day:
-                raise RuntimeError("late fill after rollover; explicit reconciliation required")
-            qty, px = event.quantity, event.price
-            if row["filled"] + qty > row["quantity"]:
-                raise ValueError("overfill")
-            if (row["side"] == "buy" and px > row["limit_price"] + 1e-7 or
-                    row["side"] == "sell" and px < row["limit_price"] - 1e-7):
-                raise ValueError("fill violates limit price")
-            amount = qty * px
-            fee = self.fee(row["notional"] + amount) - row["fee"]
-            account, strategy, symbol = row["account"], row["strategy"], row["symbol"]
-            p = self.positions(account, strategy).get(symbol, {"quantity": 0, "sellable": 0, "cost": 0.})
-            cash_delta = -amount - fee if row["side"] == "buy" else amount - fee
-            if self.wallet(account, strategy)["cash"] + cash_delta < -1e-7:
-                raise ValueError("fill would create negative cash")
-            if row["side"] == "buy":
-                cost = (p["cost"] * p["quantity"] + amount + fee) / (p["quantity"] + qty)
-                new_qty, sellable = p["quantity"] + qty, p["sellable"]
-            else:
-                if qty > p["sellable"]:
-                    raise ValueError("fill exceeds settled strategy ownership")
-                new_qty, sellable, cost = p["quantity"] - qty, p["sellable"] - qty, p["cost"]
-            self._db.execute("INSERT OR REPLACE INTO positions VALUES(?,?,?,?,?,?)",
-                            (account, strategy, symbol, new_qty, sellable, cost))
-            self._db.execute("UPDATE wallets SET cash=cash+? WHERE account=? AND strategy=?", (cash_delta, account, strategy))
-            filled = row["filled"] + qty
-            status = "filled" if filled == row["quantity"] else (row["status"] if row["status"] in TERMINAL else "partial")
-            self._db.execute("""UPDATE orders SET filled=?,reported=MAX(reported,?),notional=notional+?,
-                            fee=fee+?,status=? WHERE client_id=?""", (filled, filled, amount, fee, status, client_id))
-            self._db.execute("INSERT INTO fills VALUES(?,?,?,?,?,?,?,?)", (account, day, event.trade_id, client_id, qty, px, fee, symbol))
+        existing = self._db.execute("SELECT * FROM fills WHERE account=? AND trade_date=? AND symbol=? AND trade_id=?",
+                                   (event.account_id, day, event.symbol, event.trade_id)).fetchone()
+        if existing:
+            if existing["client_id"] != client_id or existing["quantity"] != event.quantity or existing["price"] != event.price:
+                raise ValueError("same trade id has conflicting fill payload")
+            return False
+        row = self.order(client_id)
+        if (row is None or row["account"] != event.account_id or row["trade_date"] != day
+                or row["symbol"] != event.symbol or row["side"] != event.side):
+            raise ValueError("fill has no matching order/date")
+        if self.wallet(row["account"], row["strategy"])["day"] != day:
+            raise RuntimeError("late fill after rollover; explicit reconciliation required")
+        qty, px = event.quantity, event.price
+        if row["filled"] + qty > row["quantity"]:
+            raise ValueError("overfill")
+        if (row["side"] == "buy" and px > row["limit_price"] + 1e-7 or
+                row["side"] == "sell" and px < row["limit_price"] - 1e-7):
+            raise ValueError("fill violates limit price")
+        amount = qty * px
+        fee = self.fee(row["notional"] + amount) - row["fee"]
+        account, strategy, symbol = row["account"], row["strategy"], row["symbol"]
+        p = self.positions(account, strategy).get(symbol, {"quantity": 0, "sellable": 0, "cost": 0.})
+        cash_delta = -amount - fee if row["side"] == "buy" else amount - fee
+        if self.wallet(account, strategy)["cash"] + cash_delta < -1e-7:
+            raise ValueError("fill would create negative cash")
+        if row["side"] == "buy":
+            cost = (p["cost"] * p["quantity"] + amount + fee) / (p["quantity"] + qty)
+            new_qty, sellable = p["quantity"] + qty, p["sellable"]
+        else:
+            if qty > p["sellable"]:
+                raise ValueError("fill exceeds settled strategy ownership")
+            new_qty, sellable, cost = p["quantity"] - qty, p["sellable"] - qty, p["cost"]
+        self._db.execute("INSERT OR REPLACE INTO positions VALUES(?,?,?,?,?,?)",
+                        (account, strategy, symbol, new_qty, sellable, cost))
+        self._db.execute("UPDATE wallets SET cash=cash+? WHERE account=? AND strategy=?", (cash_delta, account, strategy))
+        filled = row["filled"] + qty
+        status = "filled" if filled == row["quantity"] else (row["status"] if row["status"] in TERMINAL else "partial")
+        self._db.execute("""UPDATE orders SET filled=?,reported=MAX(reported,?),notional=notional+?,
+                        fee=fee+?,status=? WHERE client_id=?""", (filled, filled, amount, fee, status, client_id))
+        self._db.execute("INSERT INTO fills VALUES(?,?,?,?,?,?,?,?)", (account, day, event.trade_id, client_id, qty, px, fee, symbol))
         return True
 
     def corporate_action_proxy(self, account, strategy, day, ratios: dict[str, tuple[float, float]]):
