@@ -3,9 +3,9 @@
 来源：东吴证券金融工程《“技术分析拥抱选股因子”系列研究（九）：改进 STR——换手率要比别人稳，也要比自己稳》（2021-12-07，高子剑 / 沈芷琦）。  
 研报库路径：`东吴证券/东吴证券“技术分析拥抱选股因子”系列研究（九）：改进STR，换手率要比别人稳，也要比自己稳.pdf`（版权原因未复制进仓库）。
 
-- 策略代码：[turnover_stability.py](file:///data1/stock-backtrader-webapp/src/strategy/turnover_stability.py)（纯 pandas/numpy，截面预处理、因子计算、10 分组检验、纯多头回测与绩效指标）
-- 复现脚本：[turnover_stability.py](file:///data1/stock-backtrader-webapp/examples/turnover_stability.py)（结果保存在 `examples/turnover_stability/`）
-- 单元测试：[turnover_stability_test.py](file:///data1/stock-backtrader-webapp/tests/turnover_stability_test.py)（仅使用合成模拟数据）
+- [策略代码](../../../src/strategy/turnover_stability.py)
+- [复现脚本](../../../examples/turnover_stability.py)与[输出目录](../../../examples/turnover_stability)
+- [单元测试](../../../tests/turnover_stability_test.py)
 
 ```bash
 .venv/bin/python -m pytest -v tests/turnover_stability_test.py

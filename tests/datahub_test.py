@@ -6,6 +6,7 @@ import os
 import threading
 import unittest
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, call, patch
@@ -211,6 +212,40 @@ class NormalizerTest(unittest.TestCase):
 
 
 class ProviderTest(unittest.TestCase):
+    def test_tushare_stock_basic_filters_invalid_codes_only_in_bulk(self):
+        raw = pd.DataFrame({
+            "ts_code": ["600000.SH", "T600018", "６０００００.SH", None, "000001.SZ", "833243!1.BJ", "430047.BJ"],
+            "name": ["SH", "legacy", "unicode", "missing", "SZ", "vendor", "BJ"],
+        })
+        pro = Mock()
+        pro.stock_basic.return_value = raw
+        request = DataRequest(options={"list_status": "D"}, request_id="stock-basic")
+        provider = TushareProvider(pro_client=pro)
+        with closing(MarketDataService(DataRouter({"tushare": provider}))) as service:
+            frame = service.get_stock_basic(request)
+            self.assertEqual(frame["symbol"].tolist(), ["600000.SH", "000001.SZ", "430047.BJ"])
+            self.assertEqual(frame["name"].tolist(), ["SH", "SZ", "BJ"])
+            self.assertEqual(frame.attrs["source"], "tushare")
+            self.assertEqual(frame.attrs["request_id"], "stock-basic")
+            self.assertTrue(frame.attrs["data_version"])
+            pro.stock_basic.assert_called_once_with(list_status="D")
+
+            explicit = provider.get_stock_basic(DataRequest(symbols=("000001.XSHE",)))
+            pro.stock_basic.assert_called_with(ts_code="000001.SZ")
+            pd.testing.assert_frame_equal(explicit.data, raw)
+
+    def test_tushare_bulk_financial_filters_before_normalization(self):
+        pro = Mock()
+        pro.income_vip.return_value = pd.DataFrame({
+            "ts_code": ["600000.SH", "６０００００.SH", "430047.BJ\n", "833243!1.BJ", "430047.BJ"],
+            "ann_date": ["20260401"] * 5,
+            "end_date": ["20251231"] * 5,
+        })
+        provider = TushareProvider(pro_client=pro)
+        with closing(MarketDataService(DataRouter({"tushare": provider}))) as service:
+            frame = service.get_financial(DataRequest(table="income", options={"period": "20251231"}))
+            self.assertCountEqual(frame["symbol"], ["600000.SH", "430047.BJ"])
+
     def test_xtquant_tick_retains_last_price_and_top_of_book(self):
         ticks = np.array(
             [(1704168600000, 10.1, [10.0, 9.9], [10.2, 10.3], [50, 25], [60, 30])],

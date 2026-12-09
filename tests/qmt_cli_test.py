@@ -11,7 +11,7 @@ import pytest
 
 
 REPO = Path(__file__).resolve().parents[1]
-SKILL_CLI = Path(".agents/skills/bigqmt-adapter/scripts/qmt.py")
+QMT_CLI = Path("src/datahub/providers/qmt_cli.py")
 
 
 def write_file(path: Path, contents: str) -> None:
@@ -38,20 +38,20 @@ def run_cli(work_dir: Path, entry: Path, *args: str, **environment: str) -> subp
     )
 
 
-@pytest.mark.parametrize("layout", ["root", "skill_in_repo", "standalone_skill"])
+@pytest.mark.parametrize("layout", ["root", "script", "standalone"])
 def test_qmt_cli_preserves_help_and_client_discovery(tmp_path: Path, layout: str):
     checkout = tmp_path / "checkout"
     root_cli = checkout / "qmt.py"
-    skill_cli = checkout / SKILL_CLI
+    cli = checkout / QMT_CLI
     copy_cli(Path("qmt.py"), root_cli)
-    copy_cli(SKILL_CLI, skill_cli)
-    if layout == "standalone_skill":
-        entry = tmp_path / "installed-skill" / "scripts" / "qmt.py"
-        copy_cli(SKILL_CLI, entry)
+    copy_cli(QMT_CLI, cli)
+    if layout == "standalone":
+        entry = tmp_path / "standalone" / "qmt.py"
+        copy_cli(QMT_CLI, entry)
         client_source = tmp_path / "installed-client"
         env = {"PYTHONPATH": str(client_source)}
     else:
-        entry = root_cli if layout == "root" else skill_cli
+        entry = root_cli if layout == "root" else cli
         client_source = checkout / "src"
         env = {}
 
@@ -90,7 +90,7 @@ def test_qmt_cli_preserves_help_and_client_discovery(tmp_path: Path, layout: str
 @pytest.mark.parametrize("host_tz", ["UTC0", "CST6", "CST-8"])
 def test_qmt_cli_time_conversions_use_china_standard_time(tmp_path: Path, host_tz: str):
     entry = tmp_path / "qmt.py"
-    copy_cli(SKILL_CLI, entry)
+    copy_cli(QMT_CLI, entry)
     timestamp = 1735662600000  # 2024-12-31 16:30 UTC, 2025-01-01 00:30 in China
     before = time()
 
@@ -117,12 +117,12 @@ def test_qmt_cli_time_conversions_use_china_standard_time(tmp_path: Path, host_t
     assert datetime.fromisoformat(error["ts"]).utcoffset() == timedelta(hours=8)
 
 
-def test_root_qmt_cli_executes_the_skill_script_with_original_arguments(tmp_path: Path):
+def test_root_qmt_cli_executes_the_script_with_original_arguments(tmp_path: Path):
     checkout = tmp_path / "checkout"
     root_cli = checkout / "qmt.py"
     copy_cli(Path("qmt.py"), root_cli)
     write_file(
-        checkout / SKILL_CLI,
+        checkout / QMT_CLI,
         "import sys\n"
         "print(repr(sys.argv[1:]))\n"
         "raise SystemExit(17)\n",
@@ -132,3 +132,13 @@ def test_root_qmt_cli_executes_the_skill_script_with_original_arguments(tmp_path
 
     assert result.returncode == 17
     assert result.stdout.strip() == "['sentinel', '--value', 'with spaces']"
+
+
+def test_qmt_parser_help_does_not_load_the_optional_library(tmp_path: Path):
+    parser_dir = tmp_path / "broken-parser"
+    write_file(parser_dir / "qmt_parser" / "__init__.py", 'raise RuntimeError("parser must stay unloaded")\n')
+    entry = REPO / "scripts" / "qmt_parser_cli.py"
+    for args in [("--help",), ("datadir", "--help")]:
+        result = run_cli(tmp_path, entry, *args, QMTPARSER_PYTHON=str(parser_dir))
+        assert result.returncode == 0, result.stderr
+        assert "datadir" in result.stdout

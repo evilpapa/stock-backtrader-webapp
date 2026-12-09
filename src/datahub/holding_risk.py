@@ -1,4 +1,4 @@
-"""STOP_LOSS_RULES.md 的持仓与账户评估。"""
+"""持仓止损与账户回撤评估。"""
 
 from __future__ import annotations
 

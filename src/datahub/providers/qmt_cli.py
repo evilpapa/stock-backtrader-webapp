@@ -52,7 +52,7 @@ CST = timezone(timedelta(hours=8), "CST")
 # ---------------------------------------------------------------------------
 def _ensure_src_on_path() -> None:
     here = Path(__file__).resolve().parent
-    # skill/scripts/qmt.py  ->  上溯到仓库根
+    # 安装包或独立源码检出可能通过上级目录提供桥接客户端。
     for ancestor in [here, *here.parents]:
         candidate = ancestor / "src"
         if (candidate / "bigqmt_signal_trader" / "__init__.py").exists():

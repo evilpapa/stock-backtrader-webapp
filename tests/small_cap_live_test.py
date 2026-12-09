@@ -321,24 +321,6 @@ class Small5LiveAutomationTest(unittest.TestCase):
 				ledger.close()
 
 
-	def test_tushare_bulk_stock_basic_drops_dirty_codes(self) -> None:
-		from src.datahub.models import DataRequest
-		from src.datahub.providers.tushare import TushareProvider
-
-		class _FakePro:
-			def stock_basic(self, **kwargs):
-				return pd.DataFrame(
-					{
-						"ts_code": ["600000.SH", "T600018", "000001.SZ", "833243!1.BJ"],
-						"name": ["浦发银行", "旧退市", "平安银行", "脏代码"],
-					}
-				)
-
-		provider = TushareProvider(pro_client=_FakePro())
-		res = provider.get_stock_basic(DataRequest(options={"list_status": "D"}))
-		self.assertEqual(res.data["ts_code"].tolist(), ["600000.SH", "000001.SZ"])
-
-
 def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeypatch, tmp_path):
 	now = datetime(2026, 12, 7, 13, tzinfo=SHANGHAI)
 	trade_day, signal_day = "2026-12-07", "2026-12-04"

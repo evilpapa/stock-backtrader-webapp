@@ -18,6 +18,13 @@ from ..provider import MarketDataProvider
 from ..ticker import TickerMapper
 
 
+def _standard_stock_rows(frame: pd.DataFrame) -> pd.DataFrame:
+    if "ts_code" not in frame:
+        return frame
+    valid_codes = frame["ts_code"].astype("string").str.fullmatch(r"[0-9]{6}\.(?:SH|SZ|BJ)", na=False)
+    return frame.loc[valid_codes].reset_index(drop=True)
+
+
 class TushareProvider(MarketDataProvider):
     """Tushare Pro 的 Adapter。
 
@@ -207,9 +214,8 @@ class TushareProvider(MarketDataProvider):
         if request.symbols:
             kwargs["ts_code"] = ",".join(self.ticker_mapper.to_tushare(item) for item in request.symbols)
         frame = self._frame(self._call("stock_basic", **kwargs))
-        if not request.symbols and "ts_code" in frame:
-            # 退市/暂停全市场列表偶含 T600018 等非 6 位历史脏代码，批量查询时丢弃以免阻断标准化。
-            frame = frame[frame["ts_code"].astype(str).str.fullmatch(r"\d{6}\.(SH|SZ|BJ)")].reset_index(drop=True)
+        if not request.symbols:
+            frame = _standard_stock_rows(frame)
         return self._result(frame, DataKind.STOCK_BASIC, request)
 
     def get_trade_calendar(self, request: DataRequest) -> DataResult:
@@ -254,9 +260,7 @@ class TushareProvider(MarketDataProvider):
         frame = pd.concat(pages, ignore_index=True)
         # 分页边界可能重复返回同一行；内容完全相同的行只保留一条。
         frame = frame.drop_duplicates(ignore_index=True)
-        if "ts_code" in frame:
-            # VIP 接口偶尔返回 ``833243!1.BJ`` 之类的脏代码，无法映射到内部格式，直接丢弃。
-            frame = frame[frame["ts_code"].astype(str).str.fullmatch(r"\d{6}\.(SH|SZ|BJ)")].reset_index(drop=True)
+        frame = _standard_stock_rows(frame)
         if "update_flag" in frame:
             # 同一报告期可能同时返回原始(0)与更正后(1)记录；排到最后，
             # 使 Normalizer 的 keep="last" 去重保留更正后的口径。
