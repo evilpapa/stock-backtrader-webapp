@@ -25,7 +25,6 @@ from src.utils.turtle_backtest import TurtleFrames
 
 PAGES = [
     (app, "render_etf_momentum_page()", "etf_momentum", EtfMomentumFrames, "etf_momentum"),
-    (app, "render_etf_momentum_page(qb_strategy=True)", "etf_momentum", EtfMomentumFrames, "qb_etf_momentum"),
     (app, "render_rotation_page(ROTATION_SPECS['LeadingRotation'])", "rotation", RotationFrames, "LeadingRotation"),
     (app, "render_rotation_page(ROTATION_SPECS['SectorRotation'])", "rotation", RotationFrames, "SectorRotation"),
     (app, "render_turtle_page()", "turtle", TurtleFrames, "turtle"),
@@ -236,28 +235,6 @@ def test_result_dependent_controls_preserve_only_valid_selections(monkeypatch, s
     page.multiselect(key=key).set_value([]).run()
     assert not page.exception
     assert not page.get("echarts_chart")
-
-
-def test_strategy_variants_keep_separate_results_when_switching_pages(monkeypatch):
-    load = Mock(return_value=make_result(EtfMomentumFrames, "saved"))
-    run = Mock(side_effect=[make_result(EtfMomentumFrames, "ETF"), make_result(EtfMomentumFrames, "QB")])
-    monkeypatch.setattr(app, "load_etf_momentum_results", load)
-    monkeypatch.setattr(app, "run_etf_momentum_backtest", run)
-    page = AppTest.from_string(
-        "import streamlit as st\n"
-        "from app import render_etf_momentum_page\n"
-        "render_etf_momentum_page(st.checkbox('QB variant', key='variant'))\n"
-    ).run()
-    run_button(page).click().run()
-    page.checkbox(key="variant").check().run()
-    assert_owner(page, "saved")
-    run_button(page).click().run()
-    assert_owner(page, "QB")
-    page.checkbox(key="variant").uncheck().run()
-    assert_owner(page, "ETF")
-    page.checkbox(key="variant").check().run()
-    assert_owner(page, "QB")
-    assert page.session_state["etf_momentum_result"] is not page.session_state["qb_etf_momentum_result"]
 
 
 def test_rotation_variants_keep_separate_results(monkeypatch):

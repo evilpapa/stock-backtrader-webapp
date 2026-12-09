@@ -8,7 +8,7 @@
 
 引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的 **Small5 (V05)** 严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V05_SHENWAN_ENHANCEMENT_RESEARCH.md](V05_SHENWAN_ENHANCEMENT_RESEARCH.md)。
 
-引入“放量低位”二阶段筛选（30 只留 24 只）的 **Small3.1 (V3.1)** 冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V31_VOL_LOW_FILTER_RESEARCH.md)。
+引入“放量低位”二阶段筛选（30 只留 24 只）的 **Small3.1 (V3.1)** 冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V031_VOL_LOW_FILTER_RESEARCH.md)。
 
 ## 核心架构
 

@@ -50,7 +50,6 @@ from src.utils.rotation_backtest import (
 	normalize_assets,
 	run_rotation_backtest,
 )
-from src.strategy import QbEtfMomentumStrategy
 from src.strategy_catalog import APP_STRATEGY_LABELS as STRATEGY_LABELS
 from src.strategy_evaluation import SCORE_VERSION
 from src.utils.schemas import BacktraderParams, MarketDataParams, StrategyBase
@@ -132,33 +131,28 @@ def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) ->
 			st.dataframe(frame, width="stretch")
 
 
-def render_etf_momentum_page(qb_strategy: bool = False) -> None:
-	"""渲染标准或 qb ETF 动量策略的配置、回测触发和结果展示页面。"""
-	strategy_name = "QB ETF Momentum" if qb_strategy else "ETF Momentum"
-	output_dir = Path("examples") / ("qb_etf_momentum" if qb_strategy else "etf_momentum")
+def render_etf_momentum_page() -> None:
+	"""渲染 ETF 动量策略的配置、回测触发和结果展示页面。"""
+	strategy_name = "ETF Momentum"
+	output_dir = Path("examples") / "etf_momentum"
 	st.subheader(strategy_name)
 	st.sidebar.markdown(f"# {strategy_name} Config")
 	data_source_params = market_data_source_ui("ETF")
 	start_date = st.sidebar.date_input("ETF start date", datetime.date(2025, 1, 1))
 	end_date = st.sidebar.date_input("ETF end date", datetime.datetime.today())
 	initial_cash = st.sidebar.number_input("ETF start cash", min_value=0.0, value=100000.0, step=10000.0)
-	if qb_strategy:
-		period = st.sidebar.number_input("ROC period", min_value=1, value=5, step=1)
-		rebalance_weekday = st.sidebar.number_input("rebalance weekday (1=Mon, 5=Fri)", min_value=1, max_value=5, value=1, step=1)
-		top_n = st.sidebar.number_input("top N", min_value=1, value=5, step=1)
-	else:
-		momentum_window = st.sidebar.number_input("momentum window", min_value=1, value=20, step=1)
-		rebalance_days = st.sidebar.number_input("rebalance days", min_value=1, value=5, step=1)
+	momentum_window = st.sidebar.number_input("momentum window", min_value=1, value=20, step=1)
+	rebalance_days = st.sidebar.number_input("rebalance days", min_value=1, value=5, step=1)
 	benchmark_symbol = st.sidebar.text_input("benchmark symbol", value="510300")
 	benchmark_name = st.sidebar.text_input("benchmark name", value=ETF_BENCHMARK_NAME)
-	risk_config = risk_control_ui("ETF" if not qb_strategy else "QB")
+	risk_config = risk_control_ui("ETF")
 
 	assets_df = st.data_editor(
 		pd.DataFrame(ETF_DEFAULT_ASSETS),
 		column_order=["symbol", "name"],
 		num_rows="dynamic",
 		width="stretch",
-		key="qb_etf_momentum_assets" if qb_strategy else "etf_momentum_assets",
+		key="etf_momentum_assets",
 	)
 	assets = normalize_assets(assets_df)
 
@@ -173,20 +167,10 @@ def render_etf_momentum_page(qb_strategy: bool = False) -> None:
 					start_date=start_date.isoformat(),
 					end_date=end_date.isoformat(),
 					initial_cash=float(initial_cash),
-					momentum_window=int(period) if qb_strategy else int(momentum_window),
-					rebalance_days=1 if qb_strategy else int(rebalance_days),
+					momentum_window=int(momentum_window),
+					rebalance_days=int(rebalance_days),
 					output_dir=output_dir,
 					data_source_params=data_source_params,
-					strategy_class=QbEtfMomentumStrategy if qb_strategy else None,
-					strategy_params=(
-						{
-							"period": int(period),
-							"rebalance_weekday": int(rebalance_weekday),
-							"top_n": int(top_n),
-						}
-						if qb_strategy
-						else None
-					),
 					risk_config=risk_config,
 				)
 			st.success(f"{strategy_name} 结果已更新: {output_dir}")
@@ -194,7 +178,7 @@ def render_etf_momentum_page(qb_strategy: bool = False) -> None:
 			logger.exception("%s backtest failed", strategy_name)
 			st.error(f"{strategy_name} 回测失败: {exc}")
 	frames = render_backtest_result(
-		"qb_etf_momentum_result" if qb_strategy else "etf_momentum_result",
+		"etf_momentum_result",
 		partial(load_etf_momentum_results, output_dir),
 		result=frames,
 	)
@@ -389,7 +373,6 @@ def render_single_symbol_strategy(name: str) -> None:
 
 CUSTOM_STRATEGY_RENDERERS = {
 	"EtfMomentum": render_etf_momentum_page,
-	"QbEtfMomentum": partial(render_etf_momentum_page, qb_strategy=True),
 	**{key: partial(render_rotation_page, spec) for key, spec in ROTATION_SPECS.items()},
 	"TurtleTrading": render_turtle_page,
 	"Small2": render_small_cap_page,

@@ -6,7 +6,6 @@ from ._just_buy_hold import JustBuyHoldStrategy
 from .ma import MaStrategy
 from .macross import MaCrossStrategy
 from .etf_momentum import EtfMomentumStrategy
-from .qb_etf_momentum import QbEtfMomentumStrategy
 from .leading_rotation import LeadingRotationStrategy
 from .sector_rotation import SectorRotationStrategy
 from .small_cap import Small3Params, SmallCapPandasData, SmallCapStrategy
@@ -20,7 +19,6 @@ __all__ = [
 	"MaStrategy",
 	"MaCrossStrategy",
 	"EtfMomentumStrategy",
-	"QbEtfMomentumStrategy",
 	"EqualWeightStrategy",
 	"JustBuyHoldStrategy",
 	"LeadingRotationStrategy",

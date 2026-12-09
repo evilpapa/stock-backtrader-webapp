@@ -40,10 +40,6 @@ STRATEGY_CATALOG = {
             "backtrader", "EtfMomentumStrategy", app_key="EtfMomentum", app_title="ETF动量轮动",
         ),
         StrategyDefinition(
-            "qb_etf_momentum", "QB ETF动量", "按周评估 ETF 动量并更新组合。",
-            "backtrader", "QbEtfMomentumStrategy", app_key="QbEtfMomentum", app_title="QB ETF周频动量",
-        ),
-        StrategyDefinition(
             "leading_rotation", "龙头轮动", "按动量在龙头标的之间轮动。",
             "backtrader", "LeadingRotationStrategy", app_key="LeadingRotation", app_title="龙头动量轮动",
         ),

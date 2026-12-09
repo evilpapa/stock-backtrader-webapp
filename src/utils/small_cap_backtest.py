@@ -1283,7 +1283,7 @@ def run_small5_shenwan_research(
         nav_export.insert(0, "Date", date_labels)
         manifest = {
             "version": "V05",
-            "report_ref": "docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤？.pdf",
+            "report_ref": "docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤.pdf",
             "start_date": str(date_labels[0]),
             "end_date": str(date_labels[-1]),
             "split_date": split_ts.strftime("%Y-%m-%d"),

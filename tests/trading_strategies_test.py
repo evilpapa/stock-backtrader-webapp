@@ -43,7 +43,6 @@ class StrategyAdapterTest(unittest.TestCase):
             "ma": {"maperiod": 3},
             "macross": {"fast_length": 3, "slow_length": 6},
             "etf_momentum": {"momentum_window": 5},
-            "qb_etf_momentum": {"period": 5, "top_n": 1, "high_return_mode": True},
             "leading_rotation": {"momentum_window": 5, "top_l": 1},
             "sector_rotation": {"momentum_window": 5, "top_l": 1},
             "mysterious_spiral": {"rps_window": 10, "td_lookback": 5, "top_n": 1},
