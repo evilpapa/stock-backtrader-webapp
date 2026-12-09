@@ -2,7 +2,7 @@
 
 > 研报来源：`docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤？.pdf`（申万宏源研究，杨俊文、邓虎，2026-12-02，共 30 页）
 > 基线对照：`V03_Base`（[RESEARCH_PLAN.md](RESEARCH_PLAN.md)）、`V04_C2_Raw` 与 `V04_Blend50_QE`（[V04_MICRO_TIMING_RESEARCH.md](V04_MICRO_TIMING_RESEARCH.md)）
-> 遵循技能规范：`.agents/skills/quant-strategy-research/SKILL.md`（区分 `stated / inferred / proposed / unknown`，严格分离研报公开结论与本地实证结果，保留证伪实验，强制 G0–G4 质量门禁）
+> 本报告区分原文结论、研究推断、拟议设计和未知事项。各阶段实证与证伪结果见下文。
 
 ---
 

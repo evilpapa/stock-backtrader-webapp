@@ -1,7 +1,7 @@
 # 46因子策略：公共持仓与模拟订单执行验证
 
 日期：2026-11-16。实现入口为`examples/intraday_execution.py`，公共模块说明见
-[公共持仓与执行](../trading/README.md)。
+[公共持仓与执行](../../trading/README.md)。
 
 ## 实现范围
 
@@ -37,19 +37,19 @@ ResearchDailyRepository读取不复权日线，回放2022-02-21至2026-11-02的2
 或实盘收益保证。最新48只股票集合与原研究一致，股数、现金和权重以新的执行输出为准。
 
 最终输出目录：
-[execution_verified_20261116](../../examples/intraday_factors/execution_verified_20261116)。
+`examples/intraday_factors/execution_verified_20261116`。
 
-- [metrics.json](../../examples/intraday_factors/execution_verified_20261116/metrics.json)：指标、输入SHA和执行源码SHA。
-- [latest_holdings.csv](../../examples/intraday_factors/execution_verified_20261116/latest_holdings.csv)：实际整数股模拟持仓。
-- [orders.csv](../../examples/intraday_factors/execution_verified_20261116/orders.csv)、[fills.csv](../../examples/intraday_factors/execution_verified_20261116/fills.csv)：订单和成交账。
-- [audit.json](../../examples/intraday_factors/execution_verified_20261116/audit.json)：独立资金、费用、持仓和完整性检查。
+- `examples/intraday_factors/execution_verified_20261116/metrics.json`：指标、输入SHA和执行源码SHA。
+- `examples/intraday_factors/execution_verified_20261116/latest_holdings.csv`：实际整数股模拟持仓。
+- `examples/intraday_factors/execution_verified_20261116/orders.csv`、`examples/intraday_factors/execution_verified_20261116/fills.csv`：订单和成交账。
+- `examples/intraday_factors/execution_verified_20261116/audit.json`：独立资金、费用、持仓和完整性检查。
 
 ## 最后一次调仓的单独模拟
 
 `paper`入口从100万元独立模拟现金出发，只执行2026-11-02的目标组合。结果：
 48笔订单、48笔成交、48只持仓，佣金240元，期末权益999,760.00元，现金11,905.36元。
 这是单次新建组合的冒烟验证，与完整历史回放的期末资金不同。
-结果保存在[execution_paper_20261116](../../examples/intraday_factors/execution_paper_20261116)。
+结果保存在`examples/intraday_factors/execution_paper_20261116`。
 
 ## 已执行的验证
 
@@ -67,7 +67,7 @@ ResearchDailyRepository读取不复权日线，回放2022-02-21至2026-11-02的2
 6. `watch --seconds 2 --interval 1`命令运行完成，未决委托为0；下单和撤单发送次数均为0。
 
 只读检查和计划预览证据：
-[execution_bridge_check_20261116](../../examples/intraday_factors/execution_bridge_check_20261116)。
+`examples/intraday_factors/execution_bridge_check_20261116`。
 其中`validation.sqlite`只是本次只读验证用本地钱包，不是生产公共账本。
 
 ## 重现
@@ -82,7 +82,7 @@ ResearchDailyRepository读取不复权日线，回放2022-02-21至2026-11-02的2
   --capital 1000000 --output-dir /path/to/new_paper_output
 ```
 
-完整下单、计划、监听和公共持仓接入命令见[公共模块文档](../trading/README.md)。
+完整下单、计划、监听和公共持仓接入命令见[公共模块文档](../../trading/README.md)。
 输出目录已有账本时不能重复覆盖，使用新的明确目录。
 
 ## 尚未验证和已知限制

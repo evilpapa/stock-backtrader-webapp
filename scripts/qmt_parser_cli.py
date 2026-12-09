@@ -1,37 +1,19 @@
 #!/usr/bin/env python3
-"""qmt-parser 统一 CLI。
-
-通过命令行直接读取 QMT 本地数据文件，默认输出 JSON，便于大模型解析；
-加 ``--table`` 输出人类可读表格。
-
-用法示例：
-
-    python qmt_parser_cli.py tick /path/to/000001-20250529-tick.dat --head 3
-    python qmt_parser_cli.py min /path/to/000001-1m.dat --head 3
-    python qmt_parser_cli.py day /path/to/000001-1d.dat --start 20230101 --end 20231231 --head 3
-    python qmt_parser_cli.py finance /path/to/002419_7001.DAT --head 3
-    python qmt_parser_cli.py finance /path/to/002419_7006.DAT --head 1
-    python qmt_parser_cli.py dividend-value <hex>
-    python qmt_parser_cli.py schema 7001
-    python qmt_parser_cli.py datadir /mnt/gjzq_qmt/datadir --tick 000001.SZ 20250529
-"""
+"""读取 QMT 本地数据文件并输出 JSON 或表格。"""
 
 import argparse
 import json
 import os
 import sys
+from importlib import import_module
 
-# 包查找顺序：已安装 -> QMTPARSER_PYTHON 环境变量 -> 项目仓库内 python/ 目录
-_candidates = [
-    os.environ.get("QMTPARSER_PYTHON"),
-    "/data1/qmt-parser/python",
-]
-for _cand in _candidates:
-    if _cand and os.path.isdir(os.path.join(_cand, "qmt_parser")):
-        sys.path.insert(0, os.path.abspath(_cand))
-        break
-
-import qmt_parser as qp  # noqa: E402
+def _load_parser():
+    paths = (os.environ.get("QMTPARSER_PYTHON"), "/data1/qmt-parser/python")
+    for path in paths:
+        if path and os.path.isdir(os.path.join(path, "qmt_parser")):
+            sys.path.insert(0, os.path.abspath(path))
+            break
+    return import_module("qmt_parser")
 
 
 def _dump(obj, table: bool):
@@ -55,7 +37,7 @@ def _head(items, n):
     return items[:n]
 
 
-def cmd_tick(args):
+def cmd_tick(args, qp):
     ticks = qp.parse_ticks_to_structs(args.path)
     rows = [
         {
@@ -78,7 +60,7 @@ def cmd_tick(args):
     return {"ok": True, "total": len(ticks), "rows": rows}
 
 
-def cmd_min(args):
+def cmd_min(args, qp):
     rows = list(qp.parse_min_to_structs(args.path))
     out = [
         {
@@ -97,7 +79,7 @@ def cmd_min(args):
     return {"ok": True, "total": len(rows), "rows": out}
 
 
-def cmd_day(args):
+def cmd_day(args, qp):
     if args.start and args.end:
         rows = qp.parse_daily_to_structs(args.path, args.start, args.end)
     else:
@@ -119,7 +101,7 @@ def cmd_day(args):
     return {"ok": True, "total": len(rows), "rows": out}
 
 
-def _finance_record_to_dict(rec):
+def _finance_record_to_dict(rec, qp):
     out = {
         "file_type": rec.file_type.name,
         "type_id": rec.file_type.value,
@@ -163,7 +145,7 @@ def _finance_record_to_dict(rec):
     return out
 
 
-def cmd_finance(args):
+def cmd_finance(args, qp):
     records = qp.FinanceReader.read_file(args.path)
     if args.named:
         # 只输出报表类/比率类的 列名->数值
@@ -180,11 +162,11 @@ def cmd_finance(args):
     return {
         "ok": True,
         "total": len(records),
-        "rows": [_finance_record_to_dict(r) for r in _head(records, args.head)],
+        "rows": [_finance_record_to_dict(r, qp) for r in _head(records, args.head)],
     }
 
 
-def cmd_dividend_value(args):
+def cmd_dividend_value(args, qp):
     record = qp.parse_dividend_value(bytes.fromhex(args.hex))
     return {
         "ok": True,
@@ -204,13 +186,13 @@ def cmd_dividend_value(args):
     }
 
 
-def cmd_schema(args):
+def cmd_schema(args, qp):
     file_type = qp.FileType.from_id(int(args.type_id))
     names = qp.FinanceReader.column_names(file_type)
     return {"ok": True, "type_id": args.type_id, "columns": names}
 
 
-def cmd_datadir(args):
+def cmd_datadir(args, qp):
     qmt = qp.QmtDataDir(args.root)
     result = {"ok": True, "root": qmt.root}
 
@@ -305,7 +287,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        result = args.func(args)
+        result = args.func(args, _load_parser())
     except Exception as exc:  # noqa: BLE001
         result = {"ok": False, "error": type(exc).__name__, "detail": str(exc)}
         print(json.dumps(result, ensure_ascii=False, default=str))

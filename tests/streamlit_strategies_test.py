@@ -151,7 +151,11 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 			self.assertEqual(definition.strategy_id in STRATEGIES, definition.kind is not None)
 			if key not in app.CUSTOM_STRATEGY_RENDERERS:
 				self.assertEqual(definition.class_name, f"{key}Strategy")
-				self.assertTrue(hasattr(strategy_module, f"{key}Strategy"))
+				strategy_class = getattr(strategy_module, definition.class_name)
+				parameters = set(strategy_class.params._getkeys())
+				configured = [entry["name"] for entry in yaml_strategies[key]]
+				self.assertEqual(len(configured), len(set(configured)), key)
+				self.assertLessEqual(set(configured), parameters, key)
 
 	def test_strategy_pages_show_the_preserved_profile_identity_and_labels(self):
 		with (
