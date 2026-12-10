@@ -44,7 +44,7 @@ class MicroCapTimingParams:
     diffusion_lookback: int = 20
     top_lock_days: int = 10
     cost: float = 0.001
-    # 趋势锚滞后缓冲（V04.1 降换手扩展，默认关闭保持原版 MA 行为完全一致）
+    # 趋势锚滞后缓冲（V4.1 降换手扩展，默认关闭保持原版 MA 行为完全一致）
     trend_exit_buffer: float = 0.0
     trend_exit_confirm_days: int = 1
 

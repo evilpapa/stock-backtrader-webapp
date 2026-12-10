@@ -1,4 +1,4 @@
-"""Small3 (V03) 小市值策略数据装配、Backtrader 回测与全市场面板回测入口。"""
+"""Small Cap V3 小市值策略数据装配、Backtrader 回测与全市场面板回测入口。"""
 
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ import pandas as pd
 from src.atomic_file import atomic_file_batch
 from src.execution_targets import TargetPortfolio, write_targets
 from src.strategy.small_cap import (
-    Small3Params,
+    SmallCapParams,
     SmallCapPandasData,
     SmallCapStrategy,
     compute_vol_low_score_panel,
-    small3_v31_params,
-    small5_c2_params,
-    small5_v03_params,
+    small_cap_v3_1_params,
+    small_cap_v5_c2_params,
+    small_cap_v5_v3_params,
 )
 from src.strategy_evaluation import drawdown_from_nav, evaluate_returns
 from src.utils.backtest_common import build_return_metrics, read_result_detail, restore_metric_scores
@@ -34,29 +34,29 @@ from .small_cap_panel import (
 	DEFAULT_NIKKEI_CODE,
 	DEFAULT_RAW_DATA_DIR,
 	DEFAULT_SMALL_CAP_DATA_DIR,
-	Small3CostConfig,
-	Small3MarketData,
-	Small3PanelResult,
+	SmallCapV3CostConfig,
+	SmallCapV3MarketData,
+	SmallCapV3PanelResult,
 	compute_market_risk_table,
 	compute_micro_timing_signals,
 	compute_micro_timing_table,
-	load_small3_market_data,
-	precompute_small3_selection,
-	run_small3_panel_backtest,
+	load_small_cap_v3_market_data,
+	precompute_small_cap_v3_selection,
+	run_small_cap_v3_panel_backtest,
 )
 from src.strategy.micro_cap_timing_plus import MicroCapTimingParams
 
-STRATEGY_NAME = "小市值策略(Small3)"
-LEGACY_STRATEGY_NAMES = (STRATEGY_NAME, "小市值策略(Small2)")
+STRATEGY_NAME = "小市值策略(Small Cap V3)"
+LEGACY_STRATEGY_NAMES = (STRATEGY_NAME, "小市值策略(Small3)", "小市值策略(Small2)")
 DEFAULT_CODES = ["000001.SZ", "600000.SH", "600036.SH", "600016.SH", "000651.SZ"]
 DEFAULT_OUTPUT_DIR = Path("examples") / "small_cap"
 DEFAULT_START_DATE = "2026-05-06"
-DEFAULT_V03_START_DATE = "2019-06-25"
+DEFAULT_V3_START_DATE = "2019-06-25"
 
 
 @dataclass(frozen=True)
 class SmallCapFrames:
-	"""Small2 小市值策略页面展示与保存的结果表集合。"""
+	"""Small Cap V3 小市值策略页面展示与保存的结果表集合。"""
 
 	metrics: pd.DataFrame
 	returns: pd.DataFrame
@@ -117,7 +117,7 @@ def load_small_cap_inputs(
         snapshot = client.snapshot(start_date, sector_name, codes=codes)
         eligible = snapshot.eligible_codes(listing_days, min_cap, max_cap)
         if not eligible:
-            raise RuntimeError("当前快照没有满足 Small2 基础条件的股票")
+            raise RuntimeError("当前快照没有满足 Small Cap V3 基础条件的股票")
         snapshot = StockUniverseSnapshot(
             snapshot.as_of,
             snapshot.stocks[snapshot.stocks["code"].isin(eligible)].reset_index(drop=True),
@@ -135,12 +135,12 @@ def run_small_cap_backtest(
     market_factors: pd.DataFrame | None = None,
     backtest_start_date: Any | None = None,
 ) -> SmallCapStrategy:
-    """使用已下载的行情与快照运行 Small2，返回策略实例供读取调仓记录。
+    """使用已下载的行情与快照运行 Small Cap V3，返回策略实例供读取调仓记录。
 
     行情数据可以包含策略指标所需的预热区间；实际调仓从 ``backtest_start_date`` 开始。
     """
     if not snapshots:
-        raise ValueError("Small2 回测至少需要一个股票池快照")
+        raise ValueError("Small Cap V3 回测至少需要一个股票池快照")
     cerebro = bt.Cerebro()
     for code, frame in price_data.items():
         required = {"date", "open", "high", "low", "close", "volume", "amount"}
@@ -149,7 +149,7 @@ def run_small_cap_backtest(
         data_frame = frame.copy().set_index(pd.to_datetime(frame["date"]))
         cerebro.adddata(SmallCapPandasData(dataname=data_frame), name=code)
     if not cerebro.datas:
-        raise ValueError("Small2 回测没有可用的含 amount 日线数据")
+        raise ValueError("Small Cap V3 回测没有可用的含 amount 日线数据")
     cerebro.broker.setcash(initial_cash)
     cerebro.broker.addcommissioninfo(ChinaStockCommission())
     params = dict(strategy_params or {})
@@ -171,7 +171,7 @@ def run_small_cap_backtest(
 
 
 def _format_rebalance_records(records: list[dict]) -> pd.DataFrame:
-    """将 Small3/Small2 调仓记录格式化为展示表格。"""
+    """将 Small Cap V3 调仓记录格式化为展示表格。"""
     rows = []
     for item in records:
         if not isinstance(item, dict):
@@ -205,7 +205,7 @@ def _load_rebalance_history(path: Path) -> pd.DataFrame:
 
 
 def load_small_cap_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> SmallCapFrames | None:
-    """加载已保存的 Small2 回测结果；兼容仅有快照和调仓历史的目录。"""
+    """加载已保存的 Small Cap V3 回测结果；兼容仅有快照和调仓历史的目录。"""
     metrics_path = output_dir / "performance_metrics.csv"
     snapshot_path = output_dir / "universe_snapshot.csv"
     rebalance_path = output_dir / "rebalance_history.json"
@@ -228,7 +228,7 @@ def load_small_cap_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> SmallCapFra
     universe_snapshot = read_result_detail(snapshot_path) if snapshot_path.exists() else pd.DataFrame()
     rebalance_history = _load_rebalance_history(rebalance_path)
     if metrics.empty and returns.empty and cumulative.empty and universe_snapshot.empty and rebalance_history.empty:
-        raise ValueError(f"Small2 结果归档为空: {output_dir}")
+        raise ValueError(f"Small Cap V3 结果归档为空: {output_dir}")
 
     return SmallCapFrames(
         metrics=metrics,
@@ -263,7 +263,7 @@ def run_small_cap_page_backtest(
     price_data: dict[str, pd.DataFrame] | None = None,
     snapshots: dict[pd.Timestamp, StockUniverseSnapshot] | None = None,
 ) -> SmallCapFrames:
-    """运行 Small3 小市值回测并输出可供 Streamlit 展示与复用的完整结果表。"""
+    """运行 Small Cap V3 小市值回测并输出可供 Streamlit 展示与复用的完整结果表。"""
     end_str = end_date or pd.Timestamp.today().strftime("%Y-%m-%d")
     if snapshots is None:
         token = (data_source_params.tushare_token if data_source_params else "").strip() or None
@@ -358,7 +358,7 @@ def run_small_cap_page_backtest(
     )
 
 
-def _panel_metrics_row(name: str, result: Small3PanelResult) -> dict[str, Any]:
+def _panel_metrics_row(name: str, result: SmallCapV3PanelResult) -> dict[str, Any]:
     return (
         {"策略": name}
         | build_return_metrics(result.daily_returns)
@@ -375,26 +375,26 @@ def _panel_metrics_row(name: str, result: Small3PanelResult) -> dict[str, Any]:
     )
 
 
-def run_small3_full_market_backtest(
+def run_small_cap_v3_full_market_backtest(
     *,
-    start_date: str = DEFAULT_V03_START_DATE,
+    start_date: str = DEFAULT_V3_START_DATE,
     end_date: str | None = None,
     initial_cash: float = 1_000_000.0,
-    params: Small3Params | None = None,
-    cost_config: Small3CostConfig | None = None,
+    params: SmallCapParams | None = None,
+    cost_config: SmallCapV3CostConfig | None = None,
     raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
     small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
     nikkei_code: str = DEFAULT_NIKKEI_CODE,
     fetch_nikkei: bool = True,
     refresh_nikkei: bool = False,
     output_dir: Path | None = None,
-    market_data: Small3MarketData | None = None,
+    market_data: SmallCapV3MarketData | None = None,
     include_ablation: bool = False,
-) -> tuple[Small3PanelResult, pd.DataFrame]:
-    """在本地全市场面板上运行 Small3 (V03) 回测，可选同时运行消融对照并原子发布产物。"""
-    p = params or Small3Params()
-    costs = cost_config or Small3CostConfig()
-    data = market_data or load_small3_market_data(
+) -> tuple[SmallCapV3PanelResult, pd.DataFrame]:
+    """在本地全市场面板上运行 Small Cap V3 回测，可选同时运行消融对照并原子发布产物。"""
+    p = params or SmallCapParams()
+    costs = cost_config or SmallCapV3CostConfig()
+    data = market_data or load_small_cap_v3_market_data(
         raw_data_dir=raw_data_dir,
         small_cap_data_dir=small_cap_data_dir,
         nikkei_code=nikkei_code,
@@ -402,8 +402,8 @@ def run_small3_full_market_backtest(
         refresh_nikkei=refresh_nikkei,
     )
     risk_table = compute_market_risk_table(data, p)
-    selection_map = precompute_small3_selection(data, p, start_date=start_date, end_date=end_date)
-    main_result = run_small3_panel_backtest(
+    selection_map = precompute_small_cap_v3_selection(data, p, start_date=start_date, end_date=end_date)
+    main_result = run_small_cap_v3_panel_backtest(
         data,
         start_date=start_date,
         end_date=end_date,
@@ -414,7 +414,7 @@ def run_small3_full_market_backtest(
         precomputed_selection=selection_map,
     )
 
-    ablation_rows = [_panel_metrics_row("V03现役(恐慌满仓)", main_result)]
+    ablation_rows = [_panel_metrics_row("V3现役(恐慌满仓)", main_result)]
     if include_ablation:
         variants = [
             ("去掉恐慌层", replace(p, panic_enabled=False)),
@@ -438,7 +438,7 @@ def run_small3_full_market_backtest(
             )),
         ]
         for label, variant_params in variants:
-            var_res = run_small3_panel_backtest(
+            var_res = run_small_cap_v3_panel_backtest(
                 data,
                 start_date=start_date,
                 end_date=end_date,
@@ -497,24 +497,24 @@ def run_small3_full_market_backtest(
 
 
 @dataclass(frozen=True)
-class Small4ArmSpec:
-    """V04 微盘择时增强研究单个预登记实验臂定义。"""
+class SmallCapV4ArmSpec:
+    """V4 微盘择时增强研究单个预登记实验臂定义。"""
 
     arm_id: str
     group: str
     description: str
-    params: Small3Params
+    params: SmallCapParams
     use_bottom: bool = True
     use_top: bool = False
 
 
-def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
-    """返回预登记的 Small4 (V04) 全部对照与融合实验臂（零事后调参）。"""
-    p = base_params or Small3Params()
+def build_v4_experiment_arms(base_params: SmallCapParams | None = None) -> list[SmallCapV4ArmSpec]:
+    """返回预登记的 Small Cap V4 全部对照与融合实验臂（零事后调参）。"""
+    p = base_params or SmallCapParams()
     return [
-        Small4ArmSpec("V03_Base", "基准", "V03 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
-        Small4ArmSpec(
-            "V03_NoGuard",
+        SmallCapV4ArmSpec("V3_Base", "基准", "V3 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
+        SmallCapV4ArmSpec(
+            "V3_NoGuard",
             "纯选股",
             "无风控无止盈纯五份选股基线",
             replace(
@@ -530,35 +530,35 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        # Group A: 叠加门控（V03 + micro_cap_timing_plus）
-        Small4ArmSpec(
-            "V04_A1_HardGate_MA15Bottom",
+        # Group A: 叠加门控（V3 + micro_cap_timing_plus）
+        SmallCapV4ArmSpec(
+            "V4_A1_HardGate_MA15Bottom",
             "A_叠加门控",
-            "V03 + 微盘择时(MA15+底部)硬门控(0%)",
+            "V3 + 微盘择时(MA15+底部)硬门控(0%)",
             replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.0),
             use_bottom=True,
             use_top=False,
         ),
-        Small4ArmSpec(
-            "V04_A2_HardGate_FullPlus",
+        SmallCapV4ArmSpec(
+            "V4_A2_HardGate_FullPlus",
             "A_叠加门控",
-            "V03 + 微盘择时(MA15+底部+顶部)硬门控(0%)",
+            "V3 + 微盘择时(MA15+底部+顶部)硬门控(0%)",
             replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.0),
             use_bottom=True,
             use_top=True,
         ),
-        Small4ArmSpec(
-            "V04_A3_SoftGate50_MA15Bottom",
+        SmallCapV4ArmSpec(
+            "V4_A3_SoftGate50_MA15Bottom",
             "A_叠加门控",
-            "V03 + 微盘择时(MA15+底部)软缩放(50%)",
+            "V3 + 微盘择时(MA15+底部)软缩放(50%)",
             replace(p, micro_timing_enabled=True, micro_timing_off_pos=0.50),
             use_bottom=True,
             use_top=False,
         ),
-        Small4ArmSpec(
-            "V04_A4_SoftGate50_BottomBoost",
+        SmallCapV4ArmSpec(
+            "V4_A4_SoftGate50_BottomBoost",
             "A_叠加门控",
-            "V03 + 微盘择时软缩放(50%) + 底部联合接管/免爬坡",
+            "V3 + 微盘择时软缩放(50%) + 底部联合接管/免爬坡",
             replace(
                 p,
                 micro_timing_enabled=True,
@@ -569,11 +569,11 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        # Group B: 恐慌/底部抄底升级（保留 V03 五道常规风控）
-        Small4ArmSpec(
-            "V04_B1_MicroBottomReplacePanic",
+        # Group B: 恐慌/底部抄底升级（保留 V3 五道常规风控）
+        SmallCapV4ArmSpec(
+            "V4_B1_MicroBottomReplacePanic",
             "B_底部替换恐慌",
-            "保留 V03 五道风控，以微盘底部/危机通道替换 V03 恐慌层",
+            "保留 V3 五道风控，以微盘底部/危机通道替换 V3 恐慌层",
             replace(
                 p,
                 micro_timing_enabled=False,
@@ -583,10 +583,10 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        Small4ArmSpec(
-            "V04_B2_MicroBottomUnionPanic",
+        SmallCapV4ArmSpec(
+            "V4_B2_MicroBottomUnionPanic",
             "B_底部替换恐慌",
-            "保留 V03 五道风控，微盘底部与 V03 恐慌层联合接管+免爬坡",
+            "保留 V3 五道风控，微盘底部与 V3 恐慌层联合接管+免爬坡",
             replace(
                 p,
                 micro_timing_enabled=False,
@@ -596,9 +596,9 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        # Group C: 简化/替代 V03 风控
-        Small4ArmSpec(
-            "V04_C1_ReplaceGuards_KeepMonth",
+        # Group C: 简化/替代 V3 风控
+        SmallCapV4ArmSpec(
+            "V4_C1_ReplaceGuards_KeepMonth",
             "C_替代简化",
             "保留1/4月回避+止盈，微盘(MA15+底部)替代其余四道风控与恐慌层",
             replace(
@@ -615,8 +615,8 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        Small4ArmSpec(
-            "V04_C2_PureMicroTiming_NoMonth",
+        SmallCapV4ArmSpec(
+            "V4_C2_PureMicroTiming_NoMonth",
             "C_替代简化",
             "移除全部五道风控(含1/4月)与恐慌层，纯微盘(MA15+底部)择时",
             replace(
@@ -634,8 +634,8 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
             use_bottom=True,
             use_top=False,
         ),
-        Small4ArmSpec(
-            "V04_C3_ReplaceLagGuards_Soft50",
+        SmallCapV4ArmSpec(
+            "V4_C3_ReplaceLagGuards_Soft50",
             "C_替代简化",
             "保留月度/日经/成交额风控，以微盘软缩放(50%)+底部替代市场与滞后回撤风控",
             replace(
@@ -654,15 +654,15 @@ def build_v04_experiment_arms(base_params: Small3Params | None = None) -> list[S
 
 
 @dataclass(frozen=True)
-class Small4ResearchBundle:
-    """V04 预登记全市场研究输出集合。"""
+class SmallCapV4ResearchBundle:
+    """V4 预登记全市场研究输出集合。"""
 
     comparison: pd.DataFrame
     split_metrics: pd.DataFrame
     yearly_returns: pd.DataFrame
     daily_returns: pd.DataFrame
     cumulative_returns: pd.DataFrame
-    results: dict[str, Small3PanelResult]
+    results: dict[str, SmallCapV3PanelResult]
     micro_signals: pd.DataFrame
 
 
@@ -672,16 +672,16 @@ def _summarize_slice_row(arm_id: str, segment: str, returns: pd.Series) -> dict[
     return {"实验臂": arm_id, "区间": segment, "交易日数": len(clean)} | metrics
 
 
-def run_small4_timing_research(
+def run_small_cap_v4_timing_research(
     *,
-    start_date: str = DEFAULT_V03_START_DATE,
+    start_date: str = DEFAULT_V3_START_DATE,
     end_date: str | None = None,
     split_date: str = "2024-01-01",
     initial_cash: float = 1_000_000.0,
-    base_params: Small3Params | None = None,
+    base_params: SmallCapParams | None = None,
     timing_params: MicroCapTimingParams | None = None,
-    cost_config: Small3CostConfig | None = None,
-    arms: list[Small4ArmSpec] | None = None,
+    cost_config: SmallCapV3CostConfig | None = None,
+    arms: list[SmallCapV4ArmSpec] | None = None,
     raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
     small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
     nikkei_code: str = DEFAULT_NIKKEI_CODE,
@@ -691,15 +691,15 @@ def run_small4_timing_research(
     micro_size: int = 400,
     micro_min_listed_days: int = 60,
     output_dir: Path | None = None,
-    market_data: Small3MarketData | None = None,
-) -> Small4ResearchBundle:
-    """运行 Small4 (V04) 预登记实验矩阵（含全区间、Dev/OOS 切分与逐年收益）并原子落盘。"""
-    p = base_params or Small3Params()
+    market_data: SmallCapV3MarketData | None = None,
+) -> SmallCapV4ResearchBundle:
+    """运行 Small Cap V4 预登记实验矩阵（含全区间、Dev/OOS 切分与逐年收益）并原子落盘。"""
+    p = base_params or SmallCapParams()
     tp = timing_params or MicroCapTimingParams()
-    costs = cost_config or Small3CostConfig()
-    spec_list = arms or build_v04_experiment_arms(p)
+    costs = cost_config or SmallCapV3CostConfig()
+    spec_list = arms or build_v4_experiment_arms(p)
 
-    data = market_data or load_small3_market_data(
+    data = market_data or load_small_cap_v3_market_data(
         raw_data_dir=raw_data_dir,
         small_cap_data_dir=small_cap_data_dir,
         load_start=load_start,
@@ -709,7 +709,7 @@ def run_small4_timing_research(
         include_micro_timing=True,
     )
     risk_table = compute_market_risk_table(data, p)
-    selection_map = precompute_small3_selection(data, p, start_date=start_date, end_date=end_date)
+    selection_map = precompute_small_cap_v3_selection(data, p, start_date=start_date, end_date=end_date)
     _, micro_signals = compute_micro_timing_signals(
         data, timing_params=tp, size=micro_size, min_listed_days=micro_min_listed_days
     )
@@ -728,7 +728,7 @@ def run_small4_timing_research(
             )
 
     split_ts = pd.Timestamp(split_date).normalize()
-    results: dict[str, Small3PanelResult] = {}
+    results: dict[str, SmallCapV3PanelResult] = {}
     comp_rows: list[dict[str, Any]] = []
     split_rows: list[dict[str, Any]] = []
     ret_map: dict[str, pd.Series] = {}
@@ -736,7 +736,7 @@ def run_small4_timing_research(
 
     for spec in spec_list:
         micro_table = micro_tables[(spec.use_bottom, spec.use_top)]
-        res = run_small3_panel_backtest(
+        res = run_small_cap_v3_panel_backtest(
             data,
             start_date=start_date,
             end_date=end_date,
@@ -799,7 +799,7 @@ def run_small4_timing_research(
 
         sig_window = micro_signals.loc[daily_returns.index.min() : daily_returns.index.max()]
         manifest = {
-            "version": "V04",
+            "version": "V4",
             "start_date": str(date_labels[0]),
             "end_date": str(date_labels[-1]),
             "split_date": split_ts.strftime("%Y-%m-%d"),
@@ -841,7 +841,7 @@ def run_small4_timing_research(
             )
             comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
 
-    return Small4ResearchBundle(
+    return SmallCapV4ResearchBundle(
         comparison=comparison,
         split_metrics=split_metrics,
         yearly_returns=yearly_returns,
@@ -853,7 +853,7 @@ def run_small4_timing_research(
 
 
 def export_small_cap_panel_targets(
-    result: Small3PanelResult,
+    result: SmallCapV3PanelResult,
     output_path: str | Path,
     *,
     strategy_id: str = "small_cap",
@@ -960,9 +960,9 @@ def blend_sleeve_returns(
     return daily_returns, nav, log
 
 
-def build_v05_experiment_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
-    """返回预登记的 Small5 (V05) 申万宏源质量/价值/行业上限/红利防御增强实验臂（零事后调参）。"""
-    p = base_params or Small3Params()
+def build_v5_experiment_arms(base_params: SmallCapParams | None = None) -> list[SmallCapV4ArmSpec]:
+    """返回预登记的 Small Cap V5 申万宏源质量/价值/行业上限/红利防御增强实验臂（零事后调参）。"""
+    p = base_params or SmallCapParams()
     c2_base = replace(
         p,
         market_guard=False,
@@ -976,63 +976,63 @@ def build_v05_experiment_arms(base_params: Small3Params | None = None) -> list[S
         micro_bottom_bypass_ramp=True,
     )
     return [
-        Small4ArmSpec("V03_Base", "基准", "V03 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
-        Small4ArmSpec("V04_C2_Raw", "基准", "V04 纯微盘择时基线（MA15+底部，零V03经验风控）", c2_base, use_bottom=True, use_top=False),
+        SmallCapV4ArmSpec("V3_Base", "基准", "V3 现役基线（五道风控+恐慌满仓+逐只止盈）", p, use_bottom=True, use_top=False),
+        SmallCapV4ArmSpec("V4_C2_Raw", "基准", "V4 纯微盘择时基线（MA15+底部，零V3经验风控）", c2_base, use_bottom=True, use_top=False),
         # Group Q: 申万宏源质量两层反向剔除
-        Small4ArmSpec(
-            "V05_Q1_ProfitOnly",
+        SmallCapV4ArmSpec(
+            "V5_Q1_ProfitOnly",
             "Q_质量过滤",
-            "V03 + 质量一层（严格PIT TTM归母净利润 > 0）",
+            "V3 + 质量一层（严格PIT TTM归母净利润 > 0）",
             replace(p, quality_profit_filter=True),
         ),
-        Small4ArmSpec(
-            "V05_Q2_FullQuality",
+        SmallCapV4ArmSpec(
+            "V5_Q2_FullQuality",
             "Q_质量过滤",
-            "V03 + 申万两层质量（净利润>0 + 剔12季ROE均值后20%/波动前20%/盈利质量后20%）",
+            "V3 + 申万两层质量（净利润>0 + 剔12季ROE均值后20%/波动前20%/盈利质量后20%）",
             replace(p, quality_profit_filter=True, quality_shenwan_filter=True),
         ),
-        Small4ArmSpec(
-            "V05_Q3_FullQuality_NoAvoid",
+        SmallCapV4ArmSpec(
+            "V5_Q3_FullQuality_NoAvoid",
             "Q_质量过滤",
             "申万两层质量并放开 1/4 月回避（验证质量剔除能否替代财报季日历规避）",
             replace(p, quality_profit_filter=True, quality_shenwan_filter=True, avoid_months=()),
         ),
         # Group V: 申万宏源价值三因子（EP + DV + 非金融地产 FCF_Yield）
-        Small4ArmSpec(
-            "V05_V1_ValueScore_OnV03",
+        SmallCapV4ArmSpec(
+            "V5_V1_ValueScore_OnV3",
             "V_价值增强",
-            "V03 + 申万价值三因子百分位打分（value_w=+0.25）",
+            "V3 + 申万价值三因子百分位打分（value_w=+0.25）",
             replace(p, value_w=0.25),
         ),
-        Small4ArmSpec(
-            "V05_V2_Quality_ValueScore",
+        SmallCapV4ArmSpec(
+            "V5_V2_Quality_ValueScore",
             "V_价值增强",
-            "V03 + 申万两层质量 + 价值三因子打分（value_w=+0.25）",
+            "V3 + 申万两层质量 + 价值三因子打分（value_w=+0.25）",
             replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_w=0.25),
         ),
-        Small4ArmSpec(
-            "V05_V3_Quality_ValueTop50",
+        SmallCapV4ArmSpec(
+            "V5_V3_Quality_ValueTop50",
             "V_价值增强",
-            "申万原漏斗：两层质量 -> 价值前50%过滤 -> Small3四因子选前30",
+            "申万原漏斗：两层质量 -> 价值前50%过滤 -> Small Cap V3四因子选前30",
             replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_top_pct=0.50),
         ),
         # Group I: 中信一级行业 15% 上限 + 全套选股融合
-        Small4ArmSpec(
-            "V05_I1_IndCap15_OnV03",
+        SmallCapV4ArmSpec(
+            "V5_I1_IndCap15_OnV3",
             "I_行业分散",
-            "V03 + 中信一级行业单份上限 15%（每份单行业 <= 4只）",
+            "V3 + 中信一级行业单份上限 15%（每份单行业 <= 4只）",
             replace(p, industry_max_pct=0.15),
         ),
-        Small4ArmSpec(
-            "V05_QV_IndCap15_OnV03",
+        SmallCapV4ArmSpec(
+            "V5_QV_IndCap15_OnV3",
             "I_行业分散",
-            "V03 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
+            "V3 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
             replace(p, quality_profit_filter=True, quality_shenwan_filter=True, value_w=0.25, industry_max_pct=0.15),
         ),
-        Small4ArmSpec(
-            "V05_QV_IndCap15_OnC2",
+        SmallCapV4ArmSpec(
+            "V5_QV_IndCap15_OnC2",
             "I_行业分散",
-            "V04_C2 纯微盘择时 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
+            "V4_C2 纯微盘择时 + 申万两层质量 + 价值打分(+0.25) + 行业15%上限",
             replace(
                 c2_base,
                 quality_profit_filter=True,
@@ -1042,28 +1042,28 @@ def build_v05_experiment_arms(base_params: Small3Params | None = None) -> list[S
             ),
         ),
         # Group D: 中证红利全收益 (H00922.CSI) 闲置资金动态轮动防御
-        Small4ArmSpec(
-            "V05_D1_V03_IdleDivAlways",
+        SmallCapV4ArmSpec(
+            "V5_D1_V3_IdleDivAlways",
             "D_红利防御",
-            "V03 + 空仓/降仓闲置资金全额切换中证红利全收益",
+            "V3 + 空仓/降仓闲置资金全额切换中证红利全收益",
             replace(p, dividend_idle_mode="always"),
         ),
-        Small4ArmSpec(
-            "V05_D2_V03_IdleDivMA20",
+        SmallCapV4ArmSpec(
+            "V5_D2_V3_IdleDivMA20",
             "D_红利防御",
-            "V03 + 闲置资金仅在中证红利站上MA20时切换红利防御",
+            "V3 + 闲置资金仅在中证红利站上MA20时切换红利防御",
             replace(p, dividend_idle_mode="ma20"),
         ),
-        Small4ArmSpec(
-            "V05_D3_C2_IdleDivMA20",
+        SmallCapV4ArmSpec(
+            "V5_D3_C2_IdleDivMA20",
             "D_红利防御",
-            "V04_C2 + 闲置资金在中证红利站上MA20时切换红利防御",
+            "V4_C2 + 闲置资金在中证红利站上MA20时切换红利防御",
             replace(c2_base, dividend_idle_mode="ma20"),
         ),
-        Small4ArmSpec(
-            "V05_D4_QV_IdleDivMA20",
+        SmallCapV4ArmSpec(
+            "V5_D4_QV_IdleDivMA20",
             "D_红利防御",
-            "V03 + 申万质量/价值/行业上限 + 红利MA20闲置资金防御",
+            "V3 + 申万质量/价值/行业上限 + 红利MA20闲置资金防御",
             replace(
                 p,
                 quality_profit_filter=True,
@@ -1073,32 +1073,32 @@ def build_v05_experiment_arms(base_params: Small3Params | None = None) -> list[S
                 dividend_idle_mode="ma20",
             ),
         ),
-        # Group S: V05 最终定型方案（仅保留实证正向的申万价值打分 + 中信一级行业15%上限，剔除破坏微盘弹性的硬质量剔除）
-        Small4ArmSpec(
-            "V05_S1_ValInd_OnV03",
+        # Group S: V5 最终定型方案（仅保留实证正向的申万价值打分 + 中信一级行业15%上限，剔除破坏微盘弹性的硬质量剔除）
+        SmallCapV4ArmSpec(
+            "V5_S1_ValInd_OnV3",
             "S_定型方案",
-            "V05 旗舰单账本（V03风控 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
-            small5_v03_params(p),
+            "V5 旗舰单账本（V3风控 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
+            small_cap_v5_v3_params(p),
         ),
-        Small4ArmSpec(
-            "V05_S4_ValInd_OnC2",
+        SmallCapV4ArmSpec(
+            "V5_S4_ValInd_OnC2",
             "S_定型方案",
-            "V05 微盘择时子账本（V04_C2择时 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
-            small5_c2_params(p),
+            "V5 微盘择时子账本（V4_C2择时 + 申万三因子价值打分+0.25 + 中信一级行业15%上限）",
+            small_cap_v5_c2_params(p),
         ),
     ]
 
 
-def run_small5_shenwan_research(
+def run_small_cap_v5_shenwan_research(
     *,
-    start_date: str = DEFAULT_V03_START_DATE,
+    start_date: str = DEFAULT_V3_START_DATE,
     end_date: str | None = None,
     split_date: str = "2024-01-01",
     initial_cash: float = 1_000_000.0,
-    base_params: Small3Params | None = None,
+    base_params: SmallCapParams | None = None,
     timing_params: MicroCapTimingParams | None = None,
-    cost_config: Small3CostConfig | None = None,
-    arms: list[Small4ArmSpec] | None = None,
+    cost_config: SmallCapV3CostConfig | None = None,
+    arms: list[SmallCapV4ArmSpec] | None = None,
     raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
     small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
     nikkei_code: str = DEFAULT_NIKKEI_CODE,
@@ -1108,15 +1108,15 @@ def run_small5_shenwan_research(
     micro_size: int = 400,
     micro_min_listed_days: int = 60,
     output_dir: Path | None = None,
-    market_data: Small3MarketData | None = None,
-) -> Small4ResearchBundle:
-    """运行 Small5 (V05) 申万宏源质量/价值/行业上限/红利防御增强预登记实验矩阵并原子落盘。"""
-    p = base_params or Small3Params()
+    market_data: SmallCapV3MarketData | None = None,
+) -> SmallCapV4ResearchBundle:
+    """运行 Small Cap V5 申万宏源质量/价值/行业上限/红利防御增强预登记实验矩阵并原子落盘。"""
+    p = base_params or SmallCapParams()
     tp = timing_params or MicroCapTimingParams()
-    costs = cost_config or Small3CostConfig()
-    spec_list = arms or build_v05_experiment_arms(p)
+    costs = cost_config or SmallCapV3CostConfig()
+    spec_list = arms or build_v5_experiment_arms(p)
 
-    data = market_data or load_small3_market_data(
+    data = market_data or load_small_cap_v3_market_data(
         raw_data_dir=raw_data_dir,
         small_cap_data_dir=small_cap_data_dir,
         load_start=load_start,
@@ -1143,7 +1143,7 @@ def run_small5_shenwan_research(
     # 按选股配置键缓存预计算选股结果，避免重复 RSRS 与财报筛选计算
     sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
 
-    def _sel_key(sp: Small3Params) -> tuple:
+    def _sel_key(sp: SmallCapParams) -> tuple:
         return (
             sp.pool_num,
             sp.stock_num,
@@ -1161,7 +1161,7 @@ def run_small5_shenwan_research(
         )
 
     split_ts = pd.Timestamp(split_date).normalize()
-    results: dict[str, Small3PanelResult] = {}
+    results: dict[str, SmallCapV3PanelResult] = {}
     comp_rows: list[dict[str, Any]] = []
     split_rows: list[dict[str, Any]] = []
     ret_map: dict[str, pd.Series] = {}
@@ -1170,10 +1170,10 @@ def run_small5_shenwan_research(
     for spec in spec_list:
         sk = _sel_key(spec.params)
         if sk not in sel_cache:
-            sel_cache[sk] = precompute_small3_selection(
+            sel_cache[sk] = precompute_small_cap_v3_selection(
                 data, spec.params, start_date=start_date, end_date=end_date
             )
-        res = run_small3_panel_backtest(
+        res = run_small_cap_v3_panel_backtest(
             data,
             start_date=start_date,
             end_date=end_date,
@@ -1214,31 +1214,31 @@ def run_small5_shenwan_research(
         if len(oos_ret) >= 2:
             split_rows.append(_summarize_slice_row(spec.arm_id, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_ret))
 
-    # 附加静态季度再平衡杠铃与双账本组合对照（与申万第三节及 V04 双账本同口径对比）
-    if "V03_Base" in ret_map and "V04_C2_Raw" in ret_map:
-        div_close = data.fundamentals.dividend_index.reindex(ret_map["V03_Base"].index).ffill()
+    # 附加静态季度再平衡杠铃与双账本组合对照（与申万第三节及 V4 双账本同口径对比）
+    if "V3_Base" in ret_map and "V4_C2_Raw" in ret_map:
+        div_close = data.fundamentals.dividend_index.reindex(ret_map["V3_Base"].index).ffill()
         div_ret = div_close.pct_change().fillna(0.0)
         barbell_specs = [
-            ("V04_Blend50_QE(V03+C2)", ret_map["V03_Base"], ret_map["V04_C2_Raw"], 0.50),
-            ("V05_Barbell75_25_QE(V03+Div)", ret_map["V03_Base"], div_ret, 0.75),
+            ("V4_Blend50_QE(V3+C2)", ret_map["V3_Base"], ret_map["V4_C2_Raw"], 0.50),
+            ("V5_Barbell75_25_QE(V3+Div)", ret_map["V3_Base"], div_ret, 0.75),
         ]
-        if "V05_S1_ValInd_OnV03" in ret_map and "V05_S4_ValInd_OnC2" in ret_map:
+        if "V5_S1_ValInd_OnV3" in ret_map and "V5_S4_ValInd_OnC2" in ret_map:
             barbell_specs.append(
-                ("V05_Blend50_QE(S1+S4)", ret_map["V05_S1_ValInd_OnV03"], ret_map["V05_S4_ValInd_OnC2"], 0.50)
+                ("V5_Blend50_QE(S1+S4)", ret_map["V5_S1_ValInd_OnV3"], ret_map["V5_S4_ValInd_OnC2"], 0.50)
             )
             barbell_specs.append(
-                ("V05_Barbell75_25_QE(S1+Div)", ret_map["V05_S1_ValInd_OnV03"], div_ret, 0.75)
+                ("V5_Barbell75_25_QE(S1+Div)", ret_map["V5_S1_ValInd_OnV3"], div_ret, 0.75)
             )
-        if "V05_D2_V03_IdleDivMA20" in ret_map and "V05_D3_C2_IdleDivMA20" in ret_map:
+        if "V5_D2_V3_IdleDivMA20" in ret_map and "V5_D3_C2_IdleDivMA20" in ret_map:
             barbell_specs.append(
-                ("V05_Blend50_QE(D2+D3)", ret_map["V05_D2_V03_IdleDivMA20"], ret_map["V05_D3_C2_IdleDivMA20"], 0.50)
+                ("V5_Blend50_QE(D2+D3)", ret_map["V5_D2_V3_IdleDivMA20"], ret_map["V5_D3_C2_IdleDivMA20"], 0.50)
             )
-        if "V05_QV_IndCap15_OnV03" in ret_map and "V05_QV_IndCap15_OnC2" in ret_map:
+        if "V5_QV_IndCap15_OnV3" in ret_map and "V5_QV_IndCap15_OnC2" in ret_map:
             barbell_specs.append(
-                ("V05_Barbell75_25_QE(QV+Div)", ret_map["V05_QV_IndCap15_OnV03"], div_ret, 0.75)
+                ("V5_Barbell75_25_QE(QV+Div)", ret_map["V5_QV_IndCap15_OnV3"], div_ret, 0.75)
             )
             barbell_specs.append(
-                ("V05_Blend50_QE(QV_V03+QV_C2)", ret_map["V05_QV_IndCap15_OnV03"], ret_map["V05_QV_IndCap15_OnC2"], 0.50)
+                ("V5_Blend50_QE(QV_V3+QV_C2)", ret_map["V5_QV_IndCap15_OnV3"], ret_map["V5_QV_IndCap15_OnC2"], 0.50)
             )
         for blabel, ra, rb, wa in barbell_specs:
             bret, bnav, _ = blend_sleeve_returns(ra, rb, weight_a=wa, rebalance_freq="QE", rebalance_cost_rate=0.0015)
@@ -1282,7 +1282,7 @@ def run_small5_shenwan_research(
         nav_export = cumulative_returns.copy()
         nav_export.insert(0, "Date", date_labels)
         manifest = {
-            "version": "V05",
+            "version": "V5",
             "report_ref": "docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤.pdf",
             "start_date": str(date_labels[0]),
             "end_date": str(date_labels[-1]),
@@ -1309,7 +1309,7 @@ def run_small5_shenwan_research(
             )
             comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
 
-    return Small4ResearchBundle(
+    return SmallCapV4ResearchBundle(
         comparison=comparison,
         split_metrics=split_metrics,
         yearly_returns=yearly_returns,
@@ -1320,10 +1320,10 @@ def run_small5_shenwan_research(
     )
 
 
-def build_v31_comparison_arms(base_params: Small3Params | None = None) -> list[Small4ArmSpec]:
+def build_v31_comparison_arms(base_params: SmallCapParams | None = None) -> list[SmallCapV4ArmSpec]:
     """返回 V3.1 放量低位二阶段筛选（30->24）横跨 V3 / V4 / V5 的预登记对照实验臂。"""
-    p = base_params or Small3Params()
-    p_v31 = small3_v31_params(p)
+    p = base_params or SmallCapParams()
+    p_v31 = small_cap_v3_1_params(p)
     p_noguard = replace(
         p,
         market_guard=False,
@@ -1352,53 +1352,53 @@ def build_v31_comparison_arms(base_params: Small3Params | None = None) -> list[S
         micro_bottom_panic_mode="union",
         micro_bottom_bypass_ramp=True,
     )
-    v5_s1 = small5_v03_params(p)
-    v5_s4 = small5_c2_params(p)
+    v5_s1 = small_cap_v5_v3_params(p)
+    v5_s4 = small_cap_v5_c2_params(p)
 
     return [
         # Group 1: V3 基线 vs V3.1 及集中度/方向证伪对照
-        Small4ArmSpec("V03_Base", "V3对照", "V03 现役基线（30只/份）", p),
-        Small4ArmSpec("V31_VolLow24", "V3对照", "V3.1 放量低位二筛（30只留分数最高24只）", p_v31),
-        Small4ArmSpec(
-            "V03_Top24_NoVolLow",
+        SmallCapV4ArmSpec("V3_Base", "V3对照", "V3 现役基线（30只/份）", p),
+        SmallCapV4ArmSpec("V31_VolLow24", "V3对照", "V3.1 放量低位二筛（30只留分数最高24只）", p_v31),
+        SmallCapV4ArmSpec(
+            "V3_Top24_NoVolLow",
             "V3对照",
             "纯集中度对照（直接按原四因子取前24只，无放量低位筛）",
             replace(p, stock_num=24),
         ),
-        Small4ArmSpec(
+        SmallCapV4ArmSpec(
             "V31_Reverse24_Falsify",
             "V3对照",
             "反向证伪对照（30只留放量低位分数最低24只，剔最高6只）",
             replace(p_v31, vol_low_keep_highest=False),
         ),
-        Small4ArmSpec("V03_NoGuard", "纯选股对照", "V03 无风控无止盈纯五份选股（30只）", p_noguard),
-        Small4ArmSpec(
+        SmallCapV4ArmSpec("V3_NoGuard", "纯选股对照", "V3 无风控无止盈纯五份选股（30只）", p_noguard),
+        SmallCapV4ArmSpec(
             "V31_NoGuard",
             "纯选股对照",
             "V3.1 无风控无止盈纯五份选股（30->24 放量低位）",
-            small3_v31_params(p_noguard),
+            small_cap_v3_1_params(p_noguard),
         ),
         # Group 2: V4 微盘择时接入 V3.1
-        Small4ArmSpec("V04_C2_Base", "V4对照", "V04_C2 纯微盘择时（MA15+底部，30只）", v4_c2),
-        Small4ArmSpec("V04_C2_V31", "V4对照", "V04_C2 接入 V3.1 放量低位二筛（24只）", small3_v31_params(v4_c2)),
-        Small4ArmSpec("V04_B2_Base", "V4对照", "V04_B2 底部联合恐慌（30只）", v4_b2),
-        Small4ArmSpec("V04_B2_V31", "V4对照", "V04_B2 接入 V3.1 放量低位二筛（24只）", small3_v31_params(v4_b2)),
+        SmallCapV4ArmSpec("V4_C2_Base", "V4对照", "V4_C2 纯微盘择时（MA15+底部，30只）", v4_c2),
+        SmallCapV4ArmSpec("V4_C2_V31", "V4对照", "V4_C2 接入 V3.1 放量低位二筛（24只）", small_cap_v3_1_params(v4_c2)),
+        SmallCapV4ArmSpec("V4_B2_Base", "V4对照", "V4_B2 底部联合恐慌（30只）", v4_b2),
+        SmallCapV4ArmSpec("V4_B2_V31", "V4对照", "V4_B2 接入 V3.1 放量低位二筛（24只）", small_cap_v3_1_params(v4_b2)),
         # Group 3: V5 申万价值+行业15%上限 接入 V3.1
-        Small4ArmSpec("V05_S1_Base", "V5对照", "V05_S1 旗舰单账本（价值+0.25+行业15%，30只）", v5_s1),
-        Small4ArmSpec("V05_S1_V31", "V5对照", "V05_S1 接入 V3.1 放量低位二筛（30->24只）", small3_v31_params(v5_s1)),
-        Small4ArmSpec(
-            "V05_S1_Top24_NoVolLow",
+        SmallCapV4ArmSpec("V5_S1_Base", "V5对照", "V5_S1 旗舰单账本（价值+0.25+行业15%，30只）", v5_s1),
+        SmallCapV4ArmSpec("V5_S1_V31", "V5对照", "V5_S1 接入 V3.1 放量低位二筛（30->24只）", small_cap_v3_1_params(v5_s1)),
+        SmallCapV4ArmSpec(
+            "V5_S1_Top24_NoVolLow",
             "V5对照",
-            "V05_S1 纯集中度对照（直接取前24只，无放量低位筛）",
+            "V5_S1 纯集中度对照（直接取前24只，无放量低位筛）",
             replace(v5_s1, stock_num=24),
         ),
-        Small4ArmSpec("V05_S4_Base", "V5对照", "V05_S4 微盘择时子账本（30只）", v5_s4),
-        Small4ArmSpec("V05_S4_V31", "V5对照", "V05_S4 接入 V3.1 放量低位二筛（30->24只）", small3_v31_params(v5_s4)),
+        SmallCapV4ArmSpec("V5_S4_Base", "V5对照", "V5_S4 微盘择时子账本（30只）", v5_s4),
+        SmallCapV4ArmSpec("V5_S4_V31", "V5对照", "V5_S4 接入 V3.1 放量低位二筛（30->24只）", small_cap_v3_1_params(v5_s4)),
     ]
 
 
 def analyze_vol_low_frozen_list(
-    data: Small3MarketData,
+    data: SmallCapV3MarketData,
     selection_30: dict[int, tuple[list[str], dict[str, float], float | None]],
     *,
     label: str,
@@ -1498,16 +1498,16 @@ def analyze_vol_low_frozen_list(
     return pd.DataFrame(out_rows)
 
 
-def run_small31_vol_low_research(
+def run_small_cap_v3_1_vol_low_research(
     *,
-    start_date: str = DEFAULT_V03_START_DATE,
+    start_date: str = DEFAULT_V3_START_DATE,
     end_date: str | None = None,
     split_date: str = "2024-01-01",
     initial_cash: float = 1_000_000.0,
-    base_params: Small3Params | None = None,
+    base_params: SmallCapParams | None = None,
     timing_params: MicroCapTimingParams | None = None,
-    cost_config: Small3CostConfig | None = None,
-    arms: list[Small4ArmSpec] | None = None,
+    cost_config: SmallCapV3CostConfig | None = None,
+    arms: list[SmallCapV4ArmSpec] | None = None,
     raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
     small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
     nikkei_code: str = DEFAULT_NIKKEI_CODE,
@@ -1517,15 +1517,15 @@ def run_small31_vol_low_research(
     micro_size: int = 400,
     micro_min_listed_days: int = 60,
     output_dir: Path | None = None,
-    market_data: Small3MarketData | None = None,
-) -> tuple[Small4ResearchBundle, pd.DataFrame]:
+    market_data: SmallCapV3MarketData | None = None,
+) -> tuple[SmallCapV4ResearchBundle, pd.DataFrame]:
     """运行 V3.1 放量低位二筛横跨 V3 / V4 / V5 的全市场对比研究与冻结名单验证。"""
-    p = base_params or Small3Params()
+    p = base_params or SmallCapParams()
     tp = timing_params or MicroCapTimingParams()
-    costs = cost_config or Small3CostConfig()
+    costs = cost_config or SmallCapV3CostConfig()
     spec_list = arms or build_v31_comparison_arms(p)
 
-    data = market_data or load_small3_market_data(
+    data = market_data or load_small_cap_v3_market_data(
         raw_data_dir=raw_data_dir,
         small_cap_data_dir=small_cap_data_dir,
         load_start=load_start,
@@ -1551,7 +1551,7 @@ def run_small31_vol_low_research(
 
     sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
 
-    def _sel_key(sp: Small3Params) -> tuple:
+    def _sel_key(sp: SmallCapParams) -> tuple:
         return (
             sp.pool_num,
             sp.stock_num,
@@ -1569,7 +1569,7 @@ def run_small31_vol_low_research(
         )
 
     split_ts = pd.Timestamp(split_date).normalize()
-    results: dict[str, Small3PanelResult] = {}
+    results: dict[str, SmallCapV3PanelResult] = {}
     comp_rows: list[dict[str, Any]] = []
     split_rows: list[dict[str, Any]] = []
     ret_map: dict[str, pd.Series] = {}
@@ -1578,10 +1578,10 @@ def run_small31_vol_low_research(
     for spec in spec_list:
         sk = _sel_key(spec.params)
         if sk not in sel_cache:
-            sel_cache[sk] = precompute_small3_selection(
+            sel_cache[sk] = precompute_small_cap_v3_selection(
                 data, spec.params, start_date=start_date, end_date=end_date
             )
-        res = run_small3_panel_backtest(
+        res = run_small_cap_v3_panel_backtest(
             data,
             start_date=start_date,
             end_date=end_date,
@@ -1620,12 +1620,12 @@ def run_small31_vol_low_research(
         if len(oos_ret) >= 2:
             split_rows.append(_summarize_slice_row(spec.arm_id, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_ret))
 
-    # 附加双账本季调组合对照：V04_Blend50 vs V04_Blend50_V31、V05_Blend50 vs V05_Blend50_V31
+    # 附加双账本季调组合对照：V4_Blend50 vs V4_Blend50_V31、V5_Blend50 vs V5_Blend50_V31
     blend_pairs = [
-        ("V04_Blend50_QE(V03+C2)", "V03_Base", "V04_C2_Base"),
-        ("V04_Blend50_QE_V31(V31+C2_V31)", "V31_VolLow24", "V04_C2_V31"),
-        ("V05_Blend50_QE(S1+S4)", "V05_S1_Base", "V05_S4_Base"),
-        ("V05_Blend50_QE_V31(S1_V31+S4_V31)", "V05_S1_V31", "V05_S4_V31"),
+        ("V4_Blend50_QE(V3+C2)", "V3_Base", "V4_C2_Base"),
+        ("V4_Blend50_QE_V31(V31+C2_V31)", "V31_VolLow24", "V4_C2_V31"),
+        ("V5_Blend50_QE(S1+S4)", "V5_S1_Base", "V5_S4_Base"),
+        ("V5_Blend50_QE_V31(S1_V31+S4_V31)", "V5_S1_V31", "V5_S4_V31"),
     ]
     for blabel, key_a, key_b in blend_pairs:
         if key_a not in ret_map or key_b not in ret_map:
@@ -1654,17 +1654,17 @@ def run_small31_vol_low_research(
         if len(oos_b) >= 2:
             split_rows.append(_summarize_slice_row(blabel, f"OOS(>={split_ts.strftime('%Y-%m-%d')})", oos_b))
 
-    # 冻结名单直接验证（V03 30只名单 & V05 30只名单）
+    # 冻结名单直接验证（V3 30只名单 & V5 30只名单）
     diag_frames: list[pd.DataFrame] = []
     v3_key = _sel_key(p)
     if v3_key in sel_cache:
         diag_frames.append(
-            analyze_vol_low_frozen_list(data, sel_cache[v3_key], label="V03_Frozen30", split_date=split_date)
+            analyze_vol_low_frozen_list(data, sel_cache[v3_key], label="V3_Frozen30", split_date=split_date)
         )
-    v5_key = _sel_key(small5_v03_params(p))
+    v5_key = _sel_key(small_cap_v5_v3_params(p))
     if v5_key in sel_cache:
         diag_frames.append(
-            analyze_vol_low_frozen_list(data, sel_cache[v5_key], label="V05_Frozen30", split_date=split_date)
+            analyze_vol_low_frozen_list(data, sel_cache[v5_key], label="V5_Frozen30", split_date=split_date)
         )
     frozen_diag = pd.concat(diag_frames, ignore_index=True) if diag_frames else pd.DataFrame()
 
@@ -1713,7 +1713,7 @@ def run_small31_vol_low_research(
             )
             comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
 
-    bundle = Small4ResearchBundle(
+    bundle = SmallCapV4ResearchBundle(
         comparison=comparison,
         split_metrics=split_metrics,
         yearly_returns=yearly_returns,

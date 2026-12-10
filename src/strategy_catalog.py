@@ -48,12 +48,12 @@ STRATEGY_CATALOG = {
             "backtrader", "SectorRotationStrategy", app_key="SectorRotation", app_title="行业ETF动量轮动",
         ),
         StrategyDefinition(
-            "small_cap", "小市值", "主板小市值五份错峰轮动，叠加五道风控、恐慌层与逐只止盈（Small3 V03）。",
-            "backtrader", "SmallCapStrategy", app_key="Small2", app_title="全市场小市值选股",
+            "small_cap", "小市值", "主板小市值五份错峰轮动，叠加五道风控、恐慌层与逐只止盈（Small Cap V3）。",
+            "backtrader", "SmallCapStrategy", app_key="SmallCap", app_title="全市场小市值选股",
         ),
         StrategyDefinition(
-            "small_cap_v05_blend50", "小市值V05双引擎(50/50季调)",
-            "Small5 (V05) 申万价值打分与中信一级行业15%上限，50% V05_S1(V03风控) + 50% V05_S4(微盘择时) 季调合并目标。",
+            "small_cap_v5_blend50", "小市值V5双引擎(50/50季调)",
+            "Small Cap V5 申万价值打分与中信一级行业15%上限，50% V5_S1(V3风控) + 50% V5_S4(微盘择时) 季调合并目标。",
             "targets",
         ),
         StrategyDefinition(

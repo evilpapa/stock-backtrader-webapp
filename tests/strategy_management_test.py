@@ -27,7 +27,7 @@ def test_strategy_profile_persists_without_changing_execution_identity(tmp_path)
     path = tmp_path / "profiles.sqlite"
     defaults = default_profiles({
         "MaCross": "MaCross · 双均线",
-        "Small2": "Small2 · 小市值",
+        "SmallCap": "SmallCap · 小市值",
         "IntradayAllFactor": "IntradayAllFactor · 高频46因子",
         "IndexTiming": "IndexTiming · 指数择时",
     })

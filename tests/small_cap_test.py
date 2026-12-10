@@ -1,4 +1,4 @@
-"""Small3 (V03) 小市值核心规则、Backtrader 策略与全市场面板防前视测试（仅使用合成/模拟数据）。"""
+"""Small Cap V3 小市值核心规则、Backtrader 策略与全市场面板防前视测试（仅使用合成/模拟数据）。"""
 
 from dataclasses import replace
 import unittest
@@ -9,10 +9,10 @@ import numpy as np
 import pandas as pd
 
 from examples import small_cap as small_cap_cli
-from src.strategy import Small3Params, SmallCapPandasData, SmallCapStrategy
+from src.strategy import SmallCapParams, SmallCapPandasData, SmallCapStrategy
 from src.strategy.small_cap import (
-	Small3RiskInputs,
-	Small3State,
+	SmallCapRiskInputs,
+	SmallCapState,
 	apply_shenwan_quality_filter,
 	check_stock_take_profit,
 	compute_rsrs_slope,
@@ -21,18 +21,18 @@ from src.strategy.small_cap import (
 	is_limit_down_price,
 	is_limit_move_price,
 	is_limit_up_price,
-	score_small3_pool,
+	score_small_cap_v3_pool,
 )
 from src.execution_targets import validate_targets
 from src.utils import small_cap_backtest
 from src.utils.datahub_universe import StockUniverseSnapshot
-from src.utils.small_cap_fundamentals import Small5FundamentalData, build_pit_fundamental_panels
+from src.utils.small_cap_fundamentals import SmallCapV5FundamentalData, build_pit_fundamental_panels
 from src.utils.small_cap_panel import (
-	Small3CostConfig,
-	Small3MarketData,
+	SmallCapV3CostConfig,
+	SmallCapV3MarketData,
 	compute_micro_timing_table,
-	precompute_small3_selection,
-	run_small3_panel_backtest,
+	precompute_small_cap_v3_selection,
+	run_small_cap_v3_panel_backtest,
 )
 
 
@@ -62,7 +62,7 @@ def make_feed(
 	return SmallCapPandasData(dataname=frame)
 
 
-def make_synthetic_market_data(periods: int = 90) -> Small3MarketData:
+def make_synthetic_market_data(periods: int = 90) -> SmallCapV3MarketData:
 	"""构造包含主板与非主板、指数及日经 ETF 的合成全市场面板。"""
 	dates = pd.bdate_range("2024-01-02", periods=periods)
 	rng = np.random.default_rng(42)
@@ -96,7 +96,7 @@ def make_synthetic_market_data(periods: int = 90) -> Small3MarketData:
 	zz2000 = pd.Series(2500.0 * np.cumprod(1.0 + rng.normal(0.0004, 0.012, size=n_dates)), index=dates)
 	nikkei = pd.Series(1.2 * np.cumprod(1.0 + rng.normal(0.0002, 0.008, size=n_dates)), index=dates)
 	main_net = rng.normal(50.0, 200.0, size=(n_dates, n_cols))
-	return Small3MarketData(
+	return SmallCapV3MarketData(
 		close=_df(prices),
 		high=_df(high),
 		low=_df(low),
@@ -117,8 +117,8 @@ def make_synthetic_market_data(periods: int = 90) -> Small3MarketData:
 	)
 
 
-class Small3CoreRulesTest(unittest.TestCase):
-	"""验证 V03_README.md 规定的全部纯领域规则。"""
+class SmallCapV3CoreRulesTest(unittest.TestCase):
+	"""验证 V3_README.md 规定的全部纯领域规则。"""
 
 	def test_snapshot_prefers_total_market_cap_and_filters_main_board_and_price(self):
 		snapshot = StockUniverseSnapshot(
@@ -140,7 +140,7 @@ class Small3CoreRulesTest(unittest.TestCase):
 		self.assertEqual(eligible, ["600001.SH", "000002.SZ"])
 
 	def test_four_factor_scoring_and_rsrs_direction(self):
-		params = Small3Params(stock_num=2)
+		params = SmallCapParams(stock_num=2)
 		candidates = pd.DataFrame(
 			[
 				{"code": "600001.SH", "cap": 10.0, "mom": -0.05, "vol": 0.01, "rsrs": 1.2},  # 小市值+低涨幅+低波+强趋势
@@ -148,7 +148,7 @@ class Small3CoreRulesTest(unittest.TestCase):
 				{"code": "600003.SH", "cap": 50.0, "mom": 0.00, "vol": 0.02, "rsrs": 1.0},   # 大市值
 			]
 		)
-		ranked = score_small3_pool(candidates, params)
+		ranked = score_small_cap_v3_pool(candidates, params)
 		self.assertEqual(ranked.index.tolist()[0], "600001.SH")
 		self.assertEqual(len(ranked), 2)
 		# RSRS 线性斜率验证：high = 1.2 * low + 0.1 -> slope == 1.2
@@ -167,50 +167,50 @@ class Small3CoreRulesTest(unittest.TestCase):
 		self.assertTrue(is_limit_up_price("830001.BJ", 10.00, 13.00))
 
 	def test_five_regular_risk_guards_take_minimum(self):
-		params = Small3Params()
+		params = SmallCapParams()
 		# 默认正常 -> 1.0
-		pos, guards = evaluate_regular_risk(Small3RiskInputs(month=3), params)
+		pos, guards = evaluate_regular_risk(SmallCapRiskInputs(month=3), params)
 		self.assertAlmostEqual(pos, 1.0)
 		self.assertTrue(all(v == 1.0 for v in guards.values()))
 
 		# 1. 市场风控三条同时满足 -> 0.70；缺一条仍为 1.0
 		pos_hit, _ = evaluate_regular_risk(
-			Small3RiskInputs(month=3, nhnl_ma=-30.0, zz1000_rel_hs300=-0.0105, limit_up_count=33), params
+			SmallCapRiskInputs(month=3, nhnl_ma=-30.0, zz1000_rel_hs300=-0.0105, limit_up_count=33), params
 		)
 		self.assertAlmostEqual(pos_hit, 0.70)
 		pos_miss, _ = evaluate_regular_risk(
-			Small3RiskInputs(month=3, nhnl_ma=-30.0, zz1000_rel_hs300=-0.0105, limit_up_count=34), params
+			SmallCapRiskInputs(month=3, nhnl_ma=-30.0, zz1000_rel_hs300=-0.0105, limit_up_count=34), params
 		)
 		self.assertAlmostEqual(pos_miss, 1.0)
 
 		# 2. 成交额强弱风控 -> 0.0
 		pos_turn, _ = evaluate_regular_risk(
-			Small3RiskInputs(month=3, turnover_top_ret=-0.097, turnover_bottom_ret=-0.005), params
+			SmallCapRiskInputs(month=3, turnover_top_ret=-0.097, turnover_bottom_ret=-0.005), params
 		)
 		self.assertAlmostEqual(pos_turn, 0.0)
 
 		# 3. 小盘回撤风控 -> 0.0
 		pos_dd, _ = evaluate_regular_risk(
-			Small3RiskInputs(month=3, account_drawdown=-0.10, pool_ret=-0.06), params
+			SmallCapRiskInputs(month=3, account_drawdown=-0.10, pool_ret=-0.06), params
 		)
 		self.assertAlmostEqual(pos_dd, 0.0)
 
 		# 4. 日经闸门 -> 0.0
-		pos_nk, _ = evaluate_regular_risk(Small3RiskInputs(month=3, nikkei_ret_ma=-0.06), params)
+		pos_nk, _ = evaluate_regular_risk(SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.06), params)
 		self.assertAlmostEqual(pos_nk, 0.0)
 
 		# 5. 月份回避 (1月、4月) -> 0.0
 		for avoid_m in (1, 4):
-			pos_m, _ = evaluate_regular_risk(Small3RiskInputs(month=avoid_m), params)
+			pos_m, _ = evaluate_regular_risk(SmallCapRiskInputs(month=avoid_m), params)
 			self.assertAlmostEqual(pos_m, 0.0)
 
 	def test_staggered_tranches_ramp_up_and_instant_cut(self):
-		params = Small3Params(tranche_count=5, stock_num=2, max_daily_add=0.20)
-		state = Small3State(params)
+		params = SmallCapParams(tranche_count=5, stock_num=2, max_daily_add=0.20)
+		state = SmallCapState(params)
 		# 从 0 起步，每天最多加 20 个百分点，5 天到满仓 1.0
 		expected_exposures = [0.2, 0.4, 0.6, 0.8, 1.0]
 		for day_i, exp in enumerate(expected_exposures):
-			decision = state.step_exposure(Small3RiskInputs(month=3))
+			decision = state.step_exposure(SmallCapRiskInputs(month=3))
 			self.assertAlmostEqual(decision.target_exposure, exp)
 			weights = state.update_tranches(["600001.SH", f"60001{day_i}.SH"], decision.target_exposure)
 			self.assertAlmostEqual(sum(weights.values()), exp)
@@ -220,22 +220,22 @@ class Small3CoreRulesTest(unittest.TestCase):
 
 		# 向下减仓不限速：市场风控触发直接从 1.0 降到 0.70
 		cut = state.step_exposure(
-			Small3RiskInputs(month=3, nhnl_ma=-40.0, zz1000_rel_hs300=-0.02, limit_up_count=20)
+			SmallCapRiskInputs(month=3, nhnl_ma=-40.0, zz1000_rel_hs300=-0.02, limit_up_count=20)
 		)
 		self.assertAlmostEqual(cut.target_exposure, 0.70)
 
 	def test_panic_layer_trigger_handback_and_19_day_cap(self):
-		params = Small3Params(panic_enabled=True, panic_pos=1.0, panic_max_days=19)
-		state = Small3State(params)
+		params = SmallCapParams(panic_enabled=True, panic_pos=1.0, panic_max_days=19)
+		state = SmallCapState(params)
 
 		# 前提检查：常规风控 > 0 时，即使中证 1000 深跌大阳也不接管
-		no_takeover = state.step_exposure(Small3RiskInputs(month=3, zz1000_dd250=-0.25, zz1000_ret1=0.05))
+		no_takeover = state.step_exposure(SmallCapRiskInputs(month=3, zz1000_dd250=-0.25, zz1000_ret1=0.05))
 		self.assertFalse(no_takeover.panic_active)
 		self.assertAlmostEqual(no_takeover.target_exposure, 0.20)
 
 		# 常规风控压到 0（日经闸门）+ 恐慌条件成立 -> 当天直接满仓 1.0（绕过 +20% 爬坡）
 		trig = state.step_exposure(
-			Small3RiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.04)
+			SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.04)
 		)
 		self.assertTrue(trig.panic_active)
 		self.assertEqual(trig.mode, "panic_trigger")
@@ -244,16 +244,16 @@ class Small3CoreRulesTest(unittest.TestCase):
 
 		# 常规风控恢复 > 0 -> 立刻交回控制权，恐慌态清零
 		handback = state.step_exposure(
-			Small3RiskInputs(month=3, nhnl_ma=-40.0, zz1000_rel_hs300=-0.02, limit_up_count=20)
+			SmallCapRiskInputs(month=3, nhnl_ma=-40.0, zz1000_rel_hs300=-0.02, limit_up_count=20)
 		)
 		self.assertFalse(handback.panic_active)
 		self.assertEqual(handback.mode, "panic_handback")
 		self.assertAlmostEqual(handback.target_exposure, 0.70)
 
 		# 19 天上限验证：常规风控持续为 0，最多维持 19 个交易日，第 20 天自动放弃
-		state2 = Small3State(params)
-		zero_with_panic = Small3RiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.04)
-		zero_only = Small3RiskInputs(month=3, nikkei_ret_ma=-0.08)
+		state2 = SmallCapState(params)
+		zero_with_panic = SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.04)
+		zero_only = SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.08)
 		d1 = state2.step_exposure(zero_with_panic)
 		self.assertEqual(d1.panic_days_held, 1)
 		for expected_day in range(2, 20):
@@ -267,7 +267,7 @@ class Small3CoreRulesTest(unittest.TestCase):
 		self.assertAlmostEqual(expired.target_exposure, 0.0)
 
 	def test_per_stock_take_profit_rule(self):
-		params = Small3Params()
+		params = SmallCapParams()
 		# 当日涨 7.5%，最高价比现价高 2.5% -> 触发
 		self.assertTrue(check_stock_take_profit(0.075, 11.02, 10.75, month=3, params=params))
 		# 涨幅不足 7% -> 不触发
@@ -323,8 +323,8 @@ class SmallCapStrategyTest(unittest.TestCase):
 		cerebro.addstrategy(SmallCapStrategy, **strategy_params)
 		return cerebro.run()[0]
 
-	def test_selects_highest_small3_scoring_eligible_stock(self):
-		"""ST 股票应剔除，剩余主板股票按 Small3 四因子得分降序选择最优者。"""
+	def test_selects_highest_small_cap_v3_scoring_eligible_stock(self):
+		"""ST 股票应剔除，剩余主板股票按 Small Cap V3 四因子得分降序选择最优者。"""
 		strategy = self._run()
 		record = strategy.rebalance_history[-1]
 		self.assertEqual(record["selected_names"], ["600001.SH"])
@@ -369,9 +369,9 @@ class SmallCapStrategyTest(unittest.TestCase):
 		client = Mock()
 		client.snapshot.return_value = StockUniverseSnapshot(snapshot.as_of, snapshot.stocks.assign(is_st=True))
 		with patch.object(small_cap_backtest, "DatahubUniverseClient", return_value=client):
-			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small2 基础条件"):
+			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small Cap V3 基础条件"):
 				small_cap_backtest.run_small_cap_page_backtest(start_date="2024-02-19", end_date="2024-02-25")
-			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small2 基础条件"):
+			with self.assertRaisesRegex(RuntimeError, "当前快照没有满足 Small Cap V3 基础条件"):
 				small_cap_cli.main(["--start-date", "2024-02-19", "--end-date", "2024-02-25", "--tushare-token", "mock"])
 		client.daily_bars.assert_not_called()
 		self.assertEqual(client.close.call_count, 2)
@@ -421,13 +421,13 @@ class SmallCapStrategyTest(unittest.TestCase):
 				client.close.assert_called_once_with()
 
 
-class Small3PanelAntiLookaheadTest(unittest.TestCase):
+class SmallCapV3PanelAntiLookaheadTest(unittest.TestCase):
 	"""验证全市场面板回测的因果时序（未来扰动不变性）与基本过滤约束。"""
 
 	def test_panel_backtest_is_invariant_to_future_perturbation(self):
 		base_data = make_synthetic_market_data(periods=90)
 		cutoff = base_data.close.index[65]
-		params = Small3Params(
+		params = SmallCapParams(
 			tranche_count=5,
 			stock_num=3,
 			pool_num=8,
@@ -435,9 +435,9 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 			avoid_months=(),
 			panic_dd_days=20,
 		)
-		costs = Small3CostConfig(slippage_rate=0.001, stamp_duty_rate=0.0005)
+		costs = SmallCapV3CostConfig(slippage_rate=0.001, stamp_duty_rate=0.0005)
 
-		res_orig = run_small3_panel_backtest(
+		res_orig = run_small_cap_v3_panel_backtest(
 			base_data,
 			start_date=base_data.close.index[35],
 			end_date=base_data.close.index[-1],
@@ -459,7 +459,7 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 		pert_mv.loc[after] *= 0.2
 		pert_zz = base_data.zz1000.copy()
 		pert_zz.loc[after] *= 0.4
-		pert_data = Small3MarketData(
+		pert_data = SmallCapV3MarketData(
 			close=pert_close,
 			high=pert_high,
 			low=pert_low,
@@ -475,7 +475,7 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 			nikkei=base_data.nikkei.copy(),
 			data_sources={"source": "perturbed"},
 		)
-		res_pert = run_small3_panel_backtest(
+		res_pert = run_small_cap_v3_panel_backtest(
 			pert_data,
 			start_date=pert_data.close.index[35],
 			end_date=pert_data.close.index[-1],
@@ -495,11 +495,11 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 		for rec in res_orig.rebalance_history:
 			self.assertFalse(forbidden.intersection(rec["selected_names"]))
 
-	def test_v04_micro_timing_panel_is_invariant_to_future_perturbation(self):
-		"""V04 微盘择时（含资金流、中证2000与状态机）在未来扰动下截断日前完全不变。"""
+	def test_v4_micro_timing_panel_is_invariant_to_future_perturbation(self):
+		"""V4 微盘择时（含资金流、中证2000与状态机）在未来扰动下截断日前完全不变。"""
 		base_data = make_synthetic_market_data(periods=90)
 		cutoff = base_data.close.index[65]
-		params = Small3Params(
+		params = SmallCapParams(
 			tranche_count=5,
 			stock_num=3,
 			pool_num=8,
@@ -511,9 +511,9 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 			micro_bottom_panic_mode="union",
 			micro_bottom_bypass_ramp=True,
 		)
-		costs = Small3CostConfig(slippage_rate=0.001, stamp_duty_rate=0.0005)
+		costs = SmallCapV3CostConfig(slippage_rate=0.001, stamp_duty_rate=0.0005)
 		micro_orig = compute_micro_timing_table(base_data, size=6, min_listed_days=5, use_bottom=True, use_top=False)
-		res_orig = run_small3_panel_backtest(
+		res_orig = run_small_cap_v3_panel_backtest(
 			base_data,
 			start_date=base_data.close.index[35],
 			end_date=base_data.close.index[-1],
@@ -540,7 +540,7 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 		pert_zz2000 = base_data.zz2000.copy()
 		pert_zz2000.loc[after] *= 0.5
 
-		pert_data = Small3MarketData(
+		pert_data = SmallCapV3MarketData(
 			close=pert_close,
 			high=pert_high,
 			low=pert_low,
@@ -557,10 +557,10 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 			open_price=pert_open,
 			main_net=pert_flow,
 			zz2000=pert_zz2000,
-			data_sources={"source": "perturbed_v04"},
+			data_sources={"source": "perturbed_v4"},
 		)
 		micro_pert = compute_micro_timing_table(pert_data, size=6, min_listed_days=5, use_bottom=True, use_top=False)
-		res_pert = run_small3_panel_backtest(
+		res_pert = run_small_cap_v3_panel_backtest(
 			pert_data,
 			start_date=pert_data.close.index[35],
 			end_date=pert_data.close.index[-1],
@@ -574,49 +574,49 @@ class Small3PanelAntiLookaheadTest(unittest.TestCase):
 		pd.testing.assert_series_equal(res_orig.daily_returns.loc[:cutoff], res_pert.daily_returns.loc[:cutoff])
 
 
-class Small4MicroTimingRulesTest(unittest.TestCase):
-	"""验证 V04 微盘择时门控、底部接管单次幂等与免爬坡规则。"""
+class SmallCapV4MicroTimingRulesTest(unittest.TestCase):
+	"""验证 V4 微盘择时门控、底部接管单次幂等与免爬坡规则。"""
 
 	def test_micro_timing_hard_and_soft_gates(self):
-		hard_params = Small3Params(micro_timing_enabled=True, micro_timing_off_pos=0.0)
-		pos_hard, guards_hard = evaluate_regular_risk(Small3RiskInputs(month=3, micro_timing_pos=0.0), hard_params)
+		hard_params = SmallCapParams(micro_timing_enabled=True, micro_timing_off_pos=0.0)
+		pos_hard, guards_hard = evaluate_regular_risk(SmallCapRiskInputs(month=3, micro_timing_pos=0.0), hard_params)
 		self.assertAlmostEqual(pos_hard, 0.0)
 		self.assertAlmostEqual(guards_hard["micro_timing"], 0.0)
 
-		soft_params = Small3Params(micro_timing_enabled=True, micro_timing_off_pos=0.50)
-		pos_soft, guards_soft = evaluate_regular_risk(Small3RiskInputs(month=3, micro_timing_pos=0.0), soft_params)
+		soft_params = SmallCapParams(micro_timing_enabled=True, micro_timing_off_pos=0.50)
+		pos_soft, guards_soft = evaluate_regular_risk(SmallCapRiskInputs(month=3, micro_timing_pos=0.0), soft_params)
 		self.assertAlmostEqual(pos_soft, 0.50)
 		self.assertAlmostEqual(guards_soft["micro_timing"], 0.50)
 
-		pos_on, _ = evaluate_regular_risk(Small3RiskInputs(month=3, micro_timing_pos=1.0), soft_params)
+		pos_on, _ = evaluate_regular_risk(SmallCapRiskInputs(month=3, micro_timing_pos=1.0), soft_params)
 		self.assertAlmostEqual(pos_on, 1.0)
 
 	def test_micro_bottom_replace_panic_respects_single_episode_and_avoid_month(self):
-		params = Small3Params(
+		params = SmallCapParams(
 			panic_enabled=True,
 			panic_pos=1.0,
 			panic_max_days=3,
 			micro_bottom_panic_mode="replace",
 			micro_bottom_bypass_ramp=True,
 		)
-		state = Small3State(params)
+		state = SmallCapState(params)
 
-		# 替换模式下，原 V03 中证1000 恐慌信号不再触发接管
-		d_v03 = state.step_exposure(
-			Small3RiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.05, micro_bottom_episode=0)
+		# 替换模式下，原 V3 中证1000 恐慌信号不再触发接管
+		d_v3 = state.step_exposure(
+			SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.08, zz1000_dd250=-0.25, zz1000_ret1=0.05, micro_bottom_episode=0)
 		)
-		self.assertFalse(d_v03.panic_active)
-		self.assertAlmostEqual(d_v03.target_exposure, 0.0)
+		self.assertFalse(d_v3.panic_active)
+		self.assertAlmostEqual(d_v3.target_exposure, 0.0)
 
 		# 1月回避期即使出现微盘底部也不越权接管
 		d_jan = state.step_exposure(
-			Small3RiskInputs(month=1, nikkei_ret_ma=-0.08, micro_bottom_active=True, micro_bottom_episode=1)
+			SmallCapRiskInputs(month=1, nikkei_ret_ma=-0.08, micro_bottom_active=True, micro_bottom_episode=1)
 		)
 		self.assertFalse(d_jan.panic_active)
 		self.assertAlmostEqual(d_jan.target_exposure, 0.0)
 
 		# 非回避月常规风控为 0 时，微盘底部 episode=1 接管满仓，满 3 日后到期且同一 episode 不重复触发
-		inp = Small3RiskInputs(month=3, nikkei_ret_ma=-0.08, micro_bottom_active=True, micro_bottom_episode=1)
+		inp = SmallCapRiskInputs(month=3, nikkei_ret_ma=-0.08, micro_bottom_active=True, micro_bottom_episode=1)
 		d1 = state.step_exposure(inp)
 		self.assertEqual(d1.mode, "micro_bottom_trigger")
 		self.assertAlmostEqual(d1.target_exposure, 1.0)
@@ -631,9 +631,9 @@ class Small4MicroTimingRulesTest(unittest.TestCase):
 		self.assertAlmostEqual(d5.target_exposure, 0.0)
 
 	def test_micro_bottom_bypass_ramp_jumps_to_full_exposure(self):
-		params = Small3Params(max_daily_add=0.20, micro_bottom_bypass_ramp=True)
-		state = Small3State(params)
-		d = state.step_exposure(Small3RiskInputs(month=3, micro_bottom_active=True, micro_bottom_episode=2))
+		params = SmallCapParams(max_daily_add=0.20, micro_bottom_bypass_ramp=True)
+		state = SmallCapState(params)
+		d = state.step_exposure(SmallCapRiskInputs(month=3, micro_bottom_active=True, micro_bottom_episode=2))
 		self.assertEqual(d.mode, "micro_bottom_boost")
 		self.assertAlmostEqual(d.target_exposure, 1.0)
 
@@ -664,13 +664,13 @@ class Small4MicroTimingRulesTest(unittest.TestCase):
 		from pathlib import Path
 
 		data = make_synthetic_market_data(periods=80)
-		params = Small3Params(tranche_count=5, stock_num=3, pool_num=8, turnover_top_n=3, avoid_months=(), panic_dd_days=20)
+		params = SmallCapParams(tranche_count=5, stock_num=3, pool_num=8, turnover_top_n=3, avoid_months=(), panic_dd_days=20)
 		start = data.close.index[35]
 		end = data.close.index[-1]
 
-		direct = run_small3_panel_backtest(data, start_date=start, end_date=end, params=params)
-		sel = precompute_small3_selection(data, params, start_date=start, end_date=end)
-		cached = run_small3_panel_backtest(
+		direct = run_small_cap_v3_panel_backtest(data, start_date=start, end_date=end, params=params)
+		sel = precompute_small_cap_v3_selection(data, params, start_date=start, end_date=end)
+		cached = run_small_cap_v3_panel_backtest(
 			data, start_date=start, end_date=end, params=params, precomputed_selection=sel
 		)
 		pd.testing.assert_series_equal(direct.nav, cached.nav)
@@ -705,8 +705,8 @@ class Small4MicroTimingRulesTest(unittest.TestCase):
 		self.assertAlmostEqual(float((1.0 + ret_qe).prod()), float(nav_qe.iloc[-1]), places=10)
 
 
-class Small5ShenwanRulesAndPITTest(unittest.TestCase):
-	"""验证 V05 申万宏源质量筛选、价值三因子、行业上限、PIT 财报无修订回填及红利防御防前视。"""
+class SmallCapV5ShenwanRulesAndPITTest(unittest.TestCase):
+	"""验证 V5 申万宏源质量筛选、价值三因子、行业上限、PIT 财报无修订回填及红利防御防前视。"""
 
 	def test_shenwan_quality_filter_two_layers(self):
 		frame = pd.DataFrame(
@@ -737,9 +737,9 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		# 银行剔除 FCF，因此价值分必须显著高于同 EP/DV 但被极端负 FCF 拖累的机械股 IND1
 		self.assertGreater(float(val["BANK"]), float(val["IND1"]))
 
-	def test_industry_cap_enforced_in_score_small3_pool(self):
+	def test_industry_cap_enforced_in_score_small_cap_v3_pool(self):
 		# 10 只股票，前 6 只全为“机械”，stock_num=6, industry_max_pct=0.35 -> 单行业最多 floor(6*0.35)=2 只
-		params = Small3Params(stock_num=6, industry_max_pct=0.35, value_w=0.25)
+		params = SmallCapParams(stock_num=6, industry_max_pct=0.35, value_w=0.25)
 		rows = []
 		for i in range(10):
 			rows.append(
@@ -753,7 +753,7 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 					"industry": "机械" if i < 6 else f"行业{i}",
 				}
 			)
-		picked = score_small3_pool(pd.DataFrame(rows), params)
+		picked = score_small_cap_v3_pool(pd.DataFrame(rows), params)
 		self.assertEqual(len(picked), 6)
 		mech_count = int((picked["industry"] == "机械").sum())
 		self.assertLessEqual(mech_count, 2)
@@ -786,15 +786,15 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		# 修订公告后首个交易日 (2024-06-03) 更新为 -500.0
 		self.assertAlmostEqual(float(panels["profit_ttm"].loc["2024-06-03", sym]), -500.0)
 
-	def test_v05_full_panel_is_invariant_to_future_fundamental_and_dividend_perturbation(self):
-		"""V05（质量+价值+行业上限+红利MA20闲置轮动）对未来财报、估值、行业和红利扰动严格不变。"""
+	def test_v5_full_panel_is_invariant_to_future_fundamental_and_dividend_perturbation(self):
+		"""V5（质量+价值+行业上限+红利MA20闲置轮动）对未来财报、估值、行业和红利扰动严格不变。"""
 		base = make_synthetic_market_data(periods=90)
 		dates = base.close.index
 		cols = base.close.columns
 		cutoff = dates[65]
 		rng = np.random.default_rng(7)
 
-		def _make_fund(scale_after: float = 1.0) -> Small5FundamentalData:
+		def _make_fund(scale_after: float = 1.0) -> SmallCapV5FundamentalData:
 			rng_local = np.random.default_rng(7)
 			n_d, n_c = len(dates), len(cols)
 			after = dates > cutoff
@@ -819,7 +819,7 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 				fcf.loc[after] = -5e8
 				ind.loc[after] = "房地产"
 				div_idx.loc[after] *= 0.2
-			return Small5FundamentalData(
+			return SmallCapV5FundamentalData(
 				profit_ttm=prof,
 				fcf_ttm=fcf,
 				roe_ttm=roe_m,
@@ -833,9 +833,9 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 				metadata={"source": "synthetic"},
 			)
 
-		d_orig = Small3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(1.0)}))
-		d_pert = Small3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(2.0)}))
-		params = Small3Params(
+		d_orig = SmallCapV3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(1.0)}))
+		d_pert = SmallCapV3MarketData(**(base.__dict__ | {"fundamentals": _make_fund(2.0)}))
+		params = SmallCapParams(
 			tranche_count=5,
 			stock_num=4,
 			pool_num=10,
@@ -848,24 +848,24 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 			industry_max_pct=0.50,
 			dividend_idle_mode="ma20",
 		)
-		res_orig = run_small3_panel_backtest(d_orig, start_date=dates[35], end_date=dates[-1], params=params)
-		res_pert = run_small3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
+		res_orig = run_small_cap_v3_panel_backtest(d_orig, start_date=dates[35], end_date=dates[-1], params=params)
+		res_pert = run_small_cap_v3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
 		pd.testing.assert_series_equal(res_orig.nav.loc[:cutoff], res_pert.nav.loc[:cutoff])
 		pd.testing.assert_series_equal(res_orig.daily_returns.loc[:cutoff], res_pert.daily_returns.loc[:cutoff])
 
-	def test_small5_presets_and_v05_arm_registry(self) -> None:
-		from src.strategy.small_cap import small5_c2_params, small5_v03_params
-		from src.utils.small_cap_backtest import build_v05_experiment_arms
+	def test_small_cap_v5_presets_and_v5_arm_registry(self) -> None:
+		from src.strategy.small_cap import small_cap_v5_c2_params, small_cap_v5_v3_params
+		from src.utils.small_cap_backtest import build_v5_experiment_arms
 
-		base = Small3Params()
-		# 默认 Small3Params 必须保持 V03 完全兼容（所有 V04/V05 开关默认关闭）
+		base = SmallCapParams()
+		# 默认 SmallCapParams 必须保持 V3 完全兼容（所有 V4/V5 开关默认关闭）
 		self.assertEqual(base.value_w, 0.0)
 		self.assertEqual(base.industry_max_pct, 1.0)
 		self.assertFalse(base.quality_profit_filter)
 		self.assertFalse(base.quality_shenwan_filter)
 		self.assertEqual(base.dividend_idle_mode, "off")
 
-		s1 = small5_v03_params()
+		s1 = small_cap_v5_v3_params()
 		self.assertEqual(s1.value_w, 0.25)
 		self.assertEqual(s1.industry_max_pct, 0.15)
 		self.assertFalse(s1.quality_profit_filter)
@@ -873,7 +873,7 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		self.assertTrue(s1.market_guard)
 		self.assertEqual(s1.avoid_months, (1, 4))
 
-		s4 = small5_c2_params()
+		s4 = small_cap_v5_c2_params()
 		self.assertEqual(s4.value_w, 0.25)
 		self.assertEqual(s4.industry_max_pct, 0.15)
 		self.assertTrue(s4.micro_timing_enabled)
@@ -881,9 +881,9 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		self.assertFalse(s4.market_guard)
 		self.assertEqual(s4.avoid_months, ())
 
-		arm_ids = [arm.arm_id for arm in build_v05_experiment_arms()]
-		self.assertIn("V05_S1_ValInd_OnV03", arm_ids)
-		self.assertIn("V05_S4_ValInd_OnC2", arm_ids)
+		arm_ids = [arm.arm_id for arm in build_v5_experiment_arms()]
+		self.assertIn("V5_S1_ValInd_OnV3", arm_ids)
+		self.assertIn("V5_S4_ValInd_OnC2", arm_ids)
 
 	def test_v31_vol_low_score_formula_and_panel_equivalence(self) -> None:
 		from src.strategy.small_cap import compute_vol_low_score, compute_vol_low_score_panel
@@ -944,7 +944,7 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 			self.assertAlmostEqual(float(panel.iloc[22, col_idx]), expected, places=12)
 
 	def test_v31_second_stage_filter_keeps_top_24_from_frozen_30_and_scales_weight(self) -> None:
-		from src.strategy.small_cap import small3_v31_params
+		from src.strategy.small_cap import small_cap_v3_1_params
 
 		rows = []
 		for i in range(40):
@@ -960,11 +960,11 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 				}
 			)
 		df = pd.DataFrame(rows)
-		p_v3 = Small3Params(stock_num=30)
-		p_v31 = small3_v31_params(p_v3)
+		p_v3 = SmallCapParams(stock_num=30)
+		p_v31 = small_cap_v3_1_params(p_v3)
 
-		picked_v3 = score_small3_pool(df, p_v3)
-		picked_v31 = score_small3_pool(df, p_v31)
+		picked_v3 = score_small_cap_v3_pool(df, p_v3)
+		picked_v31 = score_small_cap_v3_pool(df, p_v31)
 		self.assertEqual(len(picked_v3), 30)
 		self.assertEqual(len(picked_v31), 24)
 		# V3.1 必须严格是 V3 冻结 30 只的子集（绝不纳入 600030..600039）
@@ -975,15 +975,15 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 
 		# 反向证伪模式：保留最低 24 只（NaN 仍排最后，故保留 600001..600024）
 		p_rev = replace(p_v31, vol_low_keep_highest=False)
-		picked_rev = score_small3_pool(df, p_rev)
+		picked_rev = score_small_cap_v3_pool(df, p_rev)
 		self.assertEqual(set(picked_rev.index), {f"60{i:04d}.SH" for i in range(1, 25)})
 
 		# 缺 vol_low_score 列时直接报错，不静默跳过
 		with self.assertRaises(ValueError):
-			score_small3_pool(df.drop(columns=["vol_low_score"]), p_v31)
+			score_small_cap_v3_pool(df.drop(columns=["vol_low_score"]), p_v31)
 
 		# 5 档满仓单只权重为 1 / 24 / 5 = 0.0083333...
-		state = Small3State(p_v31)
+		state = SmallCapState(p_v31)
 		for _ in range(5):
 			weights = state.update_tranches(picked_v31.index.tolist(), 1.0)
 		self.assertEqual(len(weights), 24)
@@ -991,14 +991,14 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		for w in weights.values():
 			self.assertAlmostEqual(w, 1.0 / 24.0, places=12)
 		# 单份独立标的时单只权重 = 1 / 24 / 5
-		state2 = Small3State(p_v31)
+		state2 = SmallCapState(p_v31)
 		for slot_idx in range(5):
 			slot_codes = [f"S{slot_idx}_{k:02d}.SH" for k in range(24)]
 			w_disjoint = state2.update_tranches(slot_codes, 1.0)
 		self.assertAlmostEqual(next(iter(w_disjoint.values())), 1.0 / 24.0 / 5.0, places=12)
 
 	def test_v31_panel_backtest_is_strictly_causal_under_future_perturbation(self) -> None:
-		from src.strategy.small_cap import small3_v31_params
+		from src.strategy.small_cap import small_cap_v3_1_params
 
 		base = make_synthetic_market_data(periods=90)
 		dates = base.close.index
@@ -1015,7 +1015,7 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		pert_low.loc[after] *= 0.7
 		pert_close.loc[after] *= 0.8
 		pert_pct.loc[after] = -8.0
-		d_pert = Small3MarketData(
+		d_pert = SmallCapV3MarketData(
 			**(
 				base.__dict__
 				| {
@@ -1028,8 +1028,8 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 			)
 		)
 
-		params = small3_v31_params(
-			Small3Params(
+		params = small_cap_v3_1_params(
+			SmallCapParams(
 				tranche_count=5,
 				stock_num=5,
 				pool_num=10,
@@ -1039,19 +1039,19 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 			)
 		)
 		params = replace(params, vol_low_keep_num=4)
-		res_orig = run_small3_panel_backtest(base, start_date=dates[35], end_date=dates[-1], params=params)
-		res_pert = run_small3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
+		res_orig = run_small_cap_v3_panel_backtest(base, start_date=dates[35], end_date=dates[-1], params=params)
+		res_pert = run_small_cap_v3_panel_backtest(d_pert, start_date=dates[35], end_date=dates[-1], params=params)
 		pd.testing.assert_series_equal(res_orig.nav.loc[:cutoff], res_pert.nav.loc[:cutoff])
 		pd.testing.assert_series_equal(res_orig.daily_returns.loc[:cutoff], res_pert.daily_returns.loc[:cutoff])
 
 	def test_v31_presets_and_comparison_registry(self) -> None:
-		from src.strategy.small_cap import small3_v31_params, small5_c2_params, small5_v03_params
+		from src.strategy.small_cap import small_cap_v3_1_params, small_cap_v5_c2_params, small_cap_v5_v3_params
 		from src.utils.small_cap_backtest import build_v31_comparison_arms
 
-		base = Small3Params()
+		base = SmallCapParams()
 		self.assertFalse(base.vol_low_filter_enabled)
 
-		v31 = small3_v31_params()
+		v31 = small_cap_v3_1_params()
 		self.assertTrue(v31.vol_low_filter_enabled)
 		self.assertEqual(v31.stock_num, 30)
 		self.assertEqual(v31.vol_low_keep_num, 24)
@@ -1061,24 +1061,24 @@ class Small5ShenwanRulesAndPITTest(unittest.TestCase):
 		self.assertEqual(v31.avoid_months, (1, 4))
 		self.assertTrue(v31.panic_enabled)
 
-		v5_s1_v31 = small3_v31_params(small5_v03_params())
+		v5_s1_v31 = small_cap_v3_1_params(small_cap_v5_v3_params())
 		self.assertEqual(v5_s1_v31.value_w, 0.25)
 		self.assertEqual(v5_s1_v31.industry_max_pct, 0.15)
 		self.assertTrue(v5_s1_v31.vol_low_filter_enabled)
 
-		v5_s4_v31 = small3_v31_params(small5_c2_params())
+		v5_s4_v31 = small_cap_v3_1_params(small_cap_v5_c2_params())
 		self.assertTrue(v5_s4_v31.micro_timing_enabled)
 		self.assertTrue(v5_s4_v31.vol_low_filter_enabled)
 
 		arm_ids = [arm.arm_id for arm in build_v31_comparison_arms()]
 		for expected_id in (
-			"V03_Base",
+			"V3_Base",
 			"V31_VolLow24",
-			"V03_Top24_NoVolLow",
+			"V3_Top24_NoVolLow",
 			"V31_Reverse24_Falsify",
-			"V04_C2_V31",
-			"V05_S1_V31",
-			"V05_S4_V31",
+			"V4_C2_V31",
+			"V5_S1_V31",
+			"V5_S4_V31",
 		):
 			self.assertIn(expected_id, arm_ids)
 

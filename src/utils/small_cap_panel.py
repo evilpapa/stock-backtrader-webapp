@@ -1,4 +1,4 @@
-"""Small3 (V03) 全市场面板数据装配、T-1 风控因子计算与日频回测引擎。
+"""Small Cap V3 全市场面板数据装配、T-1 风控因子计算与日频回测引擎。
 
 复用仓库已有本地全市场日频面板（``data/micro_cap_timing_plus/raw/`` 与 ``reference/``），
 并通过 DataHub 获取并缓存日经 225 ETF（默认 ``513520.SH``）。
@@ -22,21 +22,21 @@ from src.strategy.micro_cap_timing_plus import (
 	compute_signals,
 )
 from src.strategy.small_cap import (
-	Small3Params,
-	Small3RiskInputs,
-	Small3State,
+	SmallCapParams,
+	SmallCapRiskInputs,
+	SmallCapState,
 	apply_shenwan_quality_filter,
 	check_stock_take_profit,
 	compute_rsrs_slope,
 	compute_shenwan_value_score,
 	compute_vol_low_score_panel,
-	score_small3_pool,
+	score_small_cap_v3_pool,
 )
 from src.strategy_evaluation import BacktestEvaluation, drawdown_from_nav, evaluate_returns
 from src.utils.commission import ChinaStockCommission
 from src.utils.free_cash_flow_data import DATA_DIR as DEFAULT_FCF_DATA_DIR
 from src.utils.micro_cap_data import build_factors, build_micro_index, select_constituents
-from src.utils.small_cap_fundamentals import Small5FundamentalData, load_small5_fundamental_data
+from src.utils.small_cap_fundamentals import SmallCapV5FundamentalData, load_small_cap_v5_fundamental_data
 
 DEFAULT_RAW_DATA_DIR = Path("data") / "micro_cap_timing_plus"
 DEFAULT_SMALL_CAP_DATA_DIR = Path("data") / "small_cap"
@@ -45,7 +45,7 @@ _CHINEXT_20PCT_START = pd.Timestamp("2020-08-24")
 
 
 @dataclass(frozen=True, slots=True)
-class Small3CostConfig:
+class SmallCapV3CostConfig:
 	"""回测成交成本、滑点与交易约束配置。"""
 
 	commission_rate: float = float(ChinaStockCommission.params.commission)
@@ -58,8 +58,8 @@ class Small3CostConfig:
 
 
 @dataclass(frozen=True)
-class Small3MarketData:
-	"""全市场 Small3 面板输入容器（所有矩阵按交易日升序对齐）。"""
+class SmallCapV3MarketData:
+	"""全市场 Small Cap V3 面板输入容器（所有矩阵按交易日升序对齐）。"""
 
 	close: pd.DataFrame
 	high: pd.DataFrame
@@ -78,12 +78,12 @@ class Small3MarketData:
 	open_price: pd.DataFrame | None = None
 	main_net: pd.DataFrame | None = None
 	zz2000: pd.Series | None = None
-	fundamentals: Small5FundamentalData | None = None
+	fundamentals: SmallCapV5FundamentalData | None = None
 
 
 @dataclass(frozen=True)
-class Small3PanelResult:
-	"""全市场 Small3 面板回测产物。"""
+class SmallCapV3PanelResult:
+	"""全市场 Small Cap V3 面板回测产物。"""
 
 	daily_returns: pd.Series
 	nav: pd.Series
@@ -99,7 +99,7 @@ class Small3PanelResult:
 	panic_trigger_dates: list[str]
 	panic_active_days: int
 	take_profit_count: int
-	final_state: Small3State | None = None
+	final_state: SmallCapState | None = None
 
 
 def _load_daily_api(api: str, columns: list[str], raw_dir: Path, start_tag: str | None = None) -> pd.DataFrame:
@@ -161,7 +161,7 @@ def load_or_fetch_nikkei_close(
 	return series, meta
 
 
-def load_small3_market_data(
+def load_small_cap_v3_market_data(
 	*,
 	raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
 	small_cap_data_dir: Path = DEFAULT_SMALL_CAP_DATA_DIR,
@@ -172,8 +172,8 @@ def load_small3_market_data(
 	refresh_nikkei: bool = False,
 	include_micro_timing: bool = False,
 	include_fundamentals: bool = False,
-) -> Small3MarketData:
-	"""装配全市场 Small3/Small4/Small5 面板（默认从 2018-01-01 起加载以覆盖 250 日预热）。"""
+) -> SmallCapV3MarketData:
+	"""装配全市场 Small Cap V3 / V4 / V5 面板（默认从 2018-01-01 起加载以覆盖 250 日预热）。"""
 	raw = raw_data_dir / "raw"
 	ref = raw_data_dir / "reference"
 	start_tag = pd.Timestamp(load_start).strftime("%Y%m%d")
@@ -249,7 +249,7 @@ def load_small3_market_data(
 			refresh=refresh_nikkei,
 		)
 
-	fundamentals: Small5FundamentalData | None = None
+	fundamentals: SmallCapV5FundamentalData | None = None
 	fund_meta: dict[str, Any] = {}
 	if include_fundamentals:
 		basic["dv_eff"] = pd.to_numeric(basic["dv_ttm"], errors="coerce").combine_first(
@@ -257,7 +257,7 @@ def load_small3_market_data(
 		)
 		pe_ttm_df = _pivot(basic, "pe_ttm").reindex(index=dates, columns=cols)
 		dv_ttm_df = _pivot(basic, "dv_eff").reindex(index=dates, columns=cols)
-		fundamentals = load_small5_fundamental_data(
+		fundamentals = load_small_cap_v5_fundamental_data(
 			dates,
 			cols,
 			raw_data_dir=raw_data_dir,
@@ -268,7 +268,7 @@ def load_small3_market_data(
 		)
 		fund_meta = {"fundamentals": fundamentals.metadata}
 
-	return Small3MarketData(
+	return SmallCapV3MarketData(
 		close=close,
 		high=high,
 		low=low,
@@ -351,8 +351,8 @@ def _compute_adjusted_ohlc(
 
 
 def compute_market_risk_table(
-	data: Small3MarketData,
-	params: Small3Params,
+	data: SmallCapV3MarketData,
+	params: SmallCapParams,
 	*,
 	adj_close: pd.DataFrame | None = None,
 	is_limit_up: pd.DataFrame | None = None,
@@ -428,7 +428,7 @@ def compute_market_risk_table(
 
 
 def compute_micro_timing_signals(
-	data: Small3MarketData,
+	data: SmallCapV3MarketData,
 	*,
 	timing_params: MicroCapTimingParams | None = None,
 	size: int = 400,
@@ -467,7 +467,7 @@ def compute_micro_timing_signals(
 
 
 def compute_micro_timing_table(
-	data: Small3MarketData,
+	data: SmallCapV3MarketData,
 	*,
 	timing_params: MicroCapTimingParams | None = None,
 	size: int = 400,
@@ -511,9 +511,9 @@ def _main_board_mask(columns: pd.Index) -> np.ndarray:
 	)
 
 
-def precompute_small3_selection(
-	data: Small3MarketData,
-	params: Small3Params,
+def precompute_small_cap_v3_selection(
+	data: SmallCapV3MarketData,
+	params: SmallCapParams,
 	*,
 	start_date: str | pd.Timestamp = "2019-06-25",
 	end_date: str | pd.Timestamp | None = None,
@@ -576,7 +576,7 @@ def precompute_small3_selection(
 		vol_low_arr = None
 	if use_fund:
 		if data.fundamentals is None:
-			raise ValueError("启用 V05 质量/价值/行业约束需要包含 fundamentals 面板；请使用 include_fundamentals=True 加载")
+			raise ValueError("启用 V5 质量/价值/行业约束需要包含 fundamentals 面板；请使用 include_fundamentals=True 加载")
 		fund = data.fundamentals
 		profit_arr = fund.profit_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
 		fcf_arr = fund.fcf_ttm.reindex(index=dates, columns=cols).to_numpy(dtype=float)
@@ -689,26 +689,26 @@ def precompute_small3_selection(
 					row_item["vol_low_score"] = float(vol_low_arr[prev_i, s_idx])
 				rows.append(row_item)
 		if rows:
-			scored = score_small3_pool(pd.DataFrame(rows), params)
+			scored = score_small_cap_v3_pool(pd.DataFrame(rows), params)
 			selection_by_pos[int(pos_i)] = (scored.index.tolist(), scored["score"].to_dict(), pool_ret)
 		else:
 			selection_by_pos[int(pos_i)] = ([], {}, pool_ret)
 	return selection_by_pos
 
 
-def run_small3_panel_backtest(
-	data: Small3MarketData,
+def run_small_cap_v3_panel_backtest(
+	data: SmallCapV3MarketData,
 	*,
 	start_date: str | pd.Timestamp = "2019-06-25",
 	end_date: str | pd.Timestamp | None = None,
 	initial_cash: float = 1_000_000.0,
-	params: Small3Params | None = None,
-	cost_config: Small3CostConfig | None = None,
+	params: SmallCapParams | None = None,
+	cost_config: SmallCapV3CostConfig | None = None,
 	precomputed_risk: pd.DataFrame | None = None,
 	precomputed_micro_timing: pd.DataFrame | None = None,
 	precomputed_selection: dict[int, tuple[list[str], dict[str, float], float | None]] | None = None,
-) -> Small3PanelResult:
-	"""在全市场日频面板上运行严格无前视的 Small3 (V03) 回测。
+) -> SmallCapV3PanelResult:
+	"""在全市场日频面板上运行严格无前视的 Small Cap V3 回测。
 
 	因果时序约定：
 	- 第 ``t`` 日的选股池、四因子打分、五道常规风控与恐慌层仅读取 ``t-1`` 及更早的收盘数据。
@@ -717,8 +717,8 @@ def run_small3_panel_backtest(
 	- 第 ``t`` 日 14:55 调仓以第 ``t`` 日收盘价撮合，受停牌/涨跌停交易约束与佣金/印花税/滑点扣减。
 	- 第 ``t`` 日 15:01 按收盘净资产更新账户峰值，供 ``t+1`` 日小盘回撤风控使用。
 	"""
-	p = params or Small3Params()
-	costs = cost_config or Small3CostConfig()
+	p = params or SmallCapParams()
+	costs = cost_config or SmallCapV3CostConfig()
 
 	dates = data.close.index
 	cols = data.close.columns
@@ -742,7 +742,7 @@ def run_small3_panel_backtest(
 	selection_map = (
 		precomputed_selection
 		if precomputed_selection is not None
-		else precompute_small3_selection(
+		else precompute_small_cap_v3_selection(
 			data,
 			p,
 			start_date=start_date,
@@ -765,7 +765,7 @@ def run_small3_panel_backtest(
 	if sim_indices.size == 0:
 		raise ValueError(f"回测区间 [{start_ts.date()}, {end_ts.date()}] 内无交易日")
 
-	state = Small3State(p)
+	state = SmallCapState(p)
 	cash = float(initial_cash)
 	dividend_val = 0.0
 	# positions: stock_idx -> current market value (yuan)
@@ -775,7 +775,7 @@ def run_small3_panel_backtest(
 	use_div_idle = p.dividend_idle_mode != "off"
 	if use_div_idle:
 		if data.fundamentals is None or data.fundamentals.dividend_index is None:
-			raise ValueError("启用 V05 红利防御轮动需要加载 fundamentals.dividend_index (H00922.CSI)")
+			raise ValueError("启用 V5 红利防御轮动需要加载 fundamentals.dividend_index (H00922.CSI)")
 		div_close_s = data.fundamentals.dividend_index.reindex(dates).ffill()
 		div_close_arr = div_close_s.to_numpy(dtype=float)
 		div_ret_arr = div_close_s.pct_change().fillna(0.0).to_numpy(dtype=float)
@@ -860,7 +860,7 @@ def run_small3_panel_backtest(
 		# 3. 严格基于 T-1 收盘数据读取选股硬过滤 + 四因子打分结果
 		selected, scores, pool_ret = selection_map.get(int(pos_i), ([], {}, None))
 
-		# 4. 严格基于 T-1 收盘数据评估五道常规风控 + V04 微盘择时 + 恐慌层 + 加仓限速
+		# 4. 严格基于 T-1 收盘数据评估五道常规风控 + V4 微盘择时 + 恐慌层 + 加仓限速
 		prev_risk = risk_table.iloc[prev_i]
 		micro_pos_prev: float | None = None
 		micro_bottom_active_prev = False
@@ -879,7 +879,7 @@ def run_small3_panel_backtest(
 				micro_top_active_prev = bool(prev_micro["micro_top_active"])
 			if pd.notna(prev_micro.get("micro_regime")):
 				micro_regime_prev = str(prev_micro["micro_regime"])
-		risk_inputs = Small3RiskInputs(
+		risk_inputs = SmallCapRiskInputs(
 			month=int(day.month),
 			nhnl_ma=float(prev_risk["nhnl_ma8"]) if pd.notna(prev_risk["nhnl_ma8"]) else None,
 			zz1000_rel_hs300=float(prev_risk["zz1000_rel_hs300"]) if pd.notna(prev_risk["zz1000_rel_hs300"]) else None,
@@ -1092,7 +1092,7 @@ def run_small3_panel_backtest(
 	drawdown = drawdown_from_nav(nav)
 	evaluation = evaluate_returns(daily_returns)
 
-	return Small3PanelResult(
+	return SmallCapV3PanelResult(
 		daily_returns=daily_returns,
 		nav=nav,
 		drawdown=drawdown,

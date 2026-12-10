@@ -27,7 +27,7 @@ class StockUniverseSnapshot:
     )
 
     def market_cap_column(self, *, prefer_total: bool = True) -> str:
-        """返回可用的市值列：Small3 优先总市值，兼容仅含流通市值的历史快照。"""
+        """返回可用的市值列：Small Cap V3 优先总市值，兼容仅含流通市值的历史快照。"""
         columns = set(self.stocks.columns)
         if prefer_total and "total_market_cap" in columns:
             values = pd.to_numeric(self.stocks["total_market_cap"], errors="coerce")
@@ -57,7 +57,7 @@ class StockUniverseSnapshot:
         min_price: float | None = None,
         cap_basis: str = "total",
     ) -> list[str]:
-        """应用 Small3/Small2 的基础股票池过滤规则。市值单位为亿元。"""
+        """应用 Small Cap V3 的基础股票池过滤规则。市值单位为亿元。"""
         frame = self.stocks.copy()
         missing = set(self.BASE_REQUIRED_COLUMNS).difference(frame.columns)
         if missing:
@@ -151,7 +151,7 @@ class DatahubUniverseClient:
         sector_name: str = "沪深A股",
         codes: list[str] | None = None,
     ) -> StockUniverseSnapshot:
-        """构建 Small3/Small2 所需快照；总市值与流通市值均以亿元表示。
+        """构建 Small Cap V3 所需快照；总市值与流通市值均以亿元表示。
 
         ``codes`` 用于冒烟测试或分批构建缓存；省略时读取完整板块股票池。
         """

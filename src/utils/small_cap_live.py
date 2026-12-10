@@ -1,14 +1,14 @@
-"""Small5 (V05) 双引擎组合 V05_Blend50_QE(S1+S4) 的每日增量同步、因果信号生成与模拟/实盘执行服务。
+"""Small Cap V5 双引擎组合 V5_Blend50_QE(S1+S4) 的每日增量同步、因果信号生成与模拟/实盘执行服务。
 
 核心架构原则：
-1. 单一权威实现（Single Source of Truth）：直接复用 ``small5_v03_params()``、
-   ``small5_c2_params()``、``compute_market_risk_table()``、``compute_micro_timing_table()``、
-   ``precompute_small3_selection()``、``run_small3_panel_backtest()`` 与 ``blend_sleeve_returns()``，
+1. 单一权威实现（Single Source of Truth）：直接复用 ``small_cap_v5_v3_params()``、
+   ``small_cap_v5_c2_params()``、``compute_market_risk_table()``、``compute_micro_timing_table()``、
+   ``precompute_small_cap_v3_selection()``、``run_small_cap_v3_panel_backtest()`` 与 ``blend_sleeve_returns()``，
    不重写第二套选股或风控公式。
-2. 合并单钱包执行：因 ``V05_S1`` 与 ``V05_S4`` 共用完全相同的每日 30 只选股，仅暴露度与择时机制不同，
+2. 合并单钱包执行：因 ``V5_S1`` 与 ``V5_S4`` 共用完全相同的每日 30 只选股，仅暴露度与择时机制不同，
    在 100 万元模拟起点下将双引擎按季调虚拟净值权重 ``(w_s1, w_s4)`` 合并为单一目标权重向量
    ``W_blend = w_s1 * W_s1 + w_s4 * W_s4``，进入公共 ``PortfolioLedger`` 单个策略钱包
-   ``small_cap_v05_blend50``，避免双账本对敲与 50 万元级最低 5 元佣金放大。
+   ``small_cap_v5_blend50``，避免双账本对敲与 50 万元级最低 5 元佣金放大。
 3. 严格因果与失败关闭（Fail-Closed）：仅使用交易所真实日历，T 日执行目标严格基于 ``T-1`` 收盘数据；
    任意核心数据源未覆盖 ``signal_date`` 时立即抛出异常，绝不用过期数据生成交易信号。
 """
@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 import json
 from pathlib import Path
+import sqlite3
 import time as time_mod
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -36,10 +37,10 @@ from src.datahub.retry import retry_provider_query
 from src.execution_targets import TargetPortfolio, iso_day, write_targets
 from src.strategy.micro_cap_timing_plus import MicroCapTimingParams
 from src.strategy.small_cap import (
-	Small3Params,
-	Small3RiskInputs,
-	small5_c2_params,
-	small5_v03_params,
+	SmallCapParams,
+	SmallCapRiskInputs,
+	small_cap_v5_c2_params,
+	small_cap_v5_v3_params,
 )
 from src.trading.execution import ExecutionEngine
 from src.trading.market import live_quotes
@@ -51,19 +52,23 @@ from src.utils.small_cap_panel import (
 	DEFAULT_NIKKEI_CODE,
 	DEFAULT_RAW_DATA_DIR,
 	DEFAULT_SMALL_CAP_DATA_DIR,
-	Small3CostConfig,
-	Small3MarketData,
+	SmallCapV3CostConfig,
+	SmallCapV3MarketData,
 	compute_market_risk_table,
 	compute_micro_timing_signals,
 	compute_micro_timing_table,
 	load_or_fetch_nikkei_close,
-	load_small3_market_data,
-	precompute_small3_selection,
-	run_small3_panel_backtest,
+	load_small_cap_v3_market_data,
+	precompute_small_cap_v3_selection,
+	run_small_cap_v3_panel_backtest,
 )
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
-STRATEGY_ID = "small_cap_v05_blend50"
+STRATEGY_ID = "small_cap_v5_blend50"
+# 历史命名（Small5 / V05 时期）遗留的策略 ID，仅用于一次性身份迁移与失败关闭检查。
+LEGACY_STRATEGY_IDS = ("small_cap_v05_blend50",)
+# 含 ``strategy`` 列的公共账本表；迁移时统一改写为新策略 ID。
+LEDGER_STRATEGY_TABLES = ("wallets", "positions", "batches", "orders", "adjustments")
 DEFAULT_SIM_ACCOUNT_ID = "99021736"
 DEFAULT_SIM_CAPITAL = 1_000_000.0
 DEFAULT_LEDGER_PATH = Path("data") / "trading" / "portfolios.sqlite"
@@ -77,8 +82,8 @@ RETRY_DELAYS = (2, 5, 8, 11, 14)
 
 
 @dataclass(frozen=True)
-class V05DailySignalResult:
-	"""单日 V05_Blend50_QE(S1+S4) 因果交易信号与完整诊断。"""
+class V5DailySignalResult:
+	"""单日 V5_Blend50_QE(S1+S4) 因果交易信号与完整诊断。"""
 
 	strategy_id: str
 	signal_date: str
@@ -172,7 +177,7 @@ def _latest_partition_tag(directory: Path) -> str | None:
 	return max(tags) if tags else None
 
 
-def sync_v05_daily_data(
+def sync_v5_daily_data(
 	signal_date: str | date | pd.Timestamp,
 	*,
 	raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
@@ -183,7 +188,7 @@ def sync_v05_daily_data(
 	backfill_lookback_days: int = 120,
 	client: DataHubClient | None = None,
 ) -> dict[str, Any]:
-	"""增量同步 V05 所需全市场日频、参考指数与日经 ETF 数据至 ``signal_date``，并做完整性强校验。"""
+	"""增量同步 V5 所需全市场日频、参考指数与日经 ETF 数据至 ``signal_date``，并做完整性强校验。"""
 	sig_iso = _to_iso_day(signal_date)
 	sig_ts = pd.Timestamp(sig_iso).normalize()
 	sig_tag = sig_ts.strftime("%Y%m%d")
@@ -333,8 +338,8 @@ def sync_v05_daily_data(
 	}
 
 
-def _validate_signal_freshness(data: Small3MarketData, signal_ts: pd.Timestamp) -> dict[str, str]:
-	"""严格失败关闭校验：所有 V05 所需输入面板必须覆盖到 ``signal_ts``。"""
+def _validate_signal_freshness(data: SmallCapV3MarketData, signal_ts: pd.Timestamp) -> dict[str, str]:
+	"""严格失败关闭校验：所有 V5 所需输入面板必须覆盖到 ``signal_ts``。"""
 	checks: dict[str, pd.Timestamp | None] = {
 		"daily_close": data.close.index.max() if not data.close.empty else None,
 		"total_mv": data.total_mv_yi.dropna(how="all").index.max() if not data.total_mv_yi.empty else None,
@@ -345,7 +350,7 @@ def _validate_signal_freshness(data: Small3MarketData, signal_ts: pd.Timestamp) 
 		"nikkei": data.nikkei.dropna().index.max() if data.nikkei is not None and not data.nikkei.empty else None,
 	}
 	if data.fundamentals is None:
-		raise ValueError("V05 信号生成缺少 fundamentals 面板（请启用 include_fundamentals=True）")
+		raise ValueError("V5 信号生成缺少 fundamentals 面板（请启用 include_fundamentals=True）")
 	checks["pe_ttm"] = data.fundamentals.pe_ttm.dropna(how="all").index.max()
 	checks["dv_ttm"] = data.fundamentals.dv_ttm.dropna(how="all").index.max()
 	checks["fcf_ttm"] = data.fundamentals.fcf_ttm.dropna(how="all").index.max()
@@ -362,7 +367,7 @@ def _validate_signal_freshness(data: Small3MarketData, signal_ts: pd.Timestamp) 
 		if norm < signal_ts:
 			stale.append(f"{name}={freshness[name]}<{signal_ts.strftime('%Y-%m-%d')}")
 	if stale:
-		raise ValueError(f"V05 面板数据未覆盖 signal_date={signal_ts.strftime('%Y-%m-%d')}: {', '.join(stale)}")
+		raise ValueError(f"V5 面板数据未覆盖 signal_date={signal_ts.strftime('%Y-%m-%d')}: {', '.join(stale)}")
 	if signal_ts not in data.close.index:
 		raise ValueError(f"行情面板中不存在 signal_date={signal_ts.strftime('%Y-%m-%d')}")
 	return freshness
@@ -393,23 +398,23 @@ def _compute_qe_sleeve_weights(
 	return float(log["weight_a"].iloc[-1]), float(log["weight_b"].iloc[-1]), False
 
 
-def generate_v05_blend50_daily_signal(
-	data: Small3MarketData,
+def generate_v5_blend50_daily_signal(
+	data: SmallCapV3MarketData,
 	*,
 	signal_date: str | date | pd.Timestamp,
 	trade_date: str | date | pd.Timestamp,
 	launch_date: str | date | pd.Timestamp | None = None,
 	warmup_start: str | date | pd.Timestamp | None = None,
-	params_s1: Small3Params | None = None,
-	params_s4: Small3Params | None = None,
+	params_s1: SmallCapParams | None = None,
+	params_s4: SmallCapParams | None = None,
 	timing_params: MicroCapTimingParams | None = None,
-	cost_config: Small3CostConfig | None = None,
+	cost_config: SmallCapV3CostConfig | None = None,
 	weight_s1: float = 0.50,
 	micro_size: int = 400,
 	micro_min_listed_days: int = 60,
 	strategy_id: str = STRATEGY_ID,
-) -> V05DailySignalResult:
-	"""基于严格 ``signal_date (T-1)`` 收盘数据生成 ``trade_date (T)`` 盘前可执行的 V05_Blend50_QE 目标权重。"""
+) -> V5DailySignalResult:
+	"""基于严格 ``signal_date (T-1)`` 收盘数据生成 ``trade_date (T)`` 盘前可执行的 V5_Blend50_QE 目标权重。"""
 	sig_iso = _to_iso_day(signal_date)
 	trd_iso = _to_iso_day(trade_date)
 	sig_ts = pd.Timestamp(sig_iso).normalize()
@@ -439,7 +444,7 @@ def generate_v05_blend50_daily_signal(
 		dividend_index=fund.dividend_index.loc[fund.dividend_index.index <= sig_ts] if fund.dividend_index is not None else None,
 		metadata=dict(fund.metadata),
 	)
-	cut_data = Small3MarketData(
+	cut_data = SmallCapV3MarketData(
 		close=data.close.loc[cut_dates],
 		high=data.high.loc[cut_dates],
 		low=data.low.loc[cut_dates],
@@ -460,10 +465,10 @@ def generate_v05_blend50_daily_signal(
 		fundamentals=cut_fund,
 	)
 
-	p_s1 = params_s1 or small5_v03_params()
-	p_s4 = params_s4 or small5_c2_params()
+	p_s1 = params_s1 or small_cap_v5_v3_params()
+	p_s4 = params_s4 or small_cap_v5_c2_params()
 	tp = timing_params or MicroCapTimingParams()
-	costs = cost_config or Small3CostConfig()
+	costs = cost_config or SmallCapV3CostConfig()
 
 	if warmup_start is not None:
 		warm_ts = pd.Timestamp(_to_iso_day(warmup_start)).normalize()
@@ -490,14 +495,14 @@ def generate_v05_blend50_daily_signal(
 	)
 
 	# 预计算选股并额外产出 next_pos = signal_idx + 1（严格读取 prev_i = signal_idx，即 T-1 收盘）
-	selection_map = precompute_small3_selection(
+	selection_map = precompute_small_cap_v3_selection(
 		cut_data,
 		p_s1,
 		start_date=warm_ts,
 		end_date=sig_ts,
 		include_next_day=True,
 	)
-	res_s1 = run_small3_panel_backtest(
+	res_s1 = run_small_cap_v3_panel_backtest(
 		cut_data,
 		start_date=warm_ts,
 		end_date=sig_ts,
@@ -508,7 +513,7 @@ def generate_v05_blend50_daily_signal(
 		precomputed_micro_timing=micro_table,
 		precomputed_selection=selection_map,
 	)
-	res_s4 = run_small3_panel_backtest(
+	res_s4 = run_small_cap_v3_panel_backtest(
 		cut_data,
 		start_date=warm_ts,
 		end_date=sig_ts,
@@ -532,8 +537,8 @@ def generate_v05_blend50_daily_signal(
 	micro_top = bool(sig_micro["micro_top_active"]) if pd.notna(sig_micro.get("micro_top_active")) else False
 	micro_regime = str(sig_micro["micro_regime"]) if pd.notna(sig_micro.get("micro_regime")) else ""
 
-	def _build_inputs(state_dd: float) -> Small3RiskInputs:
-		return Small3RiskInputs(
+	def _build_inputs(state_dd: float) -> SmallCapRiskInputs:
+		return SmallCapRiskInputs(
 			month=int(trd_ts.month),
 			nhnl_ma=float(sig_risk["nhnl_ma8"]) if pd.notna(sig_risk["nhnl_ma8"]) else None,
 			zz1000_rel_hs300=float(sig_risk["zz1000_rel_hs300"]) if pd.notna(sig_risk["zz1000_rel_hs300"]) else None,
@@ -579,7 +584,7 @@ def generate_v05_blend50_daily_signal(
 		merged = {k: v * scale for k, v in merged.items()}
 		total_w = sum(merged.values())
 
-	return V05DailySignalResult(
+	return V5DailySignalResult(
 		strategy_id=strategy_id,
 		signal_date=sig_iso,
 		trade_date=trd_iso,
@@ -603,7 +608,7 @@ def generate_v05_blend50_daily_signal(
 	)
 
 
-def write_v05_signal_artifacts(result: V05DailySignalResult, state_dir: Path = DEFAULT_STATE_DIR) -> dict[str, str]:
+def write_v5_signal_artifacts(result: V5DailySignalResult, state_dir: Path = DEFAULT_STATE_DIR) -> dict[str, str]:
 	"""原子写出当日目标文件、最新目标指针、诊断 JSON 与持久化启动配置。"""
 	state_dir = Path(state_dir)
 	state_dir.mkdir(parents=True, exist_ok=True)
@@ -637,6 +642,78 @@ def write_v05_signal_artifacts(result: V05DailySignalResult, state_dir: Path = D
 	}
 
 
+def pending_legacy_strategy_ids(
+	*,
+	account_id: str = DEFAULT_SIM_ACCOUNT_ID,
+	strategy_id: str = STRATEGY_ID,
+	ledger_path: Path = DEFAULT_LEDGER_PATH,
+) -> list[str]:
+	"""返回账本中仍以历史命名存在的策略 ID（新 ID 已存在时不算待迁移）。"""
+	ledger_path = Path(ledger_path)
+	if not ledger_path.is_file():
+		return []
+	with closing(sqlite3.connect(f"{ledger_path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+		tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+		if "wallets" not in tables:
+			return []
+		existing = {row[0] for row in connection.execute("SELECT strategy FROM wallets WHERE account = ?", (account_id,))}
+	if strategy_id in existing:
+		return []
+	return [legacy for legacy in LEGACY_STRATEGY_IDS if legacy in existing]
+
+
+def migrate_legacy_strategy_identity(
+	*,
+	account_id: str = DEFAULT_SIM_ACCOUNT_ID,
+	strategy_id: str = STRATEGY_ID,
+	ledger_path: Path = DEFAULT_LEDGER_PATH,
+	state_dir: Path = DEFAULT_STATE_DIR,
+) -> dict[str, Any]:
+	"""把历史 ``small_cap_v05_blend50`` 命名幂等地对齐到 ``small_cap_v5_blend50``。
+
+	同时改写公共账本（钱包/持仓/批次/委托/调整）与 ``state.json`` 中的策略 ID，
+	避免统一命名后旧账本被当成空仓重建。幂等：重复调用不产生任何变化。
+	"""
+	ledger_path = Path(ledger_path)
+	state_dir = Path(state_dir)
+	report: dict[str, Any] = {"strategy_id": strategy_id, "account_id": account_id, "ledger_rows": {}, "state_json": "absent"}
+
+	if ledger_path.is_file():
+		with closing(sqlite3.connect(ledger_path)) as connection, connection:
+			tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+			existing = (
+				{row[0] for row in connection.execute("SELECT strategy FROM wallets WHERE account = ?", (account_id,))}
+				if "wallets" in tables else set()
+			)
+			for legacy in LEGACY_STRATEGY_IDS:
+				if legacy not in existing:
+					continue
+				if strategy_id in existing:
+					raise RuntimeError(f"账本中同时存在 {legacy!r} 与 {strategy_id!r}，请人工确认后再迁移")
+				for table in LEDGER_STRATEGY_TABLES:
+					if table not in tables:
+						continue
+					cursor = connection.execute(
+						f"UPDATE {table} SET strategy = ? WHERE strategy = ? AND account = ?",
+						(strategy_id, legacy, account_id),
+					)
+					report["ledger_rows"][table] = cursor.rowcount
+				existing = (existing - {legacy}) | {strategy_id}
+
+	state_path = state_dir / "state.json"
+	if state_path.is_file():
+		state = json.loads(state_path.read_text(encoding="utf-8"))
+		if state.get("strategy_id") in LEGACY_STRATEGY_IDS:
+			state["strategy_id"] = strategy_id
+			with atomic_file(state_path) as staged:
+				staged.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+			report["state_json"] = "migrated"
+		else:
+			report["state_json"] = "already_current"
+
+	return report
+
+
 def load_or_init_launch_date(state_dir: Path, fallback_trade_date: str) -> str:
 	"""读取已记录的模拟盘起点日期；首次启动时使用 ``fallback_trade_date``。"""
 	state_path = Path(state_dir) / "state.json"
@@ -647,7 +724,7 @@ def load_or_init_launch_date(state_dir: Path, fallback_trade_date: str) -> str:
 	return iso_day(fallback_trade_date)
 
 
-def execute_v05_rebalance_session(
+def execute_v5_rebalance_session(
 	engine: ExecutionEngine,
 	quote_fetcher: Callable[[set[str], datetime], dict[str, Any]],
 	*,
@@ -690,7 +767,7 @@ def execute_v05_rebalance_session(
 	return result, last_quotes
 
 
-def cleanup_v05_unfilled_orders(
+def cleanup_v5_unfilled_orders(
 	engine: ExecutionEngine,
 	*,
 	cancel_unfilled: bool = False,
@@ -726,7 +803,7 @@ def cleanup_v05_unfilled_orders(
 	}
 
 
-def export_v05_run_snapshot(
+def export_v5_run_snapshot(
 	output_dir: Path,
 	engine: ExecutionEngine,
 	quotes: dict[str, Any],
@@ -778,7 +855,7 @@ def export_v05_run_snapshot(
 	return summary
 
 
-def prepare_v05_daily_pipeline(
+def prepare_v5_daily_pipeline(
 	*,
 	trade_date: str | date | pd.Timestamp | None = None,
 	state_dir: Path = DEFAULT_STATE_DIR,
@@ -790,7 +867,7 @@ def prepare_v05_daily_pipeline(
 	launch_date: str | None = None,
 	strategy_id: str = STRATEGY_ID,
 ) -> dict[str, Any]:
-	"""盘前一键流水线：校验交易所日历 → 增量同步数据 → 生成并原子落盘当日 V05_Blend50_QE 目标。"""
+	"""盘前一键流水线：校验交易所日历 → 增量同步数据 → 生成并原子落盘当日 V5_Blend50_QE 目标。"""
 	target_day = _to_iso_day(trade_date) if trade_date is not None else datetime.now(SHANGHAI).date().isoformat()
 	token = resolve_tushare_token(dotenv_path=Path(".env"))
 	if not token:
@@ -801,7 +878,7 @@ def prepare_v05_daily_pipeline(
 			return {"status": "non_trading_day", "trade_date": trade_day}
 		sync_info: dict[str, Any] | None = None
 		if not skip_sync:
-			sync_info = sync_v05_daily_data(
+			sync_info = sync_v5_daily_data(
 				signal_day,
 				raw_data_dir=raw_data_dir,
 				small_cap_data_dir=small_cap_data_dir,
@@ -814,7 +891,7 @@ def prepare_v05_daily_pipeline(
 	load_start_ts = min(sig_ts - pd.Timedelta(days=560), pd.Timestamp(effective_launch) - pd.Timedelta(days=400))
 	load_start = max(load_start_ts, pd.Timestamp("2018-01-01")).strftime("%Y-%m-%d")
 
-	market_data = load_small3_market_data(
+	market_data = load_small_cap_v3_market_data(
 		raw_data_dir=raw_data_dir,
 		small_cap_data_dir=small_cap_data_dir,
 		fcf_data_dir=fcf_data_dir,
@@ -825,14 +902,14 @@ def prepare_v05_daily_pipeline(
 		include_micro_timing=True,
 		include_fundamentals=True,
 	)
-	result = generate_v05_blend50_daily_signal(
+	result = generate_v5_blend50_daily_signal(
 		market_data,
 		signal_date=signal_day,
 		trade_date=trade_day,
 		launch_date=effective_launch,
 		strategy_id=strategy_id,
 	)
-	paths = write_v05_signal_artifacts(result, state_dir=state_dir)
+	paths = write_v5_signal_artifacts(result, state_dir=state_dir)
 	return {
 		"status": "ready",
 		"trade_date": trade_day,
@@ -843,14 +920,14 @@ def prepare_v05_daily_pipeline(
 	}
 
 
-def run_v05_live_quotes(service: Any, symbols: set[str], now: datetime) -> dict[str, Any]:
+def run_v5_live_quotes(service: Any, symbols: set[str], now: datetime) -> dict[str, Any]:
 	"""经 DataHub (trading.yaml) 获取实时执行报价。"""
 	if not symbols:
 		return {}
 	return live_quotes(service, symbols, now)
 
 
-def create_v05_trading_context(
+def create_v5_trading_context(
 	*,
 	account_id: str,
 	strategy_id: str,

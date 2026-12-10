@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -13,38 +14,41 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts import small_cap_v05_daily as daily
+from scripts import small_cap_v5_daily as daily
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.providers.qmt_trading import QmtTradingProvider
 from src.execution_targets import TargetPortfolio
-from src.strategy.small_cap import Small3Params
+from src.strategy.small_cap import SmallCapParams
 from src.strategy_catalog import APP_STRATEGIES, STRATEGIES
 from src.trading.execution import ExecutionEngine
 from src.trading.models import Quote
 from src.trading.paper import PaperBroker
 from src.trading.portfolio import PortfolioLedger
 from src.trading.replay import read_targets
-from src.utils.small_cap_fundamentals import Small5FundamentalData
+from src.utils.small_cap_fundamentals import SmallCapV5FundamentalData
 from src.utils.small_cap_live import (
+	LEGACY_STRATEGY_IDS,
 	STRATEGY_ID,
-	cleanup_v05_unfilled_orders,
-	execute_v05_rebalance_session,
-	generate_v05_blend50_daily_signal,
-	write_v05_signal_artifacts,
+	cleanup_v5_unfilled_orders,
+	execute_v5_rebalance_session,
+	generate_v5_blend50_daily_signal,
+	migrate_legacy_strategy_identity,
+	pending_legacy_strategy_ids,
+	write_v5_signal_artifacts,
 )
-from src.utils.small_cap_panel import Small3MarketData
+from src.utils.small_cap_panel import SmallCapV3MarketData
 from tests.trading_execution_test import FakeTrader
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
-def _build_synthetic_v05_market(
+def _build_synthetic_v5_market(
 	*,
 	n_days: int = 80,
 	n_stocks: int = 16,
 	start: str = "2025-10-01",
 	perturb_after: pd.Timestamp | None = None,
-) -> Small3MarketData:
+) -> SmallCapV3MarketData:
 	rng = np.random.default_rng(42)
 	dates = pd.bdate_range(start, periods=n_days)
 	cols = pd.Index([f"60{i:04d}.SH" for i in range(n_stocks)])
@@ -95,7 +99,7 @@ def _build_synthetic_v05_market(
 		zz1000.loc[mask] *= 0.3
 		nikkei.loc[mask] *= 0.2
 
-	fund = Small5FundamentalData(
+	fund = SmallCapV5FundamentalData(
 		profit_ttm=prof,
 		fcf_ttm=fcf,
 		roe_ttm=roe_m,
@@ -108,7 +112,7 @@ def _build_synthetic_v05_market(
 		dividend_index=div_idx,
 		metadata={"source": "synthetic"},
 	)
-	return Small3MarketData(
+	return SmallCapV3MarketData(
 		close=close,
 		high=high,
 		low=low,
@@ -139,19 +143,19 @@ class _StickyOpenBroker(PaperBroker):
 		return result
 
 
-class Small5LiveAutomationTest(unittest.TestCase):
-	def test_strategy_catalog_registers_small_cap_v05_blend50(self) -> None:
+class SmallCapV5LiveAutomationTest(unittest.TestCase):
+	def test_strategy_catalog_registers_small_cap_v5_blend50(self) -> None:
 		self.assertIn(STRATEGY_ID, STRATEGIES)
 		self.assertEqual(STRATEGIES[STRATEGY_ID].kind, "targets")
-		self.assertNotIn("small_cap_v05_blend50", APP_STRATEGIES)
+		self.assertNotIn("small_cap_v5_blend50", APP_STRATEGIES)
 
-	def test_v05_live_signal_is_strictly_causal_under_future_perturbation(self) -> None:
-		base = _build_synthetic_v05_market(n_days=80, n_stocks=16)
+	def test_v5_live_signal_is_strictly_causal_under_future_perturbation(self) -> None:
+		base = _build_synthetic_v5_market(n_days=80, n_stocks=16)
 		sig_ts = base.close.index[55]
 		trd_ts = base.close.index[56]
-		pert = _build_synthetic_v05_market(n_days=80, n_stocks=16, perturb_after=sig_ts)
+		pert = _build_synthetic_v5_market(n_days=80, n_stocks=16, perturb_after=sig_ts)
 
-		p_s1 = Small3Params(
+		p_s1 = SmallCapParams(
 			tranche_count=5,
 			stock_num=6,
 			pool_num=12,
@@ -161,7 +165,7 @@ class Small5LiveAutomationTest(unittest.TestCase):
 			value_w=0.25,
 			industry_max_pct=0.35,
 		)
-		p_s4 = Small3Params(
+		p_s4 = SmallCapParams(
 			tranche_count=5,
 			stock_num=6,
 			pool_num=12,
@@ -177,7 +181,7 @@ class Small5LiveAutomationTest(unittest.TestCase):
 			value_w=0.25,
 			industry_max_pct=0.35,
 		)
-		r1 = generate_v05_blend50_daily_signal(
+		r1 = generate_v5_blend50_daily_signal(
 			base,
 			signal_date=sig_ts,
 			trade_date=trd_ts,
@@ -188,7 +192,7 @@ class Small5LiveAutomationTest(unittest.TestCase):
 			micro_size=10,
 			micro_min_listed_days=10,
 		)
-		r2 = generate_v05_blend50_daily_signal(
+		r2 = generate_v5_blend50_daily_signal(
 			pert,
 			signal_date=sig_ts,
 			trade_date=trd_ts,
@@ -205,8 +209,8 @@ class Small5LiveAutomationTest(unittest.TestCase):
 		self.assertAlmostEqual(r1.blended_exposure, r2.blended_exposure, places=10)
 		self.assertLessEqual(sum(r1.target_weights.values()), 1.0 + 1e-8)
 
-	def test_v05_live_signal_qe_quarter_reset_and_artifact_roundtrip(self) -> None:
-		data = _build_synthetic_v05_market(n_days=75, n_stocks=14, start="2025-10-01")
+	def test_v5_live_signal_qe_quarter_reset_and_artifact_roundtrip(self) -> None:
+		data = _build_synthetic_v5_market(n_days=75, n_stocks=14, start="2025-10-01")
 		# 找 2025-12 最后一个交易日 -> 2026-01 第一个交易日（跨季边界）
 		q4_dates = [d for d in data.close.index if d.year == 2025 and d.month == 12]
 		q1_dates = [d for d in data.close.index if d.year == 2026 and d.month == 1]
@@ -214,18 +218,18 @@ class Small5LiveAutomationTest(unittest.TestCase):
 		sig_ts = q4_dates[-1]
 		trd_ts = q1_dates[0]
 
-		p_s1 = Small3Params(
+		p_s1 = SmallCapParams(
 			tranche_count=5, stock_num=5, pool_num=10, turnover_top_n=4,
 			avoid_months=(1, 4), panic_dd_days=20, value_w=0.25, industry_max_pct=0.40,
 		)
-		p_s4 = Small3Params(
+		p_s4 = SmallCapParams(
 			tranche_count=5, stock_num=5, pool_num=10,
 			market_guard=False, turnover_guard=False, drawdown_guard=False, nikkei_guard=False,
 			avoid_months=(), panic_enabled=False,
 			micro_timing_enabled=True, micro_timing_off_pos=0.0, micro_bottom_bypass_ramp=True,
 			value_w=0.25, industry_max_pct=0.40,
 		)
-		res = generate_v05_blend50_daily_signal(
+		res = generate_v5_blend50_daily_signal(
 			data,
 			signal_date=sig_ts,
 			trade_date=trd_ts,
@@ -244,18 +248,18 @@ class Small5LiveAutomationTest(unittest.TestCase):
 		self.assertLessEqual(res.blended_exposure, 0.50 + 1e-8)
 
 		with tempfile.TemporaryDirectory() as tmp:
-			paths = write_v05_signal_artifacts(res, Path(tmp))
+			paths = write_v5_signal_artifacts(res, Path(tmp))
 			loaded = read_targets(paths["targets_latest"])
 			self.assertEqual(set(loaded["strategy_id"]), {STRATEGY_ID})
 			self.assertEqual(loaded["signal_date"].iloc[0], sig_ts.strftime("%Y-%m-%d"))
 			self.assertEqual(loaded["trade_date"].iloc[0], trd_ts.strftime("%Y-%m-%d"))
 
-	def test_v05_live_signal_fails_closed_on_stale_data(self) -> None:
-		data = _build_synthetic_v05_market(n_days=60, n_stocks=12)
+	def test_v5_live_signal_fails_closed_on_stale_data(self) -> None:
+		data = _build_synthetic_v5_market(n_days=60, n_stocks=12)
 		future_sig = data.close.index[-1] + pd.Timedelta(days=3)
 		future_trd = future_sig + pd.Timedelta(days=1)
 		with self.assertRaises(ValueError):
-			generate_v05_blend50_daily_signal(data, signal_date=future_sig, trade_date=future_trd)
+			generate_v5_blend50_daily_signal(data, signal_date=future_sig, trade_date=future_trd)
 
 	def test_execute_session_refreshes_stale_quote_without_duplicate_orders(self) -> None:
 		with tempfile.TemporaryDirectory() as tmp:
@@ -276,7 +280,7 @@ class Small5LiveAutomationTest(unittest.TestCase):
 
 				engine.rebalance = flaky_rebalance  # type: ignore[method-assign]
 				q = Quote("600000.SH", 10.0, now, "xtquant", upper_limit=11.0, lower_limit=9.0)
-				res, _ = execute_v05_rebalance_session(
+				res, _ = execute_v5_rebalance_session(
 					engine,
 					lambda syms, ts: {s: q for s in syms},
 					weights={"600000.SH": 0.20},
@@ -307,7 +311,7 @@ class Small5LiveAutomationTest(unittest.TestCase):
 				self.assertEqual(res["status"], "pending")
 				self.assertEqual(len(ledger.unresolved("99021736", STRATEGY_ID)), 1)
 
-				clean = cleanup_v05_unfilled_orders(
+				clean = cleanup_v5_unfilled_orders(
 					engine, cancel_unfilled=True, seconds=2.0, interval=0.1, sleep_fn=lambda _: None
 				)
 				self.assertEqual(clean["initial_unresolved"], 1)
@@ -344,11 +348,11 @@ def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeyp
 		return daily.main([command, "--account", "test", "--trade-date", trade_day,
 		                  "--state-dir", str(tmp_path), "--ledger", str(ledger_path), "--seconds", "0", *flags])
 
-	monkeypatch.setattr(daily, "create_v05_trading_context", context)
+	monkeypatch.setattr(daily, "create_v5_trading_context", context)
 	monkeypatch.setattr(daily, "_check_is_trading_day", lambda date: (True, signal_day, date))
-	monkeypatch.setattr(daily, "run_v05_live_quotes", lambda *_: {symbol: quote})
-	monkeypatch.setattr(daily, "execute_v05_rebalance_session",
-	                    lambda *args, **kwargs: execute_v05_rebalance_session(*args, **kwargs, now_fn=lambda: now))
+	monkeypatch.setattr(daily, "run_v5_live_quotes", lambda *_: {symbol: quote})
+	monkeypatch.setattr(daily, "execute_v5_rebalance_session",
+	                    lambda *args, **kwargs: execute_v5_rebalance_session(*args, **kwargs, now_fn=lambda: now))
 
 	targets.assign(signal_date="2026-12-03").to_csv(target_path, index=False)
 	with pytest.raises(ValueError, match="上一交易日"):
@@ -404,16 +408,16 @@ def test_prior_day_rollover_requires_verified_counter_evidence(monkeypatch, tmp_
 	monkeypatch.setattr(daily, "_check_is_trading_day", lambda _: (True, old_day, today))
 	clock = datetime.fromisoformat(today + "T09:31:00+08:00")
 	quote = Quote(symbol, 10, clock, "xtquant", upper_limit=11, lower_limit=9)
-	monkeypatch.setattr(daily, "run_v05_live_quotes", lambda *_: {symbol: quote})
-	monkeypatch.setattr(daily, "execute_v05_rebalance_session",
-	                    lambda *args, **kwargs: execute_v05_rebalance_session(*args, **kwargs, now_fn=lambda: clock))
+	monkeypatch.setattr(daily, "run_v5_live_quotes", lambda *_: {symbol: quote})
+	monkeypatch.setattr(daily, "execute_v5_rebalance_session",
+	                    lambda *args, **kwargs: execute_v5_rebalance_session(*args, **kwargs, now_fn=lambda: clock))
 
 	def context(*, account_id, strategy_id, ledger_path, datahub_config, enable_orders):
 		ledger = PortfolioLedger(ledger_path)
 		broker = QmtTradingProvider(account_id, trader=trader, enable_orders=enable_orders)
 		return ledger, broker, None, ExecutionEngine(ledger, broker, strategy_id)
 
-	monkeypatch.setattr(daily, "create_v05_trading_context", context)
+	monkeypatch.setattr(daily, "create_v5_trading_context", context)
 	common = ["--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path)]
 	execute = ["execute", *common, "--trade-date", today, "--enable-orders", "--seconds", "0"]
 	assert daily.main(execute) == 3
@@ -471,7 +475,7 @@ def test_verified_no_fill_rejection_clears_reservation_without_contract(monkeypa
 		ledger.reserve(OrderRequest("originalRemark", "test", STRATEGY_ID, "batch", "600000.SH", "buy", 100, 10, day))
 		ledger.update_status("originalRemark", "unknown")
 		assert ledger.available_cash("test", STRATEGY_ID) < 10_000
-	monkeypatch.setattr(daily, "create_v05_trading_context", lambda **_: pytest.fail("evidence import connected to QMT"))
+	monkeypatch.setattr(daily, "create_v5_trading_context", lambda **_: pytest.fail("evidence import connected to QMT"))
 	path = tmp_path / "evidence.json"
 	path.write_text(json.dumps({
 		"account_id": "test", "strategy_id": STRATEGY_ID, "trade_date": day, "symbol": "600000.SH", "side": "buy",
@@ -484,6 +488,57 @@ def test_verified_no_fill_rejection_clears_reservation_without_contract(monkeypa
 		assert ledger.order("originalRemark")["status"] == "rejected"
 		assert ledger.available_cash("test", STRATEGY_ID) == 10_000
 		assert not ledger.unresolved("test", STRATEGY_ID)
+
+
+def test_legacy_small5_strategy_identity_migrates_idempotently(tmp_path):
+	legacy = LEGACY_STRATEGY_IDS[0]
+	assert legacy != STRATEGY_ID
+	day = "2026-12-07"
+	ledger_path = tmp_path / "portfolios.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", legacy, 10_000, day)
+	with closing(sqlite3.connect(ledger_path)) as connection, connection:
+		connection.execute(
+			"INSERT INTO positions (account, strategy, symbol, quantity, sellable, cost) VALUES (?,?,?,?,?,?)",
+			("test", legacy, "600000.SH", 100, 0, 10.0),
+		)
+	assert pending_legacy_strategy_ids(account_id="test", ledger_path=ledger_path) == [legacy]
+
+	state_dir = tmp_path / "state"
+	state_dir.mkdir()
+	state_path = state_dir / "state.json"
+	state_path.write_text(json.dumps({"strategy_id": legacy, "launch_date": day}), encoding="utf-8")
+
+	report = migrate_legacy_strategy_identity(
+		account_id="test", ledger_path=ledger_path, state_dir=state_dir,
+	)
+	assert report["state_json"] == "migrated"
+	assert report["ledger_rows"]["wallets"] == 1
+	assert json.loads(state_path.read_text(encoding="utf-8"))["strategy_id"] == STRATEGY_ID
+	assert pending_legacy_strategy_ids(account_id="test", ledger_path=ledger_path) == []
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		assert ledger.wallet("test", STRATEGY_ID)["cash"] == 10_000
+		assert ledger.positions("test", STRATEGY_ID)["600000.SH"]["quantity"] == 100
+
+	again = migrate_legacy_strategy_identity(
+		account_id="test", ledger_path=ledger_path, state_dir=state_dir,
+	)
+	assert again["ledger_rows"] == {}
+	assert again["state_json"] == "already_current"
+
+
+def test_cli_refuses_ledger_phases_until_legacy_identity_is_migrated(tmp_path, monkeypatch):
+	legacy = LEGACY_STRATEGY_IDS[0]
+	ledger_path = tmp_path / "portfolios.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", legacy, 10_000, "2026-12-07")
+	monkeypatch.setattr(daily, "create_v5_trading_context", lambda **_: pytest.fail("plan connected to QMT"))
+	with pytest.raises(SystemExit, match="migrate"):
+		daily.main(["plan", "--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path),
+		            "--skip-calendar-check"])
+	assert daily.main(["migrate", "--account", "test", "--state-dir", str(tmp_path),
+	                   "--ledger", str(ledger_path)]) == 0
+	assert pending_legacy_strategy_ids(account_id="test", ledger_path=ledger_path) == []
 
 
 if __name__ == "__main__":

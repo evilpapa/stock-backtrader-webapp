@@ -165,7 +165,7 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 		):
 			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
 			self.assertFalse(page.exception)
-			self.assertIn("Small2 · 全市场小市值选股", page.sidebar.selectbox[0].options)
+			self.assertIn("SmallCap · 全市场小市值选股", page.sidebar.selectbox[0].options)
 			page.sidebar.radio(key="app_page").set_value("策略管理").run()
 			self.assertFalse(page.exception)
 			profiles = page.selectbox(key="managed_strategy")
@@ -229,7 +229,7 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 			self.assertEqual(reloaded.metrics["策略"].tolist(), ["神秘螺旋策略", "等权重组合"])
 
 	def test_small_cap_page_backtest_and_reload(self):
-		"""Small2 页面回测服务应生成指标、净值、回撤并落盘复用。"""
+		"""Small Cap V3 页面回测服务应生成指标、净值、回撤并落盘复用。"""
 		with tempfile.TemporaryDirectory() as tmp:
 			out = Path(tmp)
 			as_of = pd.Timestamp("2024-03-01")

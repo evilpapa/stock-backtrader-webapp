@@ -1,4 +1,4 @@
-"""Small5 (V05) 严格时点 (PIT) 财报质量、价值三因子、中信一级行业与红利指数面板装配。
+"""Small Cap V5 严格时点 (PIT) 财报质量、价值三因子、中信一级行业与红利指数面板装配。
 
 依据申万宏源《如何降低微盘股组合的波动与回撤？》（2026-12-02）：
 1. 质量两层反向剔除（PIT 公告日口径，禁止修订回填前视）：
@@ -28,7 +28,7 @@ SHENWAN_FIN_RE_INDUSTRIES = frozenset({"银行", "非银行金融", "综合金�
 
 
 @dataclass(frozen=True)
-class Small5FundamentalData:
+class SmallCapV5FundamentalData:
 	"""对齐到全市场交易日与证券列的严格 PIT 财报、估值、行业与红利指数面板。"""
 
 	profit_ttm: pd.DataFrame  # TTM 归母净利润（元）
@@ -250,7 +250,7 @@ def build_pit_fundamental_panels(
 	}
 
 
-def load_small5_fundamental_data(
+def load_small_cap_v5_fundamental_data(
 	trade_dates: pd.DatetimeIndex,
 	symbols: pd.Index,
 	*,
@@ -261,8 +261,8 @@ def load_small5_fundamental_data(
 	min_roe_quarters: int = 4,
 	pe_ttm: pd.DataFrame | None = None,
 	dv_ttm: pd.DataFrame | None = None,
-) -> Small5FundamentalData:
-	"""加载并装配 Small5 (V05) 所需的严格 PIT 财报、日频估值、历史行业与红利指数。"""
+) -> SmallCapV5FundamentalData:
+	"""加载并装配 Small Cap V5 所需的严格 PIT 财报、日频估值、历史行业与红利指数。"""
 	tables = _load_fcf_tables(fcf_data_dir)
 	fin_panels = build_pit_fundamental_panels(
 		tables,
@@ -321,7 +321,7 @@ def load_small5_fundamental_data(
 		div_df["trade_date"] = pd.to_datetime(div_df["trade_date"]).dt.normalize()
 		dividend_index = div_df.set_index("trade_date")["close"].astype(float).sort_index()
 
-	return Small5FundamentalData(
+	return SmallCapV5FundamentalData(
 		profit_ttm=fin_panels["profit_ttm"],
 		fcf_ttm=fin_panels["fcf_ttm"],
 		roe_ttm=fin_panels["roe_ttm"],

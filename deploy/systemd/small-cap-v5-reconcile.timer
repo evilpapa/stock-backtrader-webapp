@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 15:10 运行 Small Cap V5 (V5_Blend50_QE) 盘后对账与净值归档
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:10:00 Asia/Shanghai
+Persistent=false
+AccuracySec=5s
+Unit=small-cap-v5-reconcile.service
+
+[Install]
+WantedBy=timers.target

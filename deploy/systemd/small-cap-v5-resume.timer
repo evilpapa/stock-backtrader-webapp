@@ -1,12 +1,12 @@
 [Unit]
-Description=交易日北京时间 10:00 与 13:30 幂等续跑 Small5 (V05_Blend50_QE) 调仓
+Description=交易日北京时间 10:00 与 13:30 幂等续跑 Small Cap V5 (V5_Blend50_QE) 调仓
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 10:00:00 Asia/Shanghai
 OnCalendar=Mon..Fri *-*-* 13:30:00 Asia/Shanghai
 Persistent=false
 AccuracySec=5s
-Unit=small-cap-v05-resume.service
+Unit=small-cap-v5-resume.service
 
 [Install]
 WantedBy=timers.target

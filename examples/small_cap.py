@@ -1,4 +1,4 @@
-"""Small3 (V03) 小市值选股策略回测示例。
+"""Small Cap V3 小市值选股策略回测示例。
 
 支持两种运行模式：
 1. ``--mode backtrader``（默认）：通过 DataHub 获取快照与日线并运行 Backtrader 冒烟回测：
@@ -6,7 +6,7 @@
     uv run python examples/small_cap.py
 
 2. ``--mode panel``：在本地全市场日频面板（``data/micro_cap_timing_plus/`` + DataHub 缓存日经 ETF）
-   上运行完整 Small3 (V03) 五份错峰、五道风控、恐慌层与个股止盈回测及消融实验：
+   上运行完整 Small Cap V3 五份错峰、五道风控、恐慌层与个股止盈回测及消融实验：
 
     uv run python examples/small_cap.py --mode panel --start-date 2019-06-25 --ablation
 
@@ -24,25 +24,25 @@ from pathlib import Path
 import pandas as pd
 
 from src.strategy import SmallCapStrategy
-from src.strategy.small_cap import Small3Params, small3_v31_params
+from src.strategy.small_cap import SmallCapParams, small_cap_v3_1_params
 from src.utils.small_cap_backtest import (
     DEFAULT_CODES,
     DEFAULT_OUTPUT_DIR,
     DEFAULT_START_DATE,
-    DEFAULT_V03_START_DATE,
+    DEFAULT_V3_START_DATE,
     load_small_cap_inputs,
-    run_small31_vol_low_research,
-    run_small3_full_market_backtest,
-    run_small4_timing_research,
-    run_small5_shenwan_research,
+    run_small_cap_v3_1_vol_low_research,
+    run_small_cap_v3_full_market_backtest,
+    run_small_cap_v4_timing_research,
+    run_small_cap_v5_shenwan_research,
     run_small_cap_backtest,
 )
-from src.utils.small_cap_panel import DEFAULT_NIKKEI_CODE, Small3CostConfig
+from src.utils.small_cap_panel import DEFAULT_NIKKEI_CODE, SmallCapV3CostConfig
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """解析 Small3 回测模式、区间、数据源和策略参数。"""
-    parser = argparse.ArgumentParser(description="运行 Small3 (V03) 小市值策略回测")
+    """解析 Small Cap V3 回测模式、区间、数据源和策略参数。"""
+    parser = argparse.ArgumentParser(description="运行 Small Cap V3 小市值策略回测")
     parser.add_argument("--mode", choices=("backtrader", "panel", "v31-research", "v4-research", "v5-research"), default="backtrader", help="回测引擎模式")
     parser.add_argument("--start-date", default=None, help="回测开始日期 YYYY-MM-DD")
     parser.add_argument(
@@ -54,7 +54,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--codes", nargs="+", default=DEFAULT_CODES, help="backtrader 模式受限股票池代码")
     parser.add_argument("--full-universe", action="store_true", help="backtrader 模式使用沪深 A 股完整股票池")
     parser.add_argument("--sector", default="沪深A股", help="全市场模式使用的标的分组")
-    parser.add_argument("--tranche-count", type=int, default=5, help="错峰份数（V03 默认 5）")
+    parser.add_argument("--tranche-count", type=int, default=5, help="错峰份数（V3 默认 5）")
     parser.add_argument("--stock-num", type=int, default=None, help="每份入选股票数（panel 默认 30，backtrader 默认 3）")
     parser.add_argument("--pool-num", type=int, default=100, help="候选股票池数量上限")
     parser.add_argument("--rebalance-days", type=int, default=1, help="backtrader 模式调仓间隔（交易日）")
@@ -67,7 +67,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--slippage-rate", type=float, default=0.0010, help="panel 模式单边滑点比例")
     parser.add_argument("--stamp-duty-rate", type=float, default=0.0005, help="panel 模式卖方印花税比例")
     parser.add_argument("--idle-cash-rate", type=float, default=0.0, help="panel 模式闲置资金逆回购年化收益率")
-    parser.add_argument("--ablation", action="store_true", help="panel 模式运行 V03 消融对照实验")
+    parser.add_argument("--ablation", action="store_true", help="panel 模式运行 V3 消融对照实验")
     parser.add_argument("--v31", action="store_true", help="启用 V3.1 放量低位二阶段筛选（30只里留24只）")
     parser.add_argument("--split-date", default="2024-01-01", help="研究模式 Dev/OOS 样本外切分日期 YYYY-MM-DD")
     parser.add_argument("--market-factors", type=Path, help="可选市场因子 CSV，需含 date、nhnl、limit_up_count 列")
@@ -95,12 +95,12 @@ def load_market_factors(path: Path | None) -> pd.DataFrame | None:
 
 
 def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
-    """按所选模式运行 Small3 全市场面板回测或 Backtrader 冒烟回测。"""
+    """按所选模式运行 Small Cap V3 全市场面板回测或 Backtrader 冒烟回测。"""
     args = parse_args(argv)
     if args.mode == "v31-research":
-        start_date = args.start_date or DEFAULT_V03_START_DATE
+        start_date = args.start_date or DEFAULT_V3_START_DATE
         output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v31_panel")
-        params = Small3Params(
+        params = SmallCapParams(
             tranche_count=int(args.tranche_count),
             stock_num=int(args.stock_num if args.stock_num is not None else 30),
             pool_num=int(args.pool_num),
@@ -110,12 +110,12 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             panic_enabled=not args.no_panic,
             panic_pos=float(args.panic_pos),
         )
-        costs = Small3CostConfig(
+        costs = SmallCapV3CostConfig(
             stamp_duty_rate=float(args.stamp_duty_rate),
             slippage_rate=float(args.slippage_rate),
             idle_cash_annual_rate=float(args.idle_cash_rate),
         )
-        bundle, frozen_diag = run_small31_vol_low_research(
+        bundle, frozen_diag = run_small_cap_v3_1_vol_low_research(
             start_date=start_date,
             end_date=args.end_date,
             split_date=args.split_date,
@@ -139,9 +139,9 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
         return bundle
 
     if args.mode == "v5-research":
-        start_date = args.start_date or DEFAULT_V03_START_DATE
-        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v05_panel")
-        params = Small3Params(
+        start_date = args.start_date or DEFAULT_V3_START_DATE
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v5_panel")
+        params = SmallCapParams(
             tranche_count=int(args.tranche_count),
             stock_num=int(args.stock_num if args.stock_num is not None else 30),
             pool_num=int(args.pool_num),
@@ -152,13 +152,13 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             panic_pos=float(args.panic_pos),
         )
         if args.v31:
-            params = small3_v31_params(params)
-        costs = Small3CostConfig(
+            params = small_cap_v3_1_params(params)
+        costs = SmallCapV3CostConfig(
             stamp_duty_rate=float(args.stamp_duty_rate),
             slippage_rate=float(args.slippage_rate),
             idle_cash_annual_rate=float(args.idle_cash_rate),
         )
-        bundle = run_small5_shenwan_research(
+        bundle = run_small_cap_v5_shenwan_research(
             start_date=start_date,
             end_date=args.end_date,
             split_date=args.split_date,
@@ -169,7 +169,7 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             fetch_nikkei=not args.no_nikkei,
             output_dir=output_dir,
         )
-        print(f"V05 申万宏源质量/价值/红利增强研究区间: {bundle.daily_returns.index.min().date()} ~ {bundle.daily_returns.index.max().date()} ({len(bundle.daily_returns)} 交易日)")
+        print(f"V5 申万宏源质量/价值/红利增强研究区间: {bundle.daily_returns.index.min().date()} ~ {bundle.daily_returns.index.max().date()} ({len(bundle.daily_returns)} 交易日)")
         print("\n=== 全区间对照 ===")
         print(bundle.comparison.to_string(index=False))
         print("\n=== Dev / OOS 切分对照 ===")
@@ -180,9 +180,9 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
         return bundle
 
     if args.mode == "v4-research":
-        start_date = args.start_date or DEFAULT_V03_START_DATE
-        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v04_panel")
-        params = Small3Params(
+        start_date = args.start_date or DEFAULT_V3_START_DATE
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v4_panel")
+        params = SmallCapParams(
             tranche_count=int(args.tranche_count),
             stock_num=int(args.stock_num if args.stock_num is not None else 30),
             pool_num=int(args.pool_num),
@@ -193,13 +193,13 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             panic_pos=float(args.panic_pos),
         )
         if args.v31:
-            params = small3_v31_params(params)
-        costs = Small3CostConfig(
+            params = small_cap_v3_1_params(params)
+        costs = SmallCapV3CostConfig(
             stamp_duty_rate=float(args.stamp_duty_rate),
             slippage_rate=float(args.slippage_rate),
             idle_cash_annual_rate=float(args.idle_cash_rate),
         )
-        bundle = run_small4_timing_research(
+        bundle = run_small_cap_v4_timing_research(
             start_date=start_date,
             end_date=args.end_date,
             split_date=args.split_date,
@@ -210,7 +210,7 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             fetch_nikkei=not args.no_nikkei,
             output_dir=output_dir,
         )
-        print(f"V04 微盘择时研究区间: {bundle.daily_returns.index.min().date()} ~ {bundle.daily_returns.index.max().date()} ({len(bundle.daily_returns)} 交易日)")
+        print(f"V4 微盘择时研究区间: {bundle.daily_returns.index.min().date()} ~ {bundle.daily_returns.index.max().date()} ({len(bundle.daily_returns)} 交易日)")
         print("\n=== 全区间对照 ===")
         print(bundle.comparison.to_string(index=False))
         print("\n=== Dev / OOS 切分对照 ===")
@@ -221,9 +221,9 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
         return bundle
 
     if args.mode == "panel":
-        start_date = args.start_date or DEFAULT_V03_START_DATE
-        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v03_panel")
-        params = Small3Params(
+        start_date = args.start_date or DEFAULT_V3_START_DATE
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v3_panel")
+        params = SmallCapParams(
             tranche_count=int(args.tranche_count),
             stock_num=int(args.stock_num if args.stock_num is not None else 30),
             pool_num=int(args.pool_num),
@@ -234,13 +234,13 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
             panic_pos=float(args.panic_pos),
         )
         if args.v31:
-            params = small3_v31_params(params)
-        costs = Small3CostConfig(
+            params = small_cap_v3_1_params(params)
+        costs = SmallCapV3CostConfig(
             stamp_duty_rate=float(args.stamp_duty_rate),
             slippage_rate=float(args.slippage_rate),
             idle_cash_annual_rate=float(args.idle_cash_rate),
         )
-        result, ablation_df = run_small3_full_market_backtest(
+        result, ablation_df = run_small_cap_v3_full_market_backtest(
             start_date=start_date,
             end_date=args.end_date,
             initial_cash=args.initial_cash,

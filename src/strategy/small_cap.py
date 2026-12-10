@@ -1,6 +1,6 @@
-"""Small3 (V03) 全市场小市值五份错峰轮动与多道风控/恐慌层策略。
+"""Small Cap V3 全市场小市值五份错峰轮动与多道风控/恐慌层策略。
 
-核心规则依据 ``docs/strategies/small_cap/V03_README.md``：
+核心规则依据 ``docs/strategies/small_cap/V3_README.md``：
 1. 账户结构：五份错峰（每交易日更新 1/5 子组合，每份 30 只，实际持仓为近 5 日并集）。
 2. 选股：主板、非 ST/停牌/退市、上市 ≥ 375 天、总市值 5~100 亿、股价 > 1 元，
    按总市值升序取前 100 只，剔除上一交易日涨跌停；池内按总市值 (+1.0, 越小越好)、
@@ -38,8 +38,8 @@ SHENWAN_FIN_RE_INDUSTRIES = frozenset({"银行", "非银行金融", "综合金�
 
 
 @dataclass(frozen=True, slots=True)
-class Small3Params:
-	"""Small3 (V03) 策略参数契约。"""
+class SmallCapParams:
+	"""V3 策略参数契约。"""
 
 	# 一、账户结构
 	tranche_count: int = 5
@@ -99,12 +99,12 @@ class Small3Params:
 	take_profit_enabled: bool = True
 	take_profit_gain: float = 0.07
 	take_profit_pullback: float = 0.02
-	# 七、V04 微盘择时增强（micro_cap_timing_plus，默认关闭保持 V03 完全兼容）
+	# 七、V4 微盘择时增强（micro_cap_timing_plus，默认关闭保持 V3 完全兼容）
 	micro_timing_enabled: bool = False
 	micro_timing_off_pos: float = 0.0
 	micro_bottom_panic_mode: str = "off"  # "off" | "replace" | "union"
 	micro_bottom_bypass_ramp: bool = False
-	# 八、V05 申万宏源质量/价值/行业上限/红利防御增强（默认关闭保持 V03/V04 完全兼容）
+	# 八、V5 申万宏源质量/价值/行业上限/红利防御增强（默认关闭保持 V3/V4 完全兼容）
 	quality_profit_filter: bool = False
 	quality_shenwan_filter: bool = False
 	quality_drop_pct: float = 0.20
@@ -121,10 +121,10 @@ class Small3Params:
 	vol_low_keep_highest: bool = True
 
 
-def small3_v31_params(base: Small3Params | None = None) -> Small3Params:
-	"""返回 Small3.1 (V3.1) 预设：在基础选股选出 30 只后再按放量低位分从高到低保留前 24 只。"""
+def small_cap_v3_1_params(base: SmallCapParams | None = None) -> SmallCapParams:
+	"""返回 Small Cap V3.1 预设：在基础选股选出 30 只后再按放量低位分从高到低保留前 24 只。"""
 	return replace(
-		base or Small3Params(),
+		base or SmallCapParams(),
 		vol_low_filter_enabled=True,
 		vol_low_keep_ratio=0.80,
 		vol_low_keep_num=24,
@@ -133,15 +133,15 @@ def small3_v31_params(base: Small3Params | None = None) -> Small3Params:
 	)
 
 
-def small5_v03_params(base: Small3Params | None = None) -> Small3Params:
-	"""返回 Small5 (V05) 旗舰高收益单账本预设（V03 风控 + 申万价值打分 + 行业 15% 上限）。"""
-	return replace(base or Small3Params(), value_w=0.25, industry_max_pct=0.15)
+def small_cap_v5_v3_params(base: SmallCapParams | None = None) -> SmallCapParams:
+	"""返回 Small Cap V5 旗舰高收益单账本预设（V3 风控 + 申万价值打分 + 行业 15% 上限）。"""
+	return replace(base or SmallCapParams(), value_w=0.25, industry_max_pct=0.15)
 
 
-def small5_c2_params(base: Small3Params | None = None) -> Small3Params:
-	"""返回 Small5 (V05) 低回撤微盘择时子账本预设（V04_C2 择时 + 申万价值打分 + 行业 15% 上限）。"""
+def small_cap_v5_c2_params(base: SmallCapParams | None = None) -> SmallCapParams:
+	"""返回 Small Cap V5 低回撤微盘择时子账本预设（V4_C2 择时 + 申万价值打分 + 行业 15% 上限）。"""
 	return replace(
-		base or Small3Params(),
+		base or SmallCapParams(),
 		market_guard=False,
 		turnover_guard=False,
 		drawdown_guard=False,
@@ -157,7 +157,7 @@ def small5_c2_params(base: Small3Params | None = None) -> Small3Params:
 
 
 @dataclass(frozen=True, slots=True)
-class Small3RiskInputs:
+class SmallCapRiskInputs:
 	"""单日决策所需的全部 T-1 收盘风控输入与当日月份。"""
 
 	month: int
@@ -178,7 +178,7 @@ class Small3RiskInputs:
 
 
 @dataclass(frozen=True, slots=True)
-class Small3ExposureDecision:
+class SmallCapExposureDecision:
 	"""单日风控、恐慌层与加仓限速的综合仓位决策。"""
 
 	regular_pos: float
@@ -484,10 +484,10 @@ def apply_shenwan_quality_filter(
 	return keep
 
 
-def score_small3_pool(candidates: pd.DataFrame, params: Small3Params) -> pd.DataFrame:
-	"""对候选股票池做池内百分位加权打分，按分数降序返回前 ``stock_num`` 只（支持 V05 价值打分与行业上限）。
+def score_small_cap_v3_pool(candidates: pd.DataFrame, params: SmallCapParams) -> pd.DataFrame:
+	"""对候选股票池做池内百分位加权打分，按分数降序返回前 ``stock_num`` 只（支持 V5 价值打分与行业上限）。
 
-	输入表须含 ``code``、``cap``、``mom``、``vol``、``rsrs`` 列；启用 V05 价值/行业上限时可附加 ``value``、``industry`` 列。
+	输入表须含 ``code``、``cap``、``mom``、``vol``、``rsrs`` 列；启用 V5 价值/行业上限时可附加 ``value``、``industry`` 列。
 	"""
 	if candidates.empty:
 		return pd.DataFrame(columns=["cap", "mom", "vol", "rsrs", "score"])
@@ -539,7 +539,7 @@ def score_small3_pool(candidates: pd.DataFrame, params: Small3Params) -> pd.Data
 	return ranked.set_index("code")
 
 
-def evaluate_regular_risk(inputs: Small3RiskInputs, params: Small3Params) -> tuple[float, dict[str, float]]:
+def evaluate_regular_risk(inputs: SmallCapRiskInputs, params: SmallCapParams) -> tuple[float, dict[str, float]]:
 	"""评估五道常规风控（均基于 T-1 收盘输入及当日月份），返回 ``(min_pos, breakdown)``。"""
 	guards: dict[str, float] = {}
 
@@ -595,7 +595,7 @@ def evaluate_regular_risk(inputs: Small3RiskInputs, params: Small3Params) -> tup
 	month_pos = 0.0 if inputs.month in params.avoid_months else params.pos
 	guards["month"] = month_pos
 
-	# 6. V04 微盘择时门控（仅启用时生效；未启用或输入缺失保持满仓）
+	# 6. V4 微盘择时门控（仅启用时生效；未启用或输入缺失保持满仓）
 	micro_pos = params.pos
 	if (
 		params.micro_timing_enabled
@@ -608,7 +608,7 @@ def evaluate_regular_risk(inputs: Small3RiskInputs, params: Small3Params) -> tup
 	return min(guards.values()), guards
 
 
-def is_panic_triggered(inputs: Small3RiskInputs, params: Small3Params) -> bool:
+def is_panic_triggered(inputs: SmallCapRiskInputs, params: SmallCapParams) -> bool:
 	"""判断 T-1 收盘中证 1000 是否满足恐慌深跌后的首根大阳线条件。"""
 	return (
 		params.panic_enabled
@@ -625,7 +625,7 @@ def check_stock_take_profit(
 	cur_price: float,
 	*,
 	month: int,
-	params: Small3Params,
+	params: SmallCapParams,
 ) -> bool:
 	"""逐只止盈检查（14:54）：1/4 月外，当日涨幅 ≥ 7% 且最高价比现价高 ≥ 2%。"""
 	if not params.take_profit_enabled or month in params.avoid_months:
@@ -637,10 +637,10 @@ def check_stock_take_profit(
 
 
 @dataclass
-class Small3State:
-	"""Small3 五份错峰队列、仓位爬坡、恐慌层与收盘峰值状态机。"""
+class SmallCapState:
+	"""Small Cap V3 五份错峰队列、仓位爬坡、恐慌层与收盘峰值状态机。"""
 
-	params: Small3Params
+	params: SmallCapParams
 	tranches: deque[tuple[str, ...]] = field(init=False)
 	current_exposure: float = 0.0
 	panic_active: bool = False
@@ -671,7 +671,7 @@ class Small3State:
 		if self.peak_equity is None or equity > self.peak_equity:
 			self.peak_equity = equity
 
-	def step_exposure(self, inputs: Small3RiskInputs) -> Small3ExposureDecision:
+	def step_exposure(self, inputs: SmallCapRiskInputs) -> SmallCapExposureDecision:
 		"""推进当日风控、恐慌接管/交回与加仓限速，返回当日目标仓位。"""
 		params = self.params
 		regular_pos, guards = evaluate_regular_risk(inputs, params)
@@ -701,20 +701,20 @@ class Small3State:
 				bypass_ramp = True
 				mode = "panic_hold"
 		elif regular_pos == 0.0 and panic_allowed:
-			v03_trig = params.micro_bottom_panic_mode in ("off", "union") and is_panic_triggered(inputs, params)
+			v3_trig = params.micro_bottom_panic_mode in ("off", "union") and is_panic_triggered(inputs, params)
 			micro_trig = (
 				params.micro_bottom_panic_mode in ("replace", "union")
 				and int(inputs.micro_bottom_episode) > 0
 				and int(inputs.micro_bottom_episode) != self.consumed_micro_bottom_episode
 			)
-			if v03_trig or micro_trig:
+			if v3_trig or micro_trig:
 				self.panic_active = True
 				self.panic_days_held = 1
 				desired = params.panic_pos
 				bypass_ramp = True
 				if micro_trig:
 					self.consumed_micro_bottom_episode = int(inputs.micro_bottom_episode)
-				mode = "panic_trigger" if v03_trig else "micro_bottom_trigger"
+				mode = "panic_trigger" if v3_trig else "micro_bottom_trigger"
 			else:
 				desired = regular_pos
 				mode = "regular"
@@ -740,7 +740,7 @@ class Small3State:
 
 		target_exposure = max(0.0, min(1.0, float(target_exposure)))
 		self.current_exposure = target_exposure
-		return Small3ExposureDecision(
+		return SmallCapExposureDecision(
 			regular_pos=regular_pos,
 			target_exposure=target_exposure,
 			panic_active=self.panic_active,
@@ -778,7 +778,7 @@ class SmallCapPandasData(bt.feeds.PandasData):
 
 
 class SmallCapStrategy(BaseStrategy):
-	"""Small3 (V03) 五份错峰小市值轮动 + 五道风控 + 恐慌层 + 个股止盈 Backtrader 策略。
+	"""Small Cap V3 五份错峰小市值轮动 + 五道风控 + 恐慌层 + 个股止盈 Backtrader 策略。
 
 	``universe_snapshot`` / ``universe_snapshots`` 需由调用方按交易日提供。
 	可选传入 ``market_factors``（索引为日期，支持 ``nhnl``/``nhnl_ma8``、``limit_up_count``、
@@ -786,7 +786,7 @@ class SmallCapStrategy(BaseStrategy):
 	以及指数/ETF 数据源（中证 1000、沪深 300、日经 ETF）。
 	"""
 
-	_name = "Small3"
+	_name = "SmallCap"
 	params = (
 		("tranche_count", 5),
 		("stock_num", 30),
@@ -876,7 +876,7 @@ class SmallCapStrategy(BaseStrategy):
 		self.rebalance_history: list[dict] = []
 		self.market_factors = self._normalize_market_factors(self.p.market_factors)
 		rel_days = int(self.p.guard_days) if self.p.guard_days is not None else int(self.p.guard_rel_days)
-		self.v03_params = Small3Params(
+		self.v3_params = SmallCapParams(
 			tranche_count=int(self.p.tranche_count),
 			stock_num=int(self.p.stock_num),
 			pool_num=int(self.p.pool_num),
@@ -939,7 +939,7 @@ class SmallCapStrategy(BaseStrategy):
 			vol_low_vol_days=int(self.p.vol_low_vol_days),
 			vol_low_keep_highest=bool(self.p.vol_low_keep_highest),
 		)
-		self.state = Small3State(self.v03_params)
+		self.state = SmallCapState(self.v3_params)
 
 	def next(self) -> None:
 		day_date = self.datas[0].datetime.date(0)
@@ -998,7 +998,7 @@ class SmallCapStrategy(BaseStrategy):
 		return pd.Timestamp(self.datas[0].datetime.date(-1)).normalize()
 
 	def _run_take_profit(self, month: int) -> set[str]:
-		if not self.v03_params.take_profit_enabled or month in self.v03_params.avoid_months:
+		if not self.v3_params.take_profit_enabled or month in self.v3_params.avoid_months:
 			return set()
 		exits: set[str] = set()
 		for data in self.datas:
@@ -1012,13 +1012,13 @@ class SmallCapStrategy(BaseStrategy):
 			if not (_is_finite(pre_close) and pre_close > 0):
 				continue
 			day_ret = cur_price / pre_close - 1.0
-			if check_stock_take_profit(day_ret, high_price, cur_price, month=month, params=self.v03_params):
+			if check_stock_take_profit(day_ret, high_price, cur_price, month=month, params=self.v3_params):
 				self._track_order(self.close(data=data))
 				exits.add(data._name)
 		return exits
 
 	def _required_bars(self) -> int:
-		params = self.v03_params
+		params = self.v3_params
 		req_list = [params.mom_days + 1, params.vol_days + 1, params.rsrs_days, params.pool_ret_days + 1, 2]
 		if params.vol_low_filter_enabled:
 			req_list.append(params.vol_low_vol_days + 1)
@@ -1035,7 +1035,7 @@ class SmallCapStrategy(BaseStrategy):
 		high = list(data.high.get(ago=ago, size=win))
 		low = list(data.low.get(ago=ago, size=win))
 		cols_dict: dict[str, list[float]] = {"high": high, "low": low, "close": close}
-		if self.v03_params.vol_low_filter_enabled and hasattr(data, "amount"):
+		if self.v3_params.vol_low_filter_enabled and hasattr(data, "amount"):
 			cols_dict["amount"] = list(data.amount.get(ago=ago, size=win))
 		frame = pd.DataFrame(cols_dict)
 		if len(frame) < win or not np.isfinite(frame[["high", "low", "close"]].to_numpy(dtype=float)).all():
@@ -1043,7 +1043,7 @@ class SmallCapStrategy(BaseStrategy):
 		return frame
 
 	def _pick(self, day: pd.Timestamp) -> tuple[list[str], dict[str, float], float | None]:
-		params = self.v03_params
+		params = self.v3_params
 		codes = self.snapshot.eligible_codes(
 			params.listing_days,
 			params.min_cap,
@@ -1104,10 +1104,10 @@ class SmallCapStrategy(BaseStrategy):
 		pool_ret = float(np.mean(pool_rets)) if pool_rets else None
 		if not rows:
 			return [], {}, pool_ret
-		selected = score_small3_pool(pd.DataFrame(rows), params)
+		selected = score_small_cap_v3_pool(pd.DataFrame(rows), params)
 		return selected.index.tolist(), selected["score"].to_dict(), pool_ret
 
-	def _build_risk_inputs(self, day: pd.Timestamp, pool_ret: float | None) -> Small3RiskInputs:
+	def _build_risk_inputs(self, day: pd.Timestamp, pool_ret: float | None) -> SmallCapRiskInputs:
 		sig_day = self._signal_day(day)
 		nhnl_ma = self._factor_nhnl_ma(sig_day)
 		limit_up = self._factor_value(sig_day, "limit_up_count")
@@ -1122,7 +1122,7 @@ class SmallCapStrategy(BaseStrategy):
 		micro_bottom_act = self._factor_value(sig_day, "micro_bottom_active")
 		micro_bottom_ep = self._factor_value(sig_day, "micro_bottom_episode")
 		micro_top_act = self._factor_value(sig_day, "micro_top_active")
-		return Small3RiskInputs(
+		return SmallCapRiskInputs(
 			month=int(day.month),
 			nhnl_ma=nhnl_ma,
 			zz1000_rel_hs300=zz_rel,
@@ -1160,7 +1160,7 @@ class SmallCapStrategy(BaseStrategy):
 		if sig_day not in self.market_factors.index:
 			return None
 		history = pd.to_numeric(self.market_factors.loc[:sig_day, "nhnl"], errors="coerce").dropna()
-		window = self.v03_params.guard_nhnl_ma_days
+		window = self.v3_params.guard_nhnl_ma_days
 		if len(history) < window:
 			return None
 		return float(history.tail(window).mean())
@@ -1169,7 +1169,7 @@ class SmallCapStrategy(BaseStrategy):
 		zz1000 = self.data_by_name.get(self.p.zz1000_name)
 		hs300 = self.data_by_name.get(self.p.hs300_name)
 		ago = self._signal_ago()
-		days = self.v03_params.guard_rel_days
+		days = self.v3_params.guard_rel_days
 		needed = days + 1 + (1 if ago == -1 else 0)
 		if zz1000 is None or hs300 is None or len(zz1000) < needed or len(hs300) < needed:
 			return None
@@ -1182,8 +1182,8 @@ class SmallCapStrategy(BaseStrategy):
 	def _nikkei_ret_ma(self) -> float | None:
 		nikkei = self.data_by_name.get(self.p.nikkei_name)
 		ago = self._signal_ago()
-		ret_days = self.v03_params.nikkei_ret_days
-		ma_days = self.v03_params.nikkei_ma_days
+		ret_days = self.v3_params.nikkei_ret_days
+		ma_days = self.v3_params.nikkei_ma_days
 		win = ret_days + ma_days
 		needed = win + (1 if ago == -1 else 0)
 		if nikkei is None or len(nikkei) < needed:
@@ -1199,7 +1199,7 @@ class SmallCapStrategy(BaseStrategy):
 	def _zz1000_panic_metrics(self) -> tuple[float | None, float | None]:
 		zz1000 = self.data_by_name.get(self.p.zz1000_name)
 		ago = self._signal_ago()
-		dd_days = self.v03_params.panic_dd_days
+		dd_days = self.v3_params.panic_dd_days
 		needed = max(dd_days, 2) + (1 if ago == -1 else 0)
 		if zz1000 is None or len(zz1000) < needed:
 			return None, None

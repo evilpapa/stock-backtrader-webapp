@@ -1,4 +1,4 @@
-"""Small5 (V05) 双引擎组合 V05_Blend50_QE(S1+S4) 每日自动化执行与对账 CLI。
+"""Small Cap V5 双引擎组合 V5_Blend50_QE(S1+S4) 每日自动化执行与对账 CLI。
 
 支持命令：
   prepare    盘前一键增量同步全市场日频/指数/日经数据并生成当日目标权重（08:30）
@@ -11,7 +11,7 @@
   status     只读查看本地钱包、持仓、委托与最新信号状态
 
 安全边界：
-  - 默认硬绑定模拟账户 99021736 与策略 ID small_cap_v05_blend50，资金起点 1,000,000 元。
+  - 默认硬绑定模拟账户 99021736 与策略 ID small_cap_v5_blend50，资金起点 1,000,000 元。
   - execute 与 cleanup --cancel-unfilled 必须显式传入 --enable-orders；不修改服务端开关。
   - 所有写操作使用文件互斥锁，避免定时器重叠冲突。
 """
@@ -50,14 +50,14 @@ from src.utils.small_cap_live import (
 	DEFAULT_TRADING_CONFIG,
 	SHANGHAI,
 	STRATEGY_ID,
-	cleanup_v05_unfilled_orders,
-	create_v05_trading_context,
-	execute_v05_rebalance_session,
-	export_v05_run_snapshot,
-	prepare_v05_daily_pipeline,
+	cleanup_v5_unfilled_orders,
+	create_v5_trading_context,
+	execute_v5_rebalance_session,
+	export_v5_run_snapshot,
+	prepare_v5_daily_pipeline,
 	resolve_exchange_trade_dates,
-	run_v05_live_quotes,
-	sync_v05_daily_data,
+	run_v5_live_quotes,
+	sync_v5_daily_data,
 )
 
 
@@ -73,7 +73,7 @@ def _exclusive_lock(lock_path: Path) -> Iterator[None]:
 		fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 	except BlockingIOError as exc:
 		handle.close()
-		raise RuntimeError(f"已有另一个 small_cap_v05_daily 进程正在运行（锁文件: {lock_path}）") from exc
+		raise RuntimeError(f"已有另一个 small_cap_v5_daily 进程正在运行（锁文件: {lock_path}）") from exc
 	try:
 		yield
 	finally:
@@ -170,10 +170,10 @@ def _import_order_evidence(args: argparse.Namespace) -> dict:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-	parser = argparse.ArgumentParser(description="Small5 (V05) V05_Blend50_QE 每日自动化模拟/交易执行 CLI")
+	parser = argparse.ArgumentParser(description="Small Cap V5_Blend50_QE 每日自动化模拟/交易执行 CLI")
 	parser.add_argument(
 		"command",
-		choices=("prepare", "sync", "signal", "plan", "execute", "cleanup", "reconcile", "status"),
+		choices=("migrate", "prepare", "sync", "signal", "plan", "execute", "cleanup", "reconcile", "status"),
 		help="运行阶段命令",
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
@@ -214,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
 					positions = ledger.positions(args.account, args.strategy)
 					orders = ledger.orders(args.account, args.strategy)
 					unresolved = ledger.unresolved(args.account, args.strategy)
-				except KeyError:
+				except (KeyError, ValueError):
 					wallet = None
 		_dump(
 			{
@@ -247,12 +247,12 @@ def main(argv: list[str] | None = None) -> int:
 			if not is_open or signal_day is None:
 				_dump({"command": "sync", "status": "non_trading_day", "trade_date": trade_day})
 				return 0
-			info = sync_v05_daily_data(signal_day)
+			info = sync_v5_daily_data(signal_day)
 			_dump({"command": "sync", "status": "ok", "trade_date": trade_day, **info})
 			return 0
 
 		if args.command in {"prepare", "signal"}:
-			res = prepare_v05_daily_pipeline(
+			res = prepare_v5_daily_pipeline(
 				trade_date=target_day,
 				state_dir=args.state_dir,
 				skip_sync=(args.command == "signal"),
@@ -274,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
 			# 若盘前 prepare 未提前生成当日目标，则先自动补齐 sync + signal
 			day_targets_file = args.state_dir / f"targets_{day_tag}.csv"
 			if not day_targets_file.exists():
-				prep = prepare_v05_daily_pipeline(
+				prep = prepare_v5_daily_pipeline(
 					trade_date=target_day,
 					state_dir=args.state_dir,
 					skip_sync=False,
@@ -288,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
 				args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
 			)
 
-		ledger, broker, service, engine = create_v05_trading_context(
+		ledger, broker, service, engine = create_v5_trading_context(
 			account_id=args.account,
 			strategy_id=args.strategy,
 			ledger_path=args.ledger,
@@ -304,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
 				held = ledger.positions(broker.account_id, args.strategy)
 				symbols = set(weights) | set(held)
-				quotes = run_v05_live_quotes(service, symbols, datetime.now(SHANGHAI))
+				quotes = run_v5_live_quotes(service, symbols, datetime.now(SHANGHAI))
 				snapshot = engine.snapshot(quotes) if set(held) <= set(quotes) else {"equity": ledger.wallet(broker.account_id, args.strategy)["cash"]}
 				planned = []
 				for sym in sorted(symbols):
@@ -345,9 +345,9 @@ def main(argv: list[str] | None = None) -> int:
 			if args.command == "execute":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
 				try:
-					exec_result, last_quotes = execute_v05_rebalance_session(
+					exec_result, last_quotes = execute_v5_rebalance_session(
 						engine,
-						lambda syms, ts: run_v05_live_quotes(service, syms, ts),
+						lambda syms, ts: run_v5_live_quotes(service, syms, ts),
 						weights=weights,
 						signal_date=signal_day,
 						trade_date=target_day,
@@ -371,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
 						staged.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 					_dump(report)
 					return 3
-				summary = export_v05_run_snapshot(
+				summary = export_v5_run_snapshot(
 					run_dir,
 					engine,
 					last_quotes,
@@ -392,15 +392,15 @@ def main(argv: list[str] | None = None) -> int:
 
 			if args.command == "cleanup":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
-				clean_res = cleanup_v05_unfilled_orders(
+				clean_res = cleanup_v5_unfilled_orders(
 					engine,
 					cancel_unfilled=bool(args.cancel_unfilled),
 					seconds=args.seconds,
 					interval=args.interval,
 				)
 				held = ledger.positions(broker.account_id, args.strategy)
-				quotes = run_v05_live_quotes(service, set(held), datetime.now(SHANGHAI)) if held else {}
-				summary = export_v05_run_snapshot(
+				quotes = run_v5_live_quotes(service, set(held), datetime.now(SHANGHAI)) if held else {}
+				summary = export_v5_run_snapshot(
 					run_dir, engine, quotes, extra_report={"phase": "cleanup", "cleanup": clean_res}
 				)
 				_dump({"command": "cleanup", "cleanup": clean_res, "account_summary": summary})
@@ -411,8 +411,8 @@ def main(argv: list[str] | None = None) -> int:
 			if args.command == "reconcile":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
 				held = ledger.positions(broker.account_id, args.strategy)
-				quotes = run_v05_live_quotes(service, set(held), datetime.now(SHANGHAI)) if held else {}
-				summary = export_v05_run_snapshot(
+				quotes = run_v5_live_quotes(service, set(held), datetime.now(SHANGHAI)) if held else {}
+				summary = export_v5_run_snapshot(
 					run_dir, engine, quotes, extra_report={"phase": "reconcile", "trade_date": target_day}
 				)
 				wallet = ledger.wallet(broker.account_id, args.strategy)

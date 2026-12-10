@@ -375,7 +375,7 @@ CUSTOM_STRATEGY_RENDERERS = {
 	"EtfMomentum": render_etf_momentum_page,
 	**{key: partial(render_rotation_page, spec) for key, spec in ROTATION_SPECS.items()},
 	"TurtleTrading": render_turtle_page,
-	"Small2": render_small_cap_page,
+	"SmallCap": render_small_cap_page,
 	"MysteriousSpiral": render_mysterious_spiral_page,
 	"SectorRotationDual": render_sector_rotation_dual_page,
 	"FreeCashFlow": render_free_cash_flow_page,
