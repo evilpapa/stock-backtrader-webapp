@@ -1,7 +1,7 @@
 #AOCI-ROOT-MANIFEST: 1
 #Format-Version: cognition-volumes/v1
 #Locale: zh-CN
-#Project: stock-backtrader-webapp
-#Global-Invariants: -
+#Project: Python 量化研究与交易工作台：DataHub 把 A 股行情、基本面与指数装配进本地 DuckDB/Parquet，用 Backtrader 与自研面板引擎回测策略，Streamlit 展示回测、资产与策略管理，并经 QMT 桥接对模拟与实盘账户派单、续跑与对账。
+#Global-Invariants: 策略信号与风控只读 T-1 及更早的已完成交易日数据，禁止前视；所有落盘写入统一走 atomic_file 原子发布，不直接覆盖既有文件；交易写入共用 PortfolioLedger 并以幂等 client_id 防重，未决订单必须先对账不得绕过；行情与交易默认以模拟数据验证，真实账户操作及真实数据联调须先取得授权；策略规则、数据定义与配置各自只有唯一权威来源，新增实现须同时迁移并删除被替代的平行实现。
 #Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
 #Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

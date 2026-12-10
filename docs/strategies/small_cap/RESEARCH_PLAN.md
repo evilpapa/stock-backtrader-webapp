@@ -6,21 +6,21 @@
 
 ---
 
-## 一、现状实现与 `V3_README.md` 的重大出入审计
+## 一、实现
 
-升级前仓库中的 `src/strategy/small_cap.py`、`src/utils/datahub_universe.py`、`src/utils/small_cap_backtest.py`、`examples/small_cap.py` 仍停留在旧版 `qb/small2` 实现，与 `V3_README.md`（Small Cap V3）存在 **9 项核心架构与算法出入**，本次均已按单一权威实现（Single Source of Truth）完成升级：
+包含 **9 项核心架构与算法**：
 
-| # | 模块 | 升级前实现（旧 Small2） | `V3_README.md`（Small Cap V3 权威规格） | 严重度 | 本次完善落点 |
-|---|---|---|---|---|---|
-| 1 | 账户结构 | 每 `rebalance_days=10` 日整体换仓一次 | **五份错峰**：每日仅更新 1/5 子组合，每份 30 只，实际持仓为近 5 日并集（权重 `k/(5×30)`，均约 35–40 只） | 极大 | `SmallCapState.update_tranches`（纯领域与 Backtrader 共用） |
-| 2 | 市值口径 | `float_market_cap`（流通市值），未提取总市值 | **总市值 `5 ~ 100` 亿**，按总市值升序取前 100 只 | 极大 | `StockUniverseSnapshot` 优先 `total_market_cap`；面板取 `daily_basic.total_mv / 1e4` |
-| 3 | 硬性过滤 | 缺股价 > 1 元；反而保留旧 `max_price=25`、`min_amt=7e6`、`atr_limit=0.1`、`amount_z_limit=2.0`；涨跌停用当日 `abs(ret)>=9.5%` | 主板（剔科创/创业/北交）、非 ST/停牌/退市、上市 ≥ 375 天、总市值 5~100 亿、**股价 > 1 元**、**剔除上一交易日涨停或跌停**（精确四舍五入至分） | 极大 | `is_limit_move_price`、`_vectorized_limit_masks`、`SmallCapStrategy._pick` |
-| 4 | 选股打分 | 5 因子升序（流通市值 0.55 + 12日反转 0.35 + 流动性 0.10 + 30日 UBL 形态 0.10） | **4 因子百分位加权降序**：总市值 `+1.0`（越小越好）、20日动量 `-0.08`、20日波动率 `-0.25`、**RSRS(18) `+0.30`**，取前 30 只 | 极大 | `compute_rsrs_slope`、`score_small_cap_v3_pool` |
-| 5 | 仓位节奏 | 直接一步调至目标仓位，无爬坡限速 | **往上加仓限速每日 ≤ +20%**（空仓到满仓 5 日）；**往下减仓不限速**；恐慌触发当天直达目标仓位 | 极大 | `SmallCapState.step_exposure` |
-| 6 | 五道常规风控 | 仅 2 道且口径偏离：市场风控未对 NHNL 做 8 日均值、涨停阈值 29、降仓到 `30%` 且读当日；缺成交额强弱、小盘回撤、日经闸门 | 全部只看 **T-1 收盘数据** 取最小值：①市场风控 → **70%**（`NHNL_MA8 ≤ -30` 且 `ZZ1000-HS300_20d ≤ -1.05%` 且 `涨停数 ≤ 33`）；②成交额强弱 → 0%；③小盘回撤 → 0%（收盘峰值）；④日经闸门 → 0%；⑤1/4 月回避 → 0% | 极大 | `evaluate_regular_risk`、`compute_market_risk_table` |
-| 7 | 恐慌层 | 完全缺失 | 常规风控压至 0 时，若 T-1 中证 1000 距近 250 日高点 `≤ -20%` 且昨日涨幅 `≥ +3%`，当日直接满仓；常规风控恢复 >0 立刻交回，最多维持 19 交易日 | 极大 | `is_panic_triggered`、`SmallCapState.step_exposure` |
-| 8 | 14:54 逐只止盈 | 完全缺失 | 1/4 月外，个股当日涨幅 `≥ 7%` 且最高价比现价高 `≥ 2%` ⇒ 整只卖出，当日不再买回，次日照常轮动 | 极大 | `check_stock_take_profit`、`SmallCapStrategy._run_take_profit` |
-| 9 | 全市场回测能力 | 默认仅 5 只银行股冒烟且仅单起点静态快照、关闭市场风控与月份回避 | 新增 `src/utils/small_cap_panel.py` 复用本地 2018–2026 全 A 逐日面板 + DataHub 日经 ETF，支持完整 V3 回测与 11 组消融 | 极大 | `run_small_cap_v3_panel_backtest`、`run_small_cap_v3_full_market_backtest` |
+| # | 模块 | `V3_README.md`（V3 权威规格） | 本次完善落点 |
+|---|---|---|---|
+| 1 | 账户结构 | **五份错峰**：每日仅更新 1/5 子组合，每份 30 只，实际持仓为近 5 日并集（权重 `k/(5×30)`，均约 35–40 只） | `SmallCapState.update_tranches`（纯领域与 Backtrader 共用） |
+| 2 | 市值口径 | **总市值 `5 ~ 100` 亿**，按总市值升序取前 100 只 | `StockUniverseSnapshot` 优先 `total_market_cap`；面板取 `daily_basic.total_mv / 1e4` |
+| 3 | 硬性过滤 | 主板（剔科创/创业/北交）、非 ST/停牌/退市、上市 ≥ 375 天、总市值 5~100 亿、**股价 > 1 元**、**剔除上一交易日涨停或跌停**（精确四舍五入至分） | `is_limit_move_price`、`_vectorized_limit_masks`、`SmallCapStrategy._pick` |
+| 4 | 选股打分 | **4 因子百分位加权降序**：总市值 `+1.0`（越小越好）、20日动量 `-0.08`、20日波动率 `-0.25`、**RSRS(18) `+0.30`**，取前 30 只 | `compute_rsrs_slope`、`score_small_cap_v3_pool` |
+| 5 | 仓位节奏 | **往上加仓限速每日 ≤ +20%**（空仓到满仓 5 日）；**往下减仓不限速**；恐慌触发当天直达目标仓位 | `SmallCapState.step_exposure` |
+| 6 | 五道常规风控 | 全部只看 **T-1 收盘数据** 取最小值：①市场风控 → **70%**（`NHNL_MA8 ≤ -30` 且 `ZZ1000-HS300_20d ≤ -1.05%` 且 `涨停数 ≤ 33`）；②成交额强弱 → 0%；③小盘回撤 → 0%（收盘峰值）；④日经闸门 → 0%；⑤1/4 月回避 → 0% | `evaluate_regular_risk`、`compute_market_risk_table` |
+| 7 | 恐慌层 | 常规风控压至 0 时，若 T-1 中证 1000 距近 250 日高点 `≤ -20%` 且昨日涨幅 `≥ +3%`，当日直接满仓；常规风控恢复 >0 立刻交回，最多维持 19 交易日 | `is_panic_triggered`、`SmallCapState.step_exposure` |
+| 8 | 14:54 逐只止盈 | 1/4 月外，个股当日涨幅 `≥ 7%` 且最高价比现价高 `≥ 2%` ⇒ 整只卖出，当日不再买回，次日照常轮动 | `check_stock_take_profit`、`SmallCapStrategy._run_take_profit` |
+| 9 | 全市场回测能力 | 新增 `src/utils/small_cap_panel.py` 复用本地 2018–2026 全 A 逐日面板 + DataHub 日经 ETF，支持完整 V3 回测与 11 组消融 | `run_small_cap_v3_panel_backtest`、`run_small_cap_v3_full_market_backtest` |
 
 ---
 

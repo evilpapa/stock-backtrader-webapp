@@ -1,11 +1,13 @@
 """Small Cap V5 双引擎组合 V5_Blend50_QE(S1+S4) 每日自动化执行与对账 CLI。
 
 支持命令：
+  migrate    一次性把历史 ``small_cap_v05_blend50`` 命名对齐到 ``small_cap_v5_blend50``（幂等）
   prepare    盘前一键增量同步全市场日频/指数/日经数据并生成当日目标权重（08:30）
   sync       仅增量同步数据至 T-1 收盘并校验完整性
   signal     仅基于本地已同步数据生成当日目标权重
   plan       只读初始化 100 万模拟钱包并基于 QMT 行情输出调仓计划预览（绝不下单）
   execute    执行当日目标调仓（需显式 --enable-orders；先卖后买 + 自动报价刷新续跑）
+  resume     盘中幂等续跑当日调仓（使用 execute 的执行逻辑及 JSON 格式）
   cleanup    盘尾同步并按需撤销未成交挂单（14:50，防止未决订单阻塞次日推进）
   reconcile  收盘后估值对账（15:10），或用 --order-evidence 导入已核验的柜台凭证
   status     只读查看本地钱包、持仓、委托与最新信号状态
@@ -25,6 +27,7 @@ import fcntl
 import hashlib
 import json
 from pathlib import Path
+from subprocess import CalledProcessError, SubprocessError, run as run_command
 import sys
 from typing import Iterator
 
@@ -54,15 +57,43 @@ from src.utils.small_cap_live import (
 	create_v5_trading_context,
 	execute_v5_rebalance_session,
 	export_v5_run_snapshot,
+	migrate_legacy_strategy_identity,
+	pending_legacy_strategy_ids,
 	prepare_v5_daily_pipeline,
 	resolve_exchange_trade_dates,
 	run_v5_live_quotes,
 	sync_v5_daily_data,
 )
 
+NOTIFICATION_PHASES = {
+	"prepare": "盘前准备",
+	"execute": "开盘调仓",
+	"resume": "盘中续跑",
+	"cleanup": "盘尾清理",
+	"reconcile": "盘后对账",
+}
+
 
 def _dump(payload: dict) -> None:
 	print(json.dumps(payload, ensure_ascii=False, indent=2, default=str), flush=True)
+
+
+def _notify_stage(phase: str, trade_day: str, outcome: str, exit_code: int) -> None:
+	try:
+		run_command(
+			[
+				"busctl", "--user", "--timeout=3s", "--", "call",
+				"org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+				"org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+				"Small Cap V5", "0", "dialog-warning" if exit_code else "dialog-information",
+				f"Small Cap V5 · {phase}", f"{trade_day}  {outcome}",
+				"0", "1", "urgency", "y", "2" if exit_code else "1", "-1",
+			],
+			check=True, capture_output=True, text=True, timeout=4,
+		)
+	except (OSError, SubprocessError) as exc:
+		detail = exc.stderr.strip() if isinstance(exc, CalledProcessError) and exc.stderr else type(exc).__name__
+		print(f"Small Cap V5 {phase}桌面通知发送失败：{detail}", file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -173,7 +204,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser = argparse.ArgumentParser(description="Small Cap V5_Blend50_QE 每日自动化模拟/交易执行 CLI")
 	parser.add_argument(
 		"command",
-		choices=("migrate", "prepare", "sync", "signal", "plan", "execute", "cleanup", "reconcile", "status"),
+		choices=("migrate", "prepare", "sync", "signal", "plan", "execute", "resume", "cleanup", "reconcile", "status"),
 		help="运行阶段命令",
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
@@ -198,8 +229,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
 	args = parse_args(argv)
-	now = datetime.now(SHANGHAI)
-	target_day = iso_day(args.trade_date) if args.trade_date else now.date().isoformat()
+	phase = NOTIFICATION_PHASES.get(args.command)
+	if args.command == "resume":
+		args.command = "execute"
+	target_day = datetime.now(SHANGHAI).date().isoformat()
+	try:
+		if args.trade_date:
+			target_day = iso_day(args.trade_date)
+		exit_code, outcome = _run_daily(args, target_day)
+	except (Exception, SystemExit):
+		if phase:
+			_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+		raise
+	if phase:
+		_notify_stage(phase, target_day, outcome, exit_code)
+	return exit_code
+
+
+def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 	day_tag = target_day.replace("-", "")
 	run_dir = args.state_dir / "runs" / day_tag
 
@@ -230,26 +277,44 @@ def main(argv: list[str] | None = None) -> int:
 				"unresolved": unresolved or [],
 			}
 		)
-		return 0
+		return 0, "状态已读取"
 
 	if args.command == "execute" and not args.enable_orders:
 		raise SystemExit("拒绝执行：execute 必须显式传入 --enable-orders（或改用 plan 预览）")
 	if args.command == "cleanup" and args.cancel_unfilled and not args.enable_orders:
 		raise SystemExit("拒绝撤单：cleanup --cancel-unfilled 必须显式传入 --enable-orders")
 
+	if args.command == "migrate":
+		_dump({"command": "migrate", **migrate_legacy_strategy_identity(
+			account_id=args.account, strategy_id=args.strategy,
+			ledger_path=args.ledger, state_dir=args.state_dir,
+		)})
+		return 0, "迁移完成"
+
+	# 失败关闭：账本仍持有历史命名（Small5 / V05 时期）且新策略 ID 尚无钱包时，
+	# 绝不以空仓重建账本，必须显式执行 ``migrate``。
+	pending = pending_legacy_strategy_ids(
+		account_id=args.account, strategy_id=args.strategy, ledger_path=args.ledger,
+	)
+	if pending and args.command in {"plan", "execute", "cleanup", "reconcile"}:
+		raise SystemExit(
+			f"拒绝执行：账本中仍存在历史策略 ID {pending}，新策略 ID 为 {args.strategy!r}。"
+			"请先运行 `migrate` 子命令完成身份迁移（幂等）。"
+		)
+
 	with _exclusive_lock(args.state_dir / ".lock"):
 		if args.order_evidence:
 			_dump(_import_order_evidence(args))
-			return 0
+			return 0, "柜台凭证已导入"
 
 		if args.command == "sync":
 			is_open, signal_day, trade_day = _check_is_trading_day(target_day)
 			if not is_open or signal_day is None:
 				_dump({"command": "sync", "status": "non_trading_day", "trade_date": trade_day})
-				return 0
+				return 0, "非交易日，已跳过"
 			info = sync_v5_daily_data(signal_day)
 			_dump({"command": "sync", "status": "ok", "trade_date": trade_day, **info})
-			return 0
+			return 0, "同步完成"
 
 		if args.command in {"prepare", "signal"}:
 			res = prepare_v5_daily_pipeline(
@@ -260,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
 				strategy_id=args.strategy,
 			)
 			_dump({"command": args.command, **res})
-			return 0
+			return 0, "非交易日，已跳过" if res["status"] == "non_trading_day" else "当日目标权重已生成"
 
 		# 以下均为需要 QMT 联通的阶段：先校验是否交易日（非交易日优雅退出 0）
 		expected_signal_day = None
@@ -268,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
 			is_open, expected_signal_day, trade_day = _check_is_trading_day(target_day)
 			if not is_open:
 				_dump({"command": args.command, "status": "non_trading_day", "trade_date": trade_day})
-				return 0
+				return 0, "非交易日，已跳过"
 
 		if args.command == "execute":
 			# 若盘前 prepare 未提前生成当日目标，则先自动补齐 sync + signal
@@ -283,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
 				)
 				if prep.get("status") == "non_trading_day":
 					_dump({"command": "execute", **prep})
-					return 0
+					return 0, "非交易日，已跳过"
 			signal_day, weights, target_path = _load_today_targets(
 				args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
 			)
@@ -340,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
 				with atomic_file(run_dir / "plan.json") as staged:
 					staged.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
 				_dump({k: v for k, v in report.items() if k != "planned_positions"} | {"sample_planned_top5": planned[:5]})
-				return 0
+				return 0, "计划预览已生成"
 
 			if args.command == "execute":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -370,7 +435,7 @@ def main(argv: list[str] | None = None) -> int:
 					with atomic_file(run_dir / "blocked_rollover.json") as staged:
 						staged.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 					_dump(report)
-					return 3
+					return 3, "历史委托未结，调仓已阻断"
 				summary = export_v5_run_snapshot(
 					run_dir,
 					engine,
@@ -384,11 +449,18 @@ def main(argv: list[str] | None = None) -> int:
 					},
 				)
 				_dump({"command": "execute", "rebalance": exec_result, "account_summary": summary})
-				if not summary["reconciliation_ok"]:
-					return 4
-				if exec_result["status"] in {"rejected", "incomplete"}:
-					return 2
-				return 0 if exec_result["status"] in {"completed", "completed_with_deviation"} else 3
+				status = exec_result["status"]
+				if status == "blocked_reconciliation" or not summary["reconciliation_ok"]:
+					return 4, "账户对账失败，详情见日志"
+				if status == "rejected":
+					return 2, "调仓委托被拒绝"
+				if status == "incomplete":
+					return 2, "调仓存在未完成订单"
+				if status == "completed":
+					return 0, "调仓完成"
+				if status == "completed_with_deviation":
+					return 0, "调仓完成，实际数量与计划有偏差"
+				return 3, "调仓仍有未决结果"
 
 			if args.command == "cleanup":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -405,8 +477,10 @@ def main(argv: list[str] | None = None) -> int:
 				)
 				_dump({"command": "cleanup", "cleanup": clean_res, "account_summary": summary})
 				if not summary["reconciliation_ok"]:
-					return 4
-				return 3 if clean_res["remaining_unresolved"] else 0
+					return 4, "账户对账失败，详情见日志"
+				if clean_res["remaining_unresolved"]:
+					return 3, f"仍有 {clean_res['remaining_unresolved']} 笔未决委托"
+				return 0, "清理完成，委托均已结案"
 
 			if args.command == "reconcile":
 				ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -434,11 +508,13 @@ def main(argv: list[str] | None = None) -> int:
 				log_path = _append_daily_nav_log(args.state_dir, nav_row)
 				_dump({"command": "reconcile", "nav_row": nav_row, "nav_log": str(log_path), "account_summary": summary})
 				if not summary["reconciliation_ok"]:
-					return 4
-				return 3 if summary["unresolved_count"] else 0
+					return 4, "账户对账失败，详情见日志"
+				if summary["unresolved_count"]:
+					return 3, f"仍有 {summary['unresolved_count']} 笔未决委托"
+				return 0, "对账完成，净值已归档"
 		finally:
 			close_resources([r for r in (engine or broker, ledger, service) if r is not None])
-	return 0
+	return 0, "完成"
 
 
 if __name__ == "__main__":

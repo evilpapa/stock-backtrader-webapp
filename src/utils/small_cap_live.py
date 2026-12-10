@@ -42,7 +42,7 @@ from src.strategy.small_cap import (
 	small_cap_v5_c2_params,
 	small_cap_v5_v3_params,
 )
-from src.trading.execution import ExecutionEngine
+from src.trading.execution import AccountReconciliationBlocked, ExecutionEngine
 from src.trading.market import live_quotes
 from src.trading.portfolio import PortfolioLedger
 from src.utils.datahub_client import DataHubClient
@@ -736,9 +736,10 @@ def execute_v5_rebalance_session(
 	now_fn: Callable[[], datetime] = lambda: datetime.now(SHANGHAI),
 	sleep_fn: Callable[[float], None] = time_mod.sleep,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-	"""持续推进卖单→买单调仓循环；仅在长批次触发报价过期时刷新报价续跑，绝不重发未知/拒单。"""
+	"""持续推进卖单→买单调仓。报价过期或账实暂时不同步时，在窗口内刷新后重试。"""
 	deadline = time_mod.monotonic() + max(0.0, float(seconds))
 	stale_refreshes = 0
+	reconciliation_retries = 0
 	last_quotes: dict[str, Any] = {}
 	result: dict[str, Any] = {"status": "pending"}
 	terminal_statuses = {"completed", "completed_with_deviation", "incomplete", "unknown", "rejected"}
@@ -753,6 +754,16 @@ def execute_v5_rebalance_session(
 			last_quotes = {}
 		try:
 			result = engine.rebalance(weights, last_quotes, signal_date=signal_date, trade_date=trade_date, now=now)
+		except AccountReconciliationBlocked as exc:
+			# The account snapshot can reflect a fill before the trade query or
+			# callback does. The next pass polls and rechecks before any dispatch.
+			remaining = deadline - time_mod.monotonic()
+			if remaining <= 0:
+				result = {"status": "blocked_reconciliation", "reconciliation": exc.reconciliation}
+				break
+			reconciliation_retries += 1
+			sleep_fn(min(float(interval), remaining))
+			continue
 		except ValueError as exc:
 			if "stale/unverified live quote" in str(exc) and time_mod.monotonic() < deadline:
 				stale_refreshes += 1
@@ -764,6 +775,7 @@ def execute_v5_rebalance_session(
 		sleep_fn(min(float(interval), max(0.0, deadline - time_mod.monotonic())))
 
 	result["stale_quote_refreshes"] = stale_refreshes
+	result["reconciliation_retries"] = reconciliation_retries
 	return result, last_quotes
 
 

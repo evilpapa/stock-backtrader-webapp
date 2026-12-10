@@ -42,6 +42,44 @@ from tests.trading_execution_test import FakeTrader
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
+@pytest.fixture(autouse=True)
+def desktop_notifications(monkeypatch):
+	calls = []
+	monkeypatch.setattr(daily, "run_command", lambda command, **kwargs: calls.append(command))
+	return calls
+
+
+@pytest.mark.parametrize(
+	("status", "outcome"),
+	[("ready", "当日目标权重已生成"), ("non_trading_day", "非交易日，已跳过")],
+)
+def test_prepare_notifies_outcome(status, outcome, monkeypatch, tmp_path, capsys, desktop_notifications):
+	day = "2026-12-10"
+	payload = {"status": status, "trade_date": day}
+	monkeypatch.setattr(daily, "prepare_v5_daily_pipeline", lambda **_: payload)
+	assert daily.main(["prepare", "--trade-date", day, "--state-dir", str(tmp_path),
+	                   "--ledger", str(tmp_path / "ledger.sqlite")]) == 0
+	assert json.loads(capsys.readouterr().out) == {"command": "prepare", **payload}
+	[notice] = desktop_notifications
+	assert notice[-8:-6] == ["Small Cap V5 · 盘前准备", f"{day}  {outcome}"]
+	assert notice[-2] == "1"
+
+
+def test_notification_transport_failure_preserves_stage_error(monkeypatch, tmp_path, capsys):
+	def fail_to_prepare(**_):
+		raise ValueError("模拟数据异常")
+
+	def fail_to_notify(*args, **kwargs):
+		raise FileNotFoundError("busctl")
+
+	monkeypatch.setattr(daily, "prepare_v5_daily_pipeline", fail_to_prepare)
+	monkeypatch.setattr(daily, "run_command", fail_to_notify)
+	with pytest.raises(ValueError, match="模拟数据异常"):
+		daily.main(["prepare", "--trade-date", "2026-12-10", "--state-dir", str(tmp_path),
+		            "--ledger", str(tmp_path / "ledger.sqlite")])
+	assert "盘前准备桌面通知发送失败" in capsys.readouterr().err
+
+
 def _build_synthetic_v5_market(
 	*,
 	n_days: int = 80,
@@ -325,7 +363,97 @@ class SmallCapV5LiveAutomationTest(unittest.TestCase):
 				ledger.close()
 
 
-def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeypatch, tmp_path):
+def test_execute_session_reconciles_late_sell_fills_and_resumes_fixed_batch(tmp_path):
+	now = datetime(2026, 12, 10, 9, 31, tzinfo=SHANGHAI)
+	day, signal_day = "2026-12-10", "2026-12-09"
+	sells = {"000001.SZ", "000002.SZ"}
+	buy = "000003.SZ"
+	trader = FakeTrader()
+	trader.asset.cash = 10_000.0
+	positions = {symbol: 100 for symbol in sells}
+	orders, trades = [], []
+	trader.query_stock_orders = lambda *_, **__: list(orders)
+	trader.query_stock_trades = lambda *_, **__: list(trades)
+	trader.query_stock_positions = lambda *_: [
+		SimpleNamespace(account_id="test", stock_code=symbol, volume=quantity,
+		                can_use_volume=quantity if symbol in sells else 0)
+		for symbol, quantity in positions.items()
+	]
+
+	def submit(account, symbol, side, quantity, _, price, strategy, client_id):
+		broker_id = str(len(orders) + 100)
+		fields = dict(account_id=account.account_id, stock_code=symbol, order_type=side,
+		              order_sysid=broker_id, order_remark=client_id, traded_volume=quantity)
+		orders.append(SimpleNamespace(**fields, order_status=56, order_time=now.timestamp()))
+		trades.append(SimpleNamespace(**fields, traded_price=price, traded_time=now.timestamp(), trade_id=broker_id))
+		if side == 24:
+			del positions[symbol]
+			trader.asset.cash += quantity * price - 5
+		else:
+			positions[symbol] = quantity
+			trader.asset.cash -= quantity * price + 5
+		return {"order_sys_id": broker_id}
+
+	trader.order_stock_result = submit
+	broker = QmtTradingProvider("test", trader=trader, enable_orders=True, clock=lambda: now)
+	with closing(PortfolioLedger(tmp_path / "ledger.sqlite")) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 10_000, signal_day)
+		for symbol in sells:
+			ledger.seed_position("test", STRATEGY_ID, symbol, 100, 100, 10)
+		with closing(ExecutionEngine(ledger, broker, STRATEGY_ID)) as engine:
+			def quotes(symbols, timestamp):
+				return {s: Quote(s, 10, timestamp, "xtquant", upper_limit=11, lower_limit=9) for s in symbols}
+
+			args = dict(weights={buy: 0.2}, signal_date=signal_day, trade_date=day, now_fn=lambda: now)
+			first, _ = execute_v5_rebalance_session(engine, quotes, **args, seconds=5, sleep_fn=lambda _: None)
+			assert first["reconciliation_retries"] == 1
+			assert first["status"] == "completed"
+			assert ledger.reconciliation("test", broker.snapshot())["ok"]
+			assert [order.order_type for order in orders] == [24, 24, 23]
+			assert len(ledger.read_activity()[0].rows) == 3
+
+		with closing(ExecutionEngine(ledger, broker, STRATEGY_ID)) as resumed:
+			result, marks = execute_v5_rebalance_session(resumed, quotes, **args, seconds=0)
+			assert result["status"] == "completed"
+			assert result["batch_id"] == first["batch_id"]
+			assert set(marks) == {buy}
+			assert len(orders) == 3
+
+
+def test_execute_reports_persistent_reconciliation_failure_without_dispatch(monkeypatch, tmp_path):
+	day, signal_day = "2026-12-10", "2026-12-09"
+	now = datetime(2026, 12, 10, 9, 31, tzinfo=SHANGHAI)
+	symbol = "000001.SZ"
+	ledger_path = tmp_path / "ledger.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 10_000, signal_day)
+		ledger.seed_position("test", STRATEGY_ID, symbol, 100, 100, 10)
+	TargetPortfolio(STRATEGY_ID, signal_day, day, {symbol: 0.5}).to_frame().to_csv(
+		tmp_path / "targets_20261210.csv", index=False,
+	)
+	trader = FakeTrader()  # No position and no fill at the broker.
+
+	def context(**kwargs):
+		ledger = PortfolioLedger(kwargs["ledger_path"])
+		broker = QmtTradingProvider("test", trader=trader, enable_orders=True)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, STRATEGY_ID)
+
+	monkeypatch.setattr(daily, "create_v5_trading_context", context)
+	monkeypatch.setattr(daily, "run_v5_live_quotes", lambda *_: {
+		symbol: Quote(symbol, 10, now, "xtquant", upper_limit=11, lower_limit=9),
+	})
+	monkeypatch.setattr(daily, "execute_v5_rebalance_session",
+	                    lambda *args, **kwargs: execute_v5_rebalance_session(*args, **kwargs, now_fn=lambda: now))
+	assert daily.main(["execute", "--account", "test", "--ledger", str(ledger_path), "--state-dir", str(tmp_path),
+	                   "--capital", "10000", "--trade-date", day, "--enable-orders", "--skip-calendar-check",
+	                   "--seconds", "0"]) == 4
+	report = json.loads((tmp_path / "runs/20261210/account.json").read_text())["report"]["rebalance_result"]
+	assert report["status"] == "blocked_reconciliation"
+	assert report["reconciliation"]["position_shortages"] == {symbol: 100}
+	assert not any(method == "submit" for method, _ in trader.calls)
+
+
+def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeypatch, tmp_path, desktop_notifications):
 	now = datetime(2026, 12, 7, 13, tzinfo=SHANGHAI)
 	trade_day, signal_day = "2026-12-07", "2026-12-04"
 	symbol = "600000.SH"
@@ -362,7 +490,7 @@ def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeyp
 	targets.to_csv(target_path, index=False)
 	assert run("plan") == 0
 	assert run("execute", "--enable-orders") == 3
-	assert run("execute", "--enable-orders") == 3
+	assert run("resume", "--enable-orders") == 3
 	assert run("cleanup", "--cancel-unfilled", "--enable-orders") == 3
 	assert run("reconcile") == 3
 	with closing(PortfolioLedger(ledger_path, read_only=True)) as ledger:
@@ -385,6 +513,14 @@ def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeyp
 
 	assert run("reconcile") == 0
 	assert run("status") == 0
+	assert [(notice[-8], notice[-2]) for notice in desktop_notifications] == [
+		("Small Cap V5 · 开盘调仓", "2"),  # Rejected stale targets.
+		("Small Cap V5 · 开盘调仓", "2"),
+		("Small Cap V5 · 盘中续跑", "2"),
+		("Small Cap V5 · 盘尾清理", "2"),
+		("Small Cap V5 · 盘后对账", "2"),
+		("Small Cap V5 · 盘后对账", "1"),
+	]
 	with closing(PortfolioLedger(ledger_path, read_only=True)) as ledger:
 		assert not ledger.unresolved("test", STRATEGY_ID)
 		assert ledger.order(order["client_id"])["broker_id"] == "0000123"

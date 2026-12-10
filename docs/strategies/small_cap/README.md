@@ -1,14 +1,18 @@
 # Small Cap 全市场小市值策略
 
-本项目已将 `small_cap` 已升级至 [V3_README.md](V3_README.md) 规定的 **V3** 规格，并保持 Backtrader 策略与全市场面板回测共用同一套权威领域规则（Single Source of Truth）。
+**V3**：本项目已将 `small_cap` 已升级至 [V3_README.md](V3_README.md) 规格，并保持 Backtrader 策略与全市场面板回测共用同一套权威领域规则（Single Source of Truth）。
 
 完整研发方案、出入核查、数据契约、消融对照与 G0–G4 回测审计见 [RESEARCH_PLAN.md](RESEARCH_PLAN.md)。
 
-引入 `micro_cap_timing_plus` 微盘择时增强的 **Small Cap V4** 预登记研究、11 组全市场实验、样本外与 2016–2019 熊市压力审计见 [V4_MICRO_TIMING_RESEARCH.md](V4_MICRO_TIMING_RESEARCH.md)。
+**V4**：引入 `micro_cap_timing_plus` 微盘择时增强的预登记研究、11 组全市场实验、样本外与 2016–2019 熊市压力审计见 [V4_MICRO_TIMING_RESEARCH.md](V4_MICRO_TIMING_RESEARCH.md)。
 
-引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的 **Small Cap V5** 严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V5_SHENWAN_ENHANCEMENT_RESEARCH.md](V5_SHENWAN_ENHANCEMENT_RESEARCH.md)。
+**V5**：引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V5_SHENWAN_ENHANCEMENT_RESEARCH.md](V5_SHENWAN_ENHANCEMENT_RESEARCH.md)。
 
-引入“放量低位”二阶段筛选（30 只留 24 只）的 **Small Cap V3.1** 冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V31_VOL_LOW_FILTER_RESEARCH.md)。
+**V3.1**：引入“放量低位”二阶段筛选（30 只留 24 只）的冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V31_VOL_LOW_FILTER_RESEARCH.md)。
+
+## 命名规范
+
+版本统一写作 `Small Cap V3 / V4 / V5`（展示名）与 `V3 / V4 / V5 / V3.1`（版本号），路径与小写标识用 `v3 / v4 / v5 / v31_panel`，`V31` 是 V3.1 的短标识。历史写法 `Small3 / Small4 / Small5`、`V03 / V04 / V05`、`small_cap_v05_blend50`、页面键 `Small2` 已全部废弃，仅作为旧归档与旧账本的兼容输入保留。跨版本共用的领域类型不带版本号（`SmallCapParams` / `SmallCapState` / `SmallCapRiskInputs` / `SmallCapExposureDecision` / `SmallCapStrategy`），版本专属对象保留版本号（`small_cap_v3_1_params` / `small_cap_v5_v3_params` / `SmallCapV3MarketData` / `SmallCapV5FundamentalData` / `SmallCapV4ArmSpec`）。
 
 ## 核心架构
 
@@ -70,17 +74,25 @@ uv run python scripts/small_cap_v5_daily.py prepare --account 99021736 --capital
 # 只读计划预览与建账（绝不下单）
 uv run python scripts/small_cap_v5_daily.py plan --account 99021736 --capital 1000000
 
-# 开盘自动执行（09:31，需显式 --enable-orders；10:00/13:30 幂等续跑）
+# 开盘自动执行（09:31）与盘中幂等续跑（10:00/13:30）
 uv run python scripts/small_cap_v5_daily.py execute --account 99021736 --capital 1000000 --enable-orders --seconds 600 --interval 5
+uv run python scripts/small_cap_v5_daily.py resume --account 99021736 --capital 1000000 --enable-orders --seconds 300 --interval 5
 
 # 盘尾撤未成交挂单（14:50）与盘后对账归档（15:10）
 uv run python scripts/small_cap_v5_daily.py cleanup --account 99021736 --capital 1000000 --cancel-unfilled --enable-orders --seconds 180
 uv run python scripts/small_cap_v5_daily.py reconcile --account 99021736 --capital 1000000
+
+# 一次性身份迁移（幂等）：把历史 small_cap_v05_blend50 账本与 state.json 对齐为 small_cap_v5_blend50
+uv run python scripts/small_cap_v5_daily.py migrate --account 99021736
 ```
+
+`plan` / `execute` / `resume` / `cleanup` / `reconcile` 在检测到账本仍持有历史策略 ID 时会失败关闭，必须先执行 `migrate`，绝不以空仓重建账本。
 
 在默认日历校验下，计划和执行使用上一交易日信号。执行、盘尾撤单和盘后对账均保留
 JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表示调仓拒绝或终态有未完成
 订单，`3` 表示仍有未决结果，`4` 表示账户对账失败。
+
+盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。
 
 ### 5. Backtrader 冒烟/自定义标的回测
 

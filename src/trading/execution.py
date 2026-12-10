@@ -18,6 +18,12 @@ from .portfolio import PortfolioLedger
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
+class AccountReconciliationBlocked(RuntimeError):
+    def __init__(self, reconciliation: dict):
+        super().__init__(f"account reconciliation blocked execution: {reconciliation}")
+        self.reconciliation = reconciliation
+
+
 def order_request(row: dict) -> OrderRequest:
     return OrderRequest(row["client_id"], row["account"], row["strategy"], row["batch_id"],
                         row["symbol"], row["side"], row["quantity"], row["limit_price"], row["trade_date"])
@@ -75,7 +81,7 @@ class ExecutionEngine:
                 raise ValueError(f"missing exchange price limits: {quote.symbol}")
         reconciliation = self.ledger.reconciliation(self.account_id, self.broker.snapshot())
         if not reconciliation["ok"]:
-            raise RuntimeError(f"account reconciliation blocked execution: {reconciliation}")
+            raise AccountReconciliationBlocked(reconciliation)
 
     def _dispatch(self, request):
         """Reserve once, commit locally, then dispatch once; never retry a write."""
@@ -193,13 +199,13 @@ class ExecutionEngine:
                        for r in self.ledger.orders(self.account_id, self.strategy_id) if r["batch_id"] == batch_id):
                     return {"batch_id": batch_id, "status": "waiting_sells"}
             for symbol in sorted(payload["desired"]):
-                quote = quotes[symbol]
-                if not quote.tradable:
-                    continue
                 p = self.ledger.positions(self.account_id, self.strategy_id).get(symbol, {})
                 current, desired = p.get("quantity", 0), payload["desired"][symbol]
                 diff = desired - current
                 if (side == "sell" and diff >= 0) or (side == "buy" and diff <= 0):
+                    continue
+                quote = quotes[symbol]
+                if not quote.tradable:
                     continue
                 client_id = hashlib.sha256(f"{batch_id}:{side}:{symbol}".encode()).hexdigest()[:24]
                 if self.ledger.order(client_id):
