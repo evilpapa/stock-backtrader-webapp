@@ -8,7 +8,9 @@
 
 **V5**：引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V5_SHENWAN_ENHANCEMENT_RESEARCH.md](V5_SHENWAN_ENHANCEMENT_RESEARCH.md)。
 
-**V3.1**：引入“放量低位”二阶段筛选（30 只留 24 只）的冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V31_VOL_LOW_FILTER_RESEARCH.md)。
+**V3.1**：引入“放量低位”二阶段筛选（30 只留 24 只）的冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V3.1_VOL_LOW_FILTER_RESEARCH.md)。
+
+**V5.1** 执行时序：集合竞价最终撮合价与 09:30 首分钟成交均价的同目标对照见 [V5_EXECUTION_TIMING_RESEARCH.md](V5.1_EXECUTION_TIMING_RESEARCH.md)。
 
 ## 命名规范
 
@@ -93,6 +95,14 @@ JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表
 订单，`3` 表示仍有未决结果，`4` 表示账户对账失败。
 
 盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。
+
+### 4.1 V5 集合竞价与 09:30 执行时序对照
+
+```bash
+uv run python examples/small_cap.py --mode v5-execution --start-date 2024-01-01 --end-date 2026-10-23
+```
+
+默认读取 `examples/small_cap/v5_panel/replay_audit/` 下 V5 S1/S4 目标。集合竞价使用 09:25 最终撮合价，09:30 分支使用第一根分钟线 `amount / vol`，并在相同整手、T+1 与费用规则下比较。方法、覆盖率和结果见 [V5_EXECUTION_TIMING_RESEARCH.md](V5.1_EXECUTION_TIMING_RESEARCH.md)。
 
 ### 5. Backtrader 冒烟/自定义标的回测
 

@@ -38,12 +38,22 @@ from src.utils.small_cap_backtest import (
     run_small_cap_backtest,
 )
 from src.utils.small_cap_panel import DEFAULT_NIKKEI_CODE, SmallCapV3CostConfig
+from src.utils.small_cap_execution_timing import (
+    DEFAULT_AUCTION_DIR,
+    DEFAULT_MINUTE_DIR,
+    run_small_cap_v5_execution_timing_research,
+)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """解析 Small Cap V3 回测模式、区间、数据源和策略参数。"""
     parser = argparse.ArgumentParser(description="运行 Small Cap V3 小市值策略回测")
-    parser.add_argument("--mode", choices=("backtrader", "panel", "v31-research", "v4-research", "v5-research"), default="backtrader", help="回测引擎模式")
+    parser.add_argument(
+        "--mode",
+        choices=("backtrader", "panel", "v31-research", "v4-research", "v5-research", "v51-execution"),
+        default="backtrader",
+        help="回测引擎模式",
+    )
     parser.add_argument("--start-date", default=None, help="回测开始日期 YYYY-MM-DD")
     parser.add_argument(
         "--end-date",
@@ -72,6 +82,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--split-date", default="2024-01-01", help="研究模式 Dev/OOS 样本外切分日期 YYYY-MM-DD")
     parser.add_argument("--market-factors", type=Path, help="可选市场因子 CSV，需含 date、nhnl、limit_up_count 列")
     parser.add_argument("--output-dir", type=Path, default=None, help="结果输出目录")
+    parser.add_argument("--targets-s1", type=Path, help="V5 S1 目标 CSV（v51-execution 模式）")
+    parser.add_argument("--targets-s4", type=Path, help="V5 S4 目标 CSV（v51-execution 模式）")
+    parser.add_argument("--reference-dir", type=Path, default=Path("data") / "micro_cap_timing_plus", help="日线缓存根目录")
+    parser.add_argument("--minute-dir", type=Path, default=DEFAULT_MINUTE_DIR, help="1 分钟行情缓存根目录")
+    parser.add_argument("--auction-dir", type=Path, default=DEFAULT_AUCTION_DIR, help="集合竞价 Tick 缓存根目录")
     parser.add_argument("--tushare-token", default=os.getenv("TUSHARE_TOKEN", ""), help="Tushare Pro Token")
     parser.add_argument(
         "--tushare-timeout",
@@ -97,6 +112,37 @@ def load_market_factors(path: Path | None) -> pd.DataFrame | None:
 def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
     """按所选模式运行 Small Cap V3 全市场面板回测或 Backtrader 冒烟回测。"""
     args = parse_args(argv)
+    if args.mode == "v51-execution":
+        targets_s1 = args.targets_s1 or (
+            DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s1.csv"
+        )
+        targets_s4 = args.targets_s4 or (
+            DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s4.csv"
+        )
+        missing = [str(path) for path in (targets_s1, targets_s4) if not path.is_file()]
+        if missing:
+            raise SystemExit(
+                "v51-execution 缺少目标文件，请先导出 V5 S1/S4 目标或传入 --targets-s1/--targets-s4: "
+                + ", ".join(missing)
+            )
+        output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v5_execution_timing")
+        bundle = run_small_cap_v5_execution_timing_research(
+            targets_by_sleeve={"V5_S1": targets_s1, "V5_S4": targets_s4},
+            reference_dir=args.reference_dir,
+            output_dir=output_dir,
+            start_date=args.start_date or "2024-01-01",
+            end_date=args.end_date or datetime.now().date().isoformat(),
+            initial_cash=args.initial_cash,
+            minute_dir=args.minute_dir,
+            auction_dir=args.auction_dir,
+        )
+        print("\n=== V5 集合竞价 vs 09:30 首分钟成交 ===")
+        print(bundle.comparison.to_string(index=False))
+        print("\n=== 09:30 相对集合竞价差异 ===")
+        print(bundle.execution_delta.to_string(index=False))
+        print(f"\n结果已保存到: {output_dir}")
+        return bundle
+
     if args.mode == "v31-research":
         start_date = args.start_date or DEFAULT_V3_START_DATE
         output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v31_panel")

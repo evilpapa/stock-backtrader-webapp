@@ -176,8 +176,12 @@ def _import_order_evidence(args: argparse.Namespace) -> dict:
 	}
 	if any(not isinstance(value, str) or value != value.strip() for value in identity.values()):
 		raise ValueError("柜台凭证的身份字段必须使用原始字符串")
+	not_dispatched = evidence.get("not_dispatched", False)
+	if type(not_dispatched) is not bool:
+		raise ValueError("not_dispatched 必须为布尔值")
+	evidence_kind = "verified_non_dispatch" if not_dispatched else "verified_settlement"
 	settlement = BrokerEvent(
-		"verified_settlement", timestamp=datetime.fromisoformat(trade_day).replace(tzinfo=SHANGHAI),
+		evidence_kind, timestamp=datetime.fromisoformat(trade_day).replace(tzinfo=SHANGHAI),
 		status=evidence["status"], filled_quantity=evidence["reported"],
 		detail=f"verified counter evidence: {source_ref.strip()}, sha256={hashlib.sha256(content).hexdigest()}", **identity,
 	)

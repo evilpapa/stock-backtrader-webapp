@@ -52,7 +52,11 @@ def live_quotes(service, symbols, now: datetime) -> dict[str, Quote]:
         tick = positive(detail.get("PriceTick", .01), "price tick")
         price = positive(row.close, "latest price")
         if not lower <= price <= upper:
-            raise ValueError("latest quote outside exchange price limits")
+            limit = lower if price < lower else upper
+            if not math.isclose(price, limit, rel_tol=0, abs_tol=1e-8):
+                raise ValueError(f"latest quote outside exchange price limits: {row.symbol} "
+                                 f"price={price}, limits=[{lower}, {upper}]")
+            price = limit
         lot, step = stock_lot(row.symbol)
         stamp = pd.Timestamp(row.datetime)
         if stamp.tzinfo is None:

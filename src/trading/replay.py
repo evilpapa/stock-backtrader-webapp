@@ -32,8 +32,39 @@ def read_targets(path):
     return validate_targets(pd.read_csv(path, dtype={"symbol": str}))
 
 
+def _execution_price_lookup(execution_prices: pd.DataFrame | None) -> dict[tuple[str, str], float]:
+    if execution_prices is None:
+        return {}
+    required = {"trade_date", "symbol", "price"}
+    missing = required.difference(execution_prices.columns)
+    if missing:
+        raise ValueError(f"execution price table missing columns: {sorted(missing)}")
+    frame = execution_prices.loc[:, ["trade_date", "symbol", "price"]].copy()
+    frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="raise").dt.strftime("%Y-%m-%d")
+    frame["symbol"] = frame["symbol"].astype(str)
+    frame["price"] = pd.to_numeric(frame["price"], errors="raise")
+    if frame.duplicated(["trade_date", "symbol"]).any():
+        raise ValueError("execution price table contains duplicate trade_date/symbol rows")
+    if not frame["price"].map(lambda value: math.isfinite(value) and value > 0).all():
+        raise ValueError("execution prices must be finite and positive")
+    return {
+        (row.trade_date, row.symbol): float(row.price)
+        for row in frame.itertuples(index=False)
+    }
+
+
 def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000.,
-               strategy_id="intraday46", start=None, end=None):
+               strategy_id="intraday46", start=None, end=None,
+               execution_prices: pd.DataFrame | None = None,
+               execution_price_source: str = "research_daily_open",
+               execution_time: time = time(9, 30)):
+    """Replay saved targets with an optional audited execution-price table.
+
+    ``execution_prices`` contains ``trade_date``, ``symbol`` and ``price``.
+    Without it the existing daily-open behaviour is preserved. Explicit prices
+    let research compare opening-auction fills with prices available after the
+    09:30 continuous session starts while keeping the same order lifecycle.
+    """
     targets = read_targets(target_path)
     if "strategy_id" in targets and set(targets.strategy_id) != {strategy_id}:
         raise ValueError("target strategy_id differs from replay portfolio")
@@ -45,6 +76,9 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
         raise ValueError("no target dates in requested range")
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
+    execution_price_map = _execution_price_lookup(execution_prices)
+    if not (positive_source := execution_price_source.strip()):
+        raise ValueError("execution_price_source must not be empty")
     ledger_path = output / "portfolio.sqlite"
     if ledger_path.exists():
         raise ValueError("replay output already has a ledger; use a new output directory")
@@ -67,10 +101,11 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
         nav, provenance, batches = [], [], []
         last_close = {}
         last_quotes = {}
+        price_audit = []
         print(f"replaying {len(days)} days, {len(schedules)} target portfolios", flush=True)
         for i, path in enumerate(days):
             day = datetime.strptime(path.stem, "%Y%m%d").date().isoformat()
-            now = datetime.combine(datetime.fromisoformat(day).date(), time(9, 30), SHANGHAI)
+            now = datetime.combine(datetime.fromisoformat(day).date(), execution_time, SHANGHAI)
             ledger.advance_day("backtest", strategy_id, day)
             raw = service.get_cached(DataKind.DAILY_BULK, DataRequest(
                 symbols=symbols, start=day, end=day, adjust="none"))
@@ -87,10 +122,36 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
             quotes = {}
             group = schedules.get(day)
             required = set(owned) | (set(group.symbol) - {""} if group is not None else set())
+            day_prices = {
+                symbol: execution_price_map[(day, symbol)]
+                for symbol in required
+                if (day, symbol) in execution_price_map
+            }
+            if execution_price_map:
+                audit_prices = pd.Series(day_prices, dtype=float)
+                comparable = pd.Series(dtype=bool)
+                if not audit_prices.empty:
+                    audit_daily_open = daily.reindex(audit_prices.index)["open"].astype(float)
+                    comparable = audit_prices.notna() & audit_daily_open.notna() & audit_daily_open.gt(0)
+                price_audit.append({
+                    "date": day,
+                    "requested": len(required),
+                    "available": len(day_prices),
+                    "daily_open_compared": int(comparable.sum()),
+                    "max_abs_vs_daily_open": (
+                        float((audit_prices[comparable] - audit_daily_open[comparable]).abs().max())
+                        if comparable.any() else None
+                    ),
+                })
             for symbol in required:
                 row = daily.loc[symbol] if symbol in daily.index else None
-                price = float(row.open) if row is not None and pd.notna(row.open) else 0.
-                tradable = math.isfinite(price) and price > 0
+                daily_open = float(row.open) if row is not None and pd.notna(row.open) else 0.
+                explicit_price = day_prices.get(symbol)
+                price = explicit_price if explicit_price is not None else daily_open
+                tradable = (
+                    math.isfinite(price) and price > 0
+                    and math.isfinite(daily_open) and daily_open > 0
+                )
                 if not tradable:
                     price = last_close.get(symbol, 0.)
                 if price <= 0:
@@ -101,7 +162,7 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
                 band = .20 if symbol.startswith(("688", "300", "301")) else .30 if TickerMapper.to_exchange(symbol) == "BJ" else .10
                 upper, lower = (round(pre * (1 + band) + 1e-9, 2), round(pre * (1 - band) + 1e-9, 2)) if pre > 0 else (None, None)
                 lot, step = stock_lot(symbol)
-                quotes[symbol] = Quote(symbol, price, now, "research_daily", lot, step,
+                quotes[symbol] = Quote(symbol, price, now, positive_source, lot, step,
                                        .01, upper, lower, tradable)
             if set(ledger.positions("backtest", strategy_id)) - set(quotes):
                 raise ValueError(f"no mark for owned position on {day}")
@@ -136,6 +197,8 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
         fills, adjustments = ledger.read_activity()
         metrics = {
             "mode": "historical_paper_execution", "strategy": strategy_id,
+            "execution_price_source": positive_source,
+            "execution_time": execution_time.isoformat(),
             "first_trade_date": frame.date.iloc[0], "end_date": frame.date.iloc[-1],
             "rebalance_count": len(batches), "initial_cash": initial_cash, "final_equity": final["equity"],
             "total_commission": sum(r["fee"] for r in orders), "orders": len(orders),
@@ -166,6 +229,7 @@ def run_replay(target_path, reference_dir, output_dir, *, initial_cash=1_000_000
             batch.path("data_versions.json").write_text(
                 json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
             )
+            pd.DataFrame(price_audit).to_csv(batch.path("execution_price_audit.csv"), index=False)
             batch.path("metrics.json").write_text(
                 json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
             )

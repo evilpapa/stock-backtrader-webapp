@@ -840,6 +840,17 @@ def run_small_cap_v4_timing_research(
                 json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             comparison.to_csv(batch.path("comparison_metrics.csv"), index=False, encoding="utf-8-sig")
+        execution_targets = {
+            "V5_S1_ValInd_OnV3": output_dir / "replay_audit" / "targets_v5_s1.csv",
+            "V5_S4_ValInd_OnC2": output_dir / "replay_audit" / "targets_v5_s4.csv",
+        }
+        for arm_id, target_path in execution_targets.items():
+            if arm_id in results:
+                export_small_cap_panel_targets(
+                    results[arm_id],
+                    target_path,
+                    strategy_id="small_cap",
+                )
 
     return SmallCapV4ResearchBundle(
         comparison=comparison,

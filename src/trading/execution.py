@@ -29,6 +29,10 @@ def order_request(row: dict) -> OrderRequest:
                         row["symbol"], row["side"], row["quantity"], row["limit_price"], row["trade_date"])
 
 
+def rebalance_client_id(batch_id, side, symbol):
+    return hashlib.sha256(f"{batch_id}:{side}:{symbol}".encode()).hexdigest()[:24]
+
+
 class ExecutionEngine:
     def __init__(self, ledger: PortfolioLedger, broker: Broker, strategy_id: str):
         self.ledger, self.broker, self.strategy_id = ledger, broker, strategy_id
@@ -191,12 +195,25 @@ class ExecutionEngine:
                        "price_sources": {s: {"price": quotes[s].price, "source": quotes[s].source,
                                              "timestamp": quotes[s].timestamp.isoformat()} for s in required}}
             batch_id = self.ledger.create_batch(self.account_id, self.strategy_id, signal_date, trade_date, payload)
-        if any(r["status"] in {"sending", "unknown"} for r in self.ledger.orders(self.account_id, self.strategy_id)):
+        orders = self.ledger.orders(self.account_id, self.strategy_id)
+        if any(r["status"] in {"sending", "unknown"} for r in orders):
             return {"batch_id": batch_id, "status": "unknown"}
+        replacements = {
+            row["client_id"]: hashlib.sha256(f"{row['client_id']}:replacement".encode()).hexdigest()[:24]
+            for row in orders if row["batch_id"] == batch_id
+            and row["client_id"] == rebalance_client_id(batch_id, row["side"], row["symbol"])
+            and self.ledger.has_verified_non_dispatch(row)
+        }
+
+        def active_batch_orders():
+            rows = {row["client_id"]: row for row in self.ledger.orders(self.account_id, self.strategy_id)
+                    if row["batch_id"] == batch_id}
+            return [row for client_id, row in rows.items() if replacements.get(client_id) not in rows]
+
         for side in ("sell", "buy"):
             if side == "buy":
                 if any(r["side"] == "sell" and (r["status"] != "filled" or r["filled"] != r["quantity"])
-                       for r in self.ledger.orders(self.account_id, self.strategy_id) if r["batch_id"] == batch_id):
+                       for r in active_batch_orders()):
                     return {"batch_id": batch_id, "status": "waiting_sells"}
             for symbol in sorted(payload["desired"]):
                 p = self.ledger.positions(self.account_id, self.strategy_id).get(symbol, {})
@@ -207,7 +224,8 @@ class ExecutionEngine:
                 quote = quotes[symbol]
                 if not quote.tradable:
                     continue
-                client_id = hashlib.sha256(f"{batch_id}:{side}:{symbol}".encode()).hexdigest()[:24]
+                original_id = rebalance_client_id(batch_id, side, symbol)
+                client_id = replacements.get(original_id, original_id)
                 if self.ledger.order(client_id):
                     continue
                 price = round(round(quote.price / quote.price_tick) * quote.price_tick, 8)
@@ -240,7 +258,7 @@ class ExecutionEngine:
                 if dispatch_status in {"sending", "unknown"}:
                     return {"batch_id": batch_id, "status": "unknown"}
             self.sync()
-        orders = [r for r in self.ledger.orders(self.account_id, self.strategy_id) if r["batch_id"] == batch_id]
+        orders = active_batch_orders()
         unresolved = [r for r in orders if r["status"] not in TERMINAL or self.ledger.pending(r)]
         failed = [r for r in orders if r["status"] in {"rejected", "canceled"}]
         owned = self.ledger.positions(self.account_id, self.strategy_id)

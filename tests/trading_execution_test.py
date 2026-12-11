@@ -2,7 +2,7 @@
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -165,6 +165,37 @@ class ExecutionTest(unittest.TestCase):
                                        signal_date="2026-11-13", trade_date="2026-11-16", now=NOW)
         self.assertEqual(result["status"], "waiting_sells")
         self.assertEqual({r.side for r in self.broker.requests.values()}, {"sell"})
+
+    def test_verified_non_dispatch_allows_one_replacement_before_buy(self):
+        other = Quote("600000.SH", 10., NOW, "mock")
+        self.ledger.seed_position("test", "alpha", SYMBOL, 1000, 1000, 10.)
+        quotes = {SYMBOL: self.quote, other.symbol: other}
+        args = dict(signal_date="2026-11-13", trade_date="2026-11-16", now=NOW)
+        with patch.object(self.broker, "submit", side_effect=TimeoutError("bridge refusal")) as submit:
+            for _ in range(2):
+                self.assertEqual(self.engine.rebalance({other.symbol: .5}, quotes, **args)["status"], "unknown")
+            submit.assert_called_once()
+        [original] = self.ledger.orders("test", "alpha")
+        proof = BrokerEvent("verified_settlement", "test", NOW, original["client_id"],
+                            symbol=SYMBOL, side="sell", status="rejected", detail="verified test evidence")
+        self.ledger.reconcile_terminal_order("alpha", proof, [])
+        self.assertEqual(self.engine.rebalance({other.symbol: .5}, quotes, **args)["status"], "waiting_sells")
+        self.assertFalse(self.broker.requests)
+
+        proof = replace(proof, kind="verified_non_dispatch")
+        self.ledger.reconcile_terminal_order("alpha", proof, [])
+        self.broker.max_fill = 100
+        self.assertEqual(self.engine.rebalance({other.symbol: .5}, quotes, **args)["status"], "waiting_sells")
+        [replacement] = self.broker.requests.values()
+        self.assertNotEqual(original["client_id"], replacement.client_id)
+        self.assertEqual((replacement.batch_id, replacement.side, replacement.quantity),
+                         (original["batch_id"], "sell", 1000))
+
+        self.broker.max_fill = None
+        for _ in range(2):
+            self.assertEqual(self.engine.rebalance({other.symbol: .5}, quotes, **args)["status"], "completed")
+        self.assertEqual([order.side for order in self.broker.requests.values()], ["sell", "buy"])
+        self.assertEqual(self.ledger.order(original["client_id"])["status"], "rejected")
 
     def test_cancel_waits_for_broker_terminal_status(self):
         self.broker.max_fill = 100
@@ -392,6 +423,22 @@ class QmtAdapterTest(unittest.TestCase):
 
 
 class DataHubExecutionTest(unittest.TestCase):
+    def test_live_quotes_tolerate_float_tail_at_limit_only(self):
+        calendar = pd.DataFrame({"trade_date": [NOW.date()], "is_open": [1]})
+        details = pd.DataFrame({"symbol": [SYMBOL], "UpStopPrice": [4.31], "DownStopPrice": [3.53],
+                                "PriceTick": [.01]})
+        details.attrs["source"] = "xtquant"
+        ticks = pd.DataFrame({"symbol": [SYMBOL], "datetime": [NOW], "close": [4.3100000000000005]})
+        ticks.attrs["source"] = "xtquant"
+        service = SimpleNamespace(get_trade_calendar=lambda *a, **k: calendar,
+                                  get_realtime=lambda *a, **k: ticks, query=lambda *a, **k: details)
+        for price, limit in ((4.3100000000000005, 4.31), (3.5299999999999994, 3.53)):
+            ticks["close"] = price
+            self.assertEqual(live_quotes(service, {SYMBOL}, NOW)[SYMBOL].price, limit)
+        ticks["close"] = 4.32
+        with self.assertRaisesRegex(ValueError, rf"outside exchange price limits: {SYMBOL} price=4\.32"):
+            live_quotes(service, {SYMBOL}, NOW)
+
     def test_instrument_extension_preserves_limits_with_separate_cache_key(self):
         class SDK:
             def get_instrument_detail(self, code):
@@ -432,6 +479,34 @@ class DataHubExecutionTest(unittest.TestCase):
                 service.return_value.close.side_effect = lambda: closed.append("service")
                 run_replay(root / "targets.csv", root / "prices", root / "failed")
             self.assertEqual(closed, ["ledger", "service"])
+
+    def test_replay_accepts_audited_execution_prices(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "prices/raw/daily").mkdir(parents=True)
+            pd.DataFrame([{"ts_code": SYMBOL, "trade_date": "20261116", "open": 10., "close": 10.,
+                           "pre_close": 10., "vol": 1000}]).to_parquet(root / "prices/raw/daily/20261116.parquet")
+            pd.DataFrame([{"signal_date": "2026-11-13", "trade_date": "2026-11-16",
+                           "symbol": SYMBOL, "target_weight": 1.}]).to_csv(root / "targets.csv", index=False)
+            execution_prices = pd.DataFrame([
+                {"trade_date": "2026-11-16", "symbol": SYMBOL, "price": 9.5},
+            ])
+            metrics = run_replay(
+                root / "targets.csv",
+                root / "prices",
+                root / "out",
+                initial_cash=10000.,
+                execution_prices=execution_prices,
+                execution_price_source="test_auction",
+                execution_time=time(9, 25),
+            )
+            self.assertEqual(metrics["execution_price_source"], "test_auction")
+            self.assertEqual(metrics["execution_time"], "09:25:00")
+            fills = pd.read_csv(root / "out/fills.csv")
+            self.assertEqual(float(fills.loc[0, "price"]), 9.5)
+            audit = pd.read_csv(root / "out/execution_price_audit.csv")
+            self.assertEqual(audit.loc[0, "available"], 1)
+            self.assertAlmostEqual(audit.loc[0, "max_abs_vs_daily_open"], 0.5)
 
 
 if __name__ == "__main__":

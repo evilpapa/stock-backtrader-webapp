@@ -341,14 +341,20 @@ class PortfolioLedger:
         with self.transaction():
             self._record_event(event)
 
-    def _record_event(self, event: BrokerEvent):
+    def _record_event(self, event: BrokerEvent, *, key: str | None = None):
         payload = json.dumps(asdict(event), sort_keys=True, default=str, allow_nan=False)
-        key = hashlib.sha256(payload.encode()).hexdigest()
+        key = key or hashlib.sha256(payload.encode()).hexdigest()
         self._db.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (key, payload))
+
+    def has_verified_non_dispatch(self, order):
+        if order["status"] != "rejected" or order["broker_id"] or order["reported"] or order["filled"]:
+            return False
+        return self._db.execute("SELECT 1 FROM events WHERE id=?",
+                                (f"verified_non_dispatch:{order['client_id']}",)).fetchone() is not None
 
     def reconcile_terminal_order(self, strategy: str, event: BrokerEvent, fills: list[BrokerEvent]):
         """Apply an operator-verified counter record and its complete set of fills."""
-        if event.kind != "verified_settlement" or event.status not in TERMINAL or not event.detail.strip():
+        if event.kind not in {"verified_settlement", "verified_non_dispatch"} or event.status not in TERMINAL or not event.detail.strip():
             raise ValueError("verified counter evidence and a terminal status are required")
         if not event.client_id or event.timestamp.utcoffset() is None:
             raise ValueError("original order remark and trading date are required")
@@ -362,6 +368,11 @@ class PortfolioLedger:
                 event.account_id, strategy, day, event.symbol, event.side,
             ):
                 raise ValueError("counter evidence differs from the original order identity")
+            if event.kind == "verified_non_dispatch" and (
+                order["status"] not in {"sending", "unknown", "rejected"}
+                or event.status != "rejected" or event.broker_id or event.filled_quantity or fills
+            ):
+                raise ValueError("non-dispatch evidence requires an unacknowledged, zero-fill rejection")
             if order["broker_id"] and order["broker_id"] != event.broker_id:
                 raise ValueError("conflicting broker identity")
             if event.broker_id and self._db.execute(
@@ -389,7 +400,8 @@ class PortfolioLedger:
                 raise ValueError("counter fills disagree with fills already booked")
             self._db.execute("UPDATE orders SET status=?,broker_id=?,reported=?,detail=? WHERE client_id=?",
                              (event.status, event.broker_id, reported, event.detail, event.client_id))
-            self._record_event(event)
+            self._record_event(event, key=f"verified_non_dispatch:{event.client_id}"
+                               if event.kind == "verified_non_dispatch" else None)
             return self.order(event.client_id)
 
     def apply_fill(self, event: BrokerEvent, client_id: str):
