@@ -16,6 +16,7 @@ import pytest
 
 from scripts import small_cap_v5_daily as daily
 from src.broker_contracts import BrokerEvent, OrderRequest
+from src.datahub.clock_sync import ClockGuard, ClockSkewError
 from src.datahub.providers.qmt_trading import QmtTradingProvider
 from src.execution_targets import TargetPortfolio
 from src.strategy.small_cap import SmallCapParams
@@ -451,6 +452,42 @@ def test_execute_reports_persistent_reconciliation_failure_without_dispatch(monk
 	assert report["status"] == "blocked_reconciliation"
 	assert report["reconciliation"]["position_shortages"] == {symbol: 100}
 	assert not any(method == "submit" for method, _ in trader.calls)
+
+
+def test_execute_refuses_to_dispatch_when_the_local_clock_drifts_from_the_bridge(
+		monkeypatch, tmp_path, desktop_notifications):
+	day, signal_day = "2026-12-10", "2026-12-09"
+	now = datetime(2026, 12, 10, 9, 31, tzinfo=SHANGHAI)
+	symbol = "000001.SZ"
+	ledger_path = tmp_path / "ledger.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 10_000, signal_day)
+		ledger.seed_position("test", STRATEGY_ID, symbol, 100, 100, 10)
+	TargetPortfolio(STRATEGY_ID, signal_day, day, {symbol: 0.5}).to_frame().to_csv(
+		tmp_path / "targets_20261210.csv", index=False,
+	)
+	trader = FakeTrader()
+	# 本机与 bridge 侧相差接近 16 小时：不校时就不该发出任何委托。
+	trader.client.call = lambda *args, **kwargs: {"pong": True, "server_time": "2000-01-01 00:00:00"}
+
+	def context(**kwargs):
+		ledger = PortfolioLedger(kwargs["ledger_path"])
+		broker = QmtTradingProvider(
+			"test", trader=trader, enable_orders=True,
+			time_guard=ClockGuard(lambda: trader.client.call("ping"), tz=SHANGHAI, resync=None),
+		)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, STRATEGY_ID)
+
+	monkeypatch.setattr(daily, "create_v5_trading_context", context)
+	monkeypatch.setattr(daily, "run_v5_live_quotes", lambda *_: {
+		symbol: Quote(symbol, 10, now, "xtquant", upper_limit=11, lower_limit=9),
+	})
+	with pytest.raises(ClockSkewError, match="本机时钟比 QMT"):
+		daily.main(["execute", "--account", "test", "--ledger", str(ledger_path), "--state-dir", str(tmp_path),
+		            "--capital", "10000", "--trade-date", day, "--enable-orders", "--skip-calendar-check",
+		            "--seconds", "0"])
+	assert not any(method == "submit" for method, _ in trader.calls)
+	assert desktop_notifications  # 阶段失败已通知
 
 
 def test_daily_cli_recovers_the_original_qmt_order_without_strategy_name(monkeypatch, tmp_path, desktop_notifications):

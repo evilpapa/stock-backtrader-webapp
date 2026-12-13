@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from src.broker_contracts import BrokerEvent, OrderDisabled, OrderRequest
 from src.datahub.account_assets import AccountAssets, AssetPoint, Holding, holding_symbol
+from src.datahub.clock_sync import ClockGuard, guard_enabled, resync_local_clock
 from src.datahub.ticker import TickerMapper
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -30,13 +31,16 @@ def field(obj, key, default=None):
 class QmtTradingProvider:
     requires_fresh_quotes = True
 
-    def __init__(self, account_id: str | None = None, *, enable_orders=False, trader=None, clock=None):
+    def __init__(self, account_id: str | None = None, *, enable_orders=False, trader=None, clock=None,
+                 time_guard=None):
         self.clock = clock or (lambda: datetime.now(SHANGHAI))
         self.enable_orders = enable_orders
         if trader is None:
             from bigqmt_signal_trader.xtquant_compat import BigQmtXtTrader
             trader = BigQmtXtTrader()
         self.trader = trader
+        # 委托前的时差闸门：本机与 QMT(Windows) 侧相差 1s 以上会被 bridge 拒收/过期。
+        self.time_guard = time_guard if time_guard is not None else ClockGuard(self._ping, resync=resync_local_clock)
         configured = str(trader.client.account_id or "")
         if not configured or account_id and account_id != configured:
             raise ValueError("configured QMT account differs from requested account")
@@ -45,6 +49,20 @@ class QmtTradingProvider:
         self.account = SimpleNamespace(account_id=configured, account_type="STOCK")
         self.callback = None
         self.started = False
+
+    def _ping(self):
+        return self.trader.client.call("ping")
+
+    def clock_skew(self, *, force: bool = True, correct: bool = True):
+        """委托前时差检测（只读 RPC）；``correct`` 允许在超差时校时后复测。"""
+        self.time_guard.check(force=force, correct=correct)
+        return self.time_guard
+
+    def _ensure_clock(self):
+        """下单前确认本机时钟与 QMT 侧一致；超差且校不回来就明确拒发。"""
+        if not guard_enabled():
+            return
+        self.time_guard.check()
 
     def health(self):
         """Read-only deployment check; never enables trading or reloads QMT."""
@@ -151,6 +169,7 @@ class QmtTradingProvider:
             raise ValueError("invalid cash order side/quantity")
         if not math.isfinite(order.limit_price) or order.limit_price <= 0:
             raise ValueError("invalid limit price")
+        self._ensure_clock()
         try:
             # Structured result retains the actual broker string id across restart.
             result = self.trader.order_stock_result(
@@ -173,6 +192,7 @@ class QmtTradingProvider:
             raise OrderDisabled("client cancel dispatch disabled")
         if order.account_id != self.account_id:
             raise ValueError("cancel account mismatch")
+        self._ensure_clock()
         result = self.trader.cancel_order_stock_sysid(self.account, TickerMapper.to_exchange(order.symbol), broker_id)
         if isinstance(result, bool) or result != 0:
             raise RuntimeError("QMT did not acknowledge cancellation")

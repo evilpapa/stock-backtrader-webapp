@@ -50,9 +50,10 @@ def draw_multi_line(df: pd.DataFrame, title: str = "") -> Line:
 			title_opts=opts.TitleOpts(title=title),
 			tooltip_opts=opts.TooltipOpts(trigger="axis"),
 			legend_opts=opts.LegendOpts(type_="scroll", pos_top="8%"),
+			# pyecharts 默认缩放窗口是 20%~80%，会裁掉最新一段数据；这里显式展示全区间。
 			datazoom_opts=[
-				opts.DataZoomOpts(type_="inside"),
-				opts.DataZoomOpts(type_="slider"),
+				opts.DataZoomOpts(type_="inside", range_start=0, range_end=100),
+				opts.DataZoomOpts(type_="slider", range_start=0, range_end=100),
 			],
 			yaxis_opts=opts.AxisOpts(is_scale=True),
 		)
@@ -84,9 +85,10 @@ def draw_weight_area(df: pd.DataFrame) -> Line:
 			title_opts=opts.TitleOpts(title="每日权重"),
 			tooltip_opts=opts.TooltipOpts(trigger="axis"),
 			legend_opts=opts.LegendOpts(type_="scroll", pos_top="8%"),
+			# 与折线图一致：显式展示全区间，避免 pyecharts 默认的 20%~80% 裁掉最新数据。
 			datazoom_opts=[
-				opts.DataZoomOpts(type_="inside"),
-				opts.DataZoomOpts(type_="slider"),
+				opts.DataZoomOpts(type_="inside", range_start=0, range_end=100),
+				opts.DataZoomOpts(type_="slider", range_start=0, range_end=100),
 			],
 			yaxis_opts=opts.AxisOpts(min_=0, max_=1),
 		)

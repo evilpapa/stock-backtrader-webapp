@@ -366,6 +366,13 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 		)
 		try:
 			engine.sync()
+			if args.enable_orders and args.command in {"execute", "cleanup"}:
+				# 委托前先对齐本机与 QMT(Windows) 侧时钟：相差 1s 以上，bridge 会拒收
+				# 委托（check client version and clock）或让请求在队列里直接过期。
+				# 校不回来时这里直接失败，而不是发出一批注定被拒的委托。
+				clock_check = getattr(broker, "clock_skew", None)
+				if clock_check:
+					clock_check(correct=True)
 			if args.command == "plan":
 				signal_day, weights, target_path = _load_today_targets(
 					args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
