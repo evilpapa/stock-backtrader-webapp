@@ -1,4 +1,7 @@
+from math import fsum
+
 import backtrader as bt
+import numpy as np
 
 from ._base import BaseStrategy
 
@@ -21,6 +24,25 @@ class MaStrategy(BaseStrategy):
 		# 添加简单移动平均线指标。
 		self.sma = bt.indicators.SMA(self.datas[0], period=self.p.maperiod)
 
+	@staticmethod
+	def signals(close, average):
+		return close > average, close < average
+
+	@classmethod
+	def daily_position(cls, close: np.ndarray, window: int) -> np.ndarray:
+		"""收盘决策次日生效；均线附近按 Backtrader 的 fsum 顺序裁决平局。"""
+		windows = np.lib.stride_tricks.sliding_window_view(close, window)
+		average = windows.mean(axis=1)
+		current = close[window - 1:]
+		near = np.abs(current - average) <= average * (4 * window * np.finfo(float).eps)
+		for index in np.flatnonzero(near):
+			average[index] = fsum(windows[index]) / window
+		buy, sell = cls.signals(current, average)
+		latest = np.maximum.accumulate(np.where(buy | sell, np.arange(len(buy)), 0))
+		position = np.zeros(len(close), dtype=bool)
+		position[window:] = buy[latest[:-1]]
+		return position
+
 	def next(self) -> None:
 		"""按收盘价与均线的相对位置生成买卖信号。"""
 		# 记录当前收盘价，便于调试或回测日志追踪。
@@ -31,13 +53,10 @@ class MaStrategy(BaseStrategy):
 			return
 
 		# 空仓时等待收盘价站上均线；持仓时等待收盘价跌破均线。
-		if not self.position:
-			if self.data_closes[0] > self.sma[0]:
-				self.log(f"BUY CREATE, {self.data_closes[0]:.2f}")
-				# 保存新建订单引用，后续由订单回调清空。
-				self._track_order(self.buy(data=self.datas[0]))
-		else:
-			if self.data_closes[0] < self.sma[0]:
-				self.log(f"SELL CREATE, {self.data_closes[0]:.2f}")
-				# 保存新建订单引用，后续由订单回调清空。
-				self._track_order(self.close(data=self.datas[0]))
+		buy, sell = self.signals(self.data_closes[0], self.sma[0])
+		if not self.position and buy:
+			self.log(f"BUY CREATE, {self.data_closes[0]:.2f}")
+			self._track_order(self.buy(data=self.datas[0]))
+		elif self.position and sell:
+			self.log(f"SELL CREATE, {self.data_closes[0]:.2f}")
+			self._track_order(self.close(data=self.datas[0]))

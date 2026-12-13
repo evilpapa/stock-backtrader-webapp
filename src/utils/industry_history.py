@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 
@@ -17,15 +18,26 @@ def build_industry_matrix(members: pd.DataFrame, dates: pd.DatetimeIndex) -> pd.
     data['in_date'] = pd.to_datetime(data['in_date'], errors='coerce')
     data['out_date'] = pd.to_datetime(data['out_date'], errors='coerce')
     data = data.dropna(subset=['ts_code', 'l1_name', 'in_date']).drop_duplicates()
-    dates = pd.DatetimeIndex(pd.to_datetime(dates)).normalize().sort_values().unique()
-    rows = []
-    for day in dates:
-        active = data[(data.in_date <= day) & (data.out_date.isna() | (data.out_date > day))]
-        # 低级行业更替可能产生同一一级行业重复记录，仅跨一级行业重叠才算冲突。
-        counts = active.groupby('ts_code')['l1_name'].nunique()
-        valid = active[active['ts_code'].map(counts).eq(1)]
-        rows.append(valid.drop_duplicates('ts_code').set_index('ts_code')['l1_name'].rename(day))
-    matrix = pd.DataFrame(rows).reindex(columns=sorted(data['ts_code'].unique()))
+    dates = pd.DatetimeIndex(dates).normalize().sort_values().unique()
+    symbols = sorted(data['ts_code'].unique())
+    if not len(dates) and not symbols:
+        return pd.DataFrame(index=dates.rename('date')).rename_axis(columns='symbol')
+    starts = dates.searchsorted(data.in_date)
+    stops = dates.searchsorted(data.out_date)
+    codes, names = pd.factorize(data.l1_name)
+    unseen, conflict = 0, 1
+    states = np.zeros((len(symbols), len(dates)), dtype=np.int32)
+    positions = pd.Index(symbols).get_indexer(data.ts_code)
+    for position, start, stop, code in zip(positions, starts, stops, codes + 2):
+        active = states[position, start:stop]
+        active[active == unseen] = code
+        active[active != code] = conflict
+    labels = np.concatenate(([np.nan, np.nan], names.to_numpy(dtype=object)))
+    present = (states > conflict).any(axis=1)
+    values = states if present.all() else states[present]
+    matrix = pd.DataFrame(labels[values].T, index=dates, columns=pd.Index(symbols)[present], dtype=object)
+    if not present.all():
+        matrix = matrix.reindex(columns=symbols)
     matrix.index = pd.DatetimeIndex(dates, name='date')
     matrix.columns.name = 'symbol'
     return matrix

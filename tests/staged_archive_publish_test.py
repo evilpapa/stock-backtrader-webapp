@@ -285,11 +285,11 @@ def test_trading_replay_publishes_audit_files_via_atomic_batch_and_commits_metri
     metrics = replay.run_replay(targets_csv, ref_dir, out_dir, initial_cash=100_000.0)
     assert metrics["orders"] >= 1
     assert _no_staging_dirs(out_dir)
-    assert replaced[-3:] == ["nav.csv", "data_versions.json", "metrics.json"]
+    assert replaced[-4:] == ["nav.csv", "data_versions.json", "execution_price_audit.csv", "metrics.json"]
     assert set(replaced) == {
         "orders.csv", "fills.csv", "corporate_action_proxies.csv",
         "latest_holdings.csv", "rebalances.csv", "nav.csv",
-        "data_versions.json", "metrics.json",
+        "data_versions.json", "execution_price_audit.csv", "metrics.json",
     }
 
 

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from datetime import datetime, time, timedelta
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -165,6 +166,20 @@ class ExecutionTest(unittest.TestCase):
                                        signal_date="2026-11-13", trade_date="2026-11-16", now=NOW)
         self.assertEqual(result["status"], "waiting_sells")
         self.assertEqual({r.side for r in self.broker.requests.values()}, {"sell"})
+
+    def test_f98f3ad_conflicting_non_dispatch_proof_preserves_reservation(self):
+        self.reserve()
+        before = self.ledger.order('c1')
+        cash = self.ledger.available_cash('test', 'alpha')
+        for broker, filled, detail, symbol in product(('', '123'), (0, 100), ('', 'verified'), (SYMBOL, '600000.SH')):
+            if not broker and not filled and detail and symbol == SYMBOL:
+                continue
+            proof = BrokerEvent('verified_non_dispatch', 'test', NOW, 'c1', broker, symbol, 'buy',
+                                status='rejected', filled_quantity=filled, detail=detail)
+            with self.assertRaises(ValueError):
+                self.ledger.reconcile_terminal_order('alpha', proof, [])
+            self.assertEqual(self.ledger.order('c1'), before)
+            self.assertEqual(self.ledger.available_cash('test', 'alpha'), cash)
 
     def test_verified_non_dispatch_allows_one_replacement_before_buy(self):
         other = Quote("600000.SH", 10., NOW, "mock")

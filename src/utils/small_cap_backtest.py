@@ -672,6 +672,19 @@ def _summarize_slice_row(arm_id: str, segment: str, returns: pd.Series) -> dict[
     return {"实验臂": arm_id, "区间": segment, "交易日数": len(clean)} | metrics
 
 
+def _yearly_returns(daily: pd.DataFrame) -> pd.DataFrame:
+    compounded = (1.0 + daily).groupby(daily.index.year).prod() - 1.0
+    return compounded.rename_axis("年份").reset_index()
+
+
+def _dated_exports(daily: pd.DataFrame, cumulative: pd.DataFrame):
+    labels = daily.index.strftime("%Y-%m-%d")
+    returns, nav = daily.copy(), cumulative.copy()
+    for frame in (returns, nav):
+        frame.insert(0, "Date", labels)
+    return labels, returns, nav
+
+
 def run_small_cap_v4_timing_research(
     *,
     start_date: str = DEFAULT_V3_START_DATE,
@@ -783,19 +796,10 @@ def run_small_cap_v4_timing_research(
     split_metrics = pd.DataFrame(split_rows)
     daily_returns = pd.DataFrame(ret_map)
     cumulative_returns = pd.DataFrame(nav_map)
-    yearly_returns = (
-        daily_returns.groupby(daily_returns.index.year)
-        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
-        .rename_axis("年份")
-        .reset_index()
-    )
+    yearly_returns = _yearly_returns(daily_returns)
 
     if output_dir is not None:
-        date_labels = daily_returns.index.strftime("%Y-%m-%d")
-        ret_export = daily_returns.copy()
-        ret_export.insert(0, "Date", date_labels)
-        nav_export = cumulative_returns.copy()
-        nav_export.insert(0, "Date", date_labels)
+        date_labels, ret_export, nav_export = _dated_exports(daily_returns, cumulative_returns)
 
         sig_window = micro_signals.loc[daily_returns.index.min() : daily_returns.index.max()]
         manifest = {
@@ -1100,6 +1104,15 @@ def build_v5_experiment_arms(base_params: SmallCapParams | None = None) -> list[
     ]
 
 
+def _sel_key(sp: SmallCapParams) -> tuple:
+    return (
+        sp.pool_num, sp.stock_num, sp.quality_profit_filter, sp.quality_shenwan_filter,
+        sp.quality_drop_pct, sp.value_w, sp.value_top_pct, sp.industry_max_pct,
+        sp.vol_low_filter_enabled, sp.vol_low_keep_ratio, sp.vol_low_keep_num,
+        sp.vol_low_vol_days, sp.vol_low_keep_highest,
+    )
+
+
 def run_small_cap_v5_shenwan_research(
     *,
     start_date: str = DEFAULT_V3_START_DATE,
@@ -1153,23 +1166,6 @@ def run_small_cap_v5_shenwan_research(
 
     # 按选股配置键缓存预计算选股结果，避免重复 RSRS 与财报筛选计算
     sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
-
-    def _sel_key(sp: SmallCapParams) -> tuple:
-        return (
-            sp.pool_num,
-            sp.stock_num,
-            sp.quality_profit_filter,
-            sp.quality_shenwan_filter,
-            sp.quality_drop_pct,
-            sp.value_w,
-            sp.value_top_pct,
-            sp.industry_max_pct,
-            sp.vol_low_filter_enabled,
-            sp.vol_low_keep_ratio,
-            sp.vol_low_keep_num,
-            sp.vol_low_vol_days,
-            sp.vol_low_keep_highest,
-        )
 
     split_ts = pd.Timestamp(split_date).normalize()
     results: dict[str, SmallCapV3PanelResult] = {}
@@ -1279,19 +1275,10 @@ def run_small_cap_v5_shenwan_research(
     split_metrics = pd.DataFrame(split_rows)
     daily_returns = pd.DataFrame(ret_map)
     cumulative_returns = pd.DataFrame(nav_map)
-    yearly_returns = (
-        daily_returns.groupby(daily_returns.index.year)
-        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
-        .rename_axis("年份")
-        .reset_index()
-    )
+    yearly_returns = _yearly_returns(daily_returns)
 
     if output_dir is not None:
-        date_labels = daily_returns.index.strftime("%Y-%m-%d")
-        ret_export = daily_returns.copy()
-        ret_export.insert(0, "Date", date_labels)
-        nav_export = cumulative_returns.copy()
-        nav_export.insert(0, "Date", date_labels)
+        date_labels, ret_export, nav_export = _dated_exports(daily_returns, cumulative_returns)
         manifest = {
             "version": "V5",
             "report_ref": "docs/strategies/small_cap/20261202-申万宏源-如何降低微盘股组合的波动与回撤.pdf",
@@ -1562,23 +1549,6 @@ def run_small_cap_v3_1_vol_low_research(
 
     sel_cache: dict[tuple, dict[int, tuple[list[str], dict[str, float], float | None]]] = {}
 
-    def _sel_key(sp: SmallCapParams) -> tuple:
-        return (
-            sp.pool_num,
-            sp.stock_num,
-            sp.quality_profit_filter,
-            sp.quality_shenwan_filter,
-            sp.quality_drop_pct,
-            sp.value_w,
-            sp.value_top_pct,
-            sp.industry_max_pct,
-            sp.vol_low_filter_enabled,
-            sp.vol_low_keep_ratio,
-            sp.vol_low_keep_num,
-            sp.vol_low_vol_days,
-            sp.vol_low_keep_highest,
-        )
-
     split_ts = pd.Timestamp(split_date).normalize()
     results: dict[str, SmallCapV3PanelResult] = {}
     comp_rows: list[dict[str, Any]] = []
@@ -1683,19 +1653,10 @@ def run_small_cap_v3_1_vol_low_research(
     split_metrics = pd.DataFrame(split_rows)
     daily_returns = pd.DataFrame(ret_map)
     cumulative_returns = pd.DataFrame(nav_map)
-    yearly_returns = (
-        daily_returns.groupby(daily_returns.index.year)
-        .apply(lambda frame: (1.0 + frame).prod() - 1.0)
-        .rename_axis("年份")
-        .reset_index()
-    )
+    yearly_returns = _yearly_returns(daily_returns)
 
     if output_dir is not None:
-        date_labels = daily_returns.index.strftime("%Y-%m-%d")
-        ret_export = daily_returns.copy()
-        ret_export.insert(0, "Date", date_labels)
-        nav_export = cumulative_returns.copy()
-        nav_export.insert(0, "Date", date_labels)
+        date_labels, ret_export, nav_export = _dated_exports(daily_returns, cumulative_returns)
         manifest = {
             "version": "V3.1",
             "start_date": str(date_labels[0]),
