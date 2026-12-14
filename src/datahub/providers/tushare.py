@@ -60,6 +60,10 @@ class TushareProvider(MarketDataProvider):
         DataKind.DAILY_BULK: "daily",
     }
 
+    # 日频全市场批量接口：空表意味着 tushare 瞬时返回空/None，应当进入可重试路径，
+    # 而不是被 Normalizer 当成“数据真缺失”抛不可重试的 DataValidationError。
+    _EMPTY_RETRYABLE_KINDS = frozenset({DataKind.DAILY_BULK, DataKind.FUND_DAILY})
+
     def __init__(
         self,
         token: str | None = None,
@@ -223,8 +227,10 @@ class TushareProvider(MarketDataProvider):
         kwargs.update(self._date_kwargs(request))
         if request.exchange:
             kwargs["exchange"] = request.exchange.upper()
-        frame = self._call("trade_cal", **kwargs)
-        return self._result(self._frame(frame), DataKind.TRADE_CALENDAR, request)
+        frame = self._frame(self._call("trade_cal", **kwargs))
+        if frame.empty:
+            self._raise_empty("trade_cal", kwargs=kwargs)
+        return self._result(frame, DataKind.TRADE_CALENDAR, request)
 
     _VIP_PAGE_SIZE = 3000
 
@@ -290,7 +296,22 @@ class TushareProvider(MarketDataProvider):
         if request.fields and "fields" not in kwargs:
             kwargs["fields"] = ",".join(request.fields)
         frame = self._frame(self._call(method, **kwargs))
+        if frame.empty and data_kind in self._EMPTY_RETRYABLE_KINDS:
+            self._raise_empty(method, kwargs=kwargs)
         return self._result(frame, data_kind, request)
+
+    def _raise_empty(self, method: str, *, kwargs: dict[str, Any]) -> None:
+        """把空/None 响应转成可重试错误：retry_provider_query 才会真正重试。
+
+        重试用尽后仍为空时，异常带着接口名与日期区间一路抛出，而不是在
+        Normalizer 里被误判成数据质量问题（DataValidationError 不可重试）。
+        """
+        span: list[str] = []
+        for key in ("trade_date", "start_date", "end_date"):
+            if key in kwargs:
+                span.append(f"{key}={kwargs[key]}")
+        where = f"（{', '.join(span)}）" if span else ""
+        raise ProviderUnavailable(f"Tushare {method} 返回空数据{where}")
 
     def close(self) -> None:
         self.pro = None if self.pro is not None and not self.token else self.pro
