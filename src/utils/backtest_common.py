@@ -122,6 +122,46 @@ def add_named_price_data(
 	return data_count
 
 
+class PortfolioSnapshots(bt.Analyzer):
+	"""记录多标的模拟账户的收盘持仓和当日成交。"""
+
+	params = (("symbols", None),)
+
+	def __init__(self):
+		self.rows = []
+		self.fills = {}
+
+	def notify_order(self, order):
+		if order.status == order.Completed:
+			self.fills.setdefault(order.data, []).append(f"{order.executed.size:+,} @ {order.executed.price:.4f}")
+
+	def next(self):
+		broker = self.strategy.broker
+		value = broker.getvalue()
+		day = self.datas[0].datetime.date().isoformat()
+		for data in self.datas:
+			quantity = broker.getposition(data).size
+			if not quantity and data not in self.fills:
+				continue
+			price = data.close[0] if len(data) else None
+			weight = quantity * price / value if value and price is not None else None
+			self.rows.append((day, data._name, self.p.symbols[data._name], weight, quantity, price,
+			                  " / ".join(self.fills.get(data, [])) or "—", value))
+		cash = broker.getcash()
+		self.rows.append((day, "现金", "", cash / value if value else None, cash, 1., "—", value))
+		self.fills.clear()
+
+	def get_analysis(self):
+		return pd.DataFrame(self.rows, columns=["Date", "标的", "代码", "组合权重", "组合持仓", "收盘价", "买卖", "组合总市值"])
+
+
+def load_portfolio_snapshots(output_dir: Path) -> pd.DataFrame | None:
+	path = output_dir / "daily_positions.csv"
+	if path.exists():
+		return pd.read_csv(path, encoding="utf-8-sig", dtype={"代码": str}, keep_default_na=False, na_values=[""])
+	return None
+
+
 def run_strategy_backtest(
 	price_data: dict[str, pd.DataFrame],
 	symbols: list[str],
@@ -136,6 +176,7 @@ def run_strategy_backtest(
 	print(f"\n==> 运行{strategy_display_name}回测...")
 	cerebro = build_cerebro(initial_cash)
 	data_count = add_named_price_data(cerebro, price_data, symbols, names)
+	cerebro.addanalyzer(PortfolioSnapshots, _name="snapshots", symbols=dict(zip(names, symbols)))
 
 	if data_count == 0:
 		raise RuntimeError(f"{strategy_display_name}回测缺少可用数据")
@@ -169,6 +210,7 @@ def run_rotation_strategy_backtest(
 	print(f"\n==> 运行{strategy_display_name}回测...")
 	cerebro = build_cerebro(initial_cash)
 	add_named_price_data(cerebro, price_data, symbols, names)
+	cerebro.addanalyzer(PortfolioSnapshots, _name="snapshots", symbols=dict(zip(names, symbols)))
 
 	# 策略内部需要知道基准数据在数据列表中的位置，用于相对动量等计算。
 	benchmark_index = next(
@@ -461,10 +503,13 @@ def save_results(
 	rebalance_detail_df: pd.DataFrame | None = None,
 	risk_events_df: pd.DataFrame | None = None,
 	risk_summary_df: pd.DataFrame | None = None,
+	positions_df: pd.DataFrame | None = None,
 ) -> None:
 	"""保存回测结果、收益、回撤、权重、调仓明细和风控结果文件。"""
 	# 所有文件在同一暂存目录写完后再按次序原子替换，绩效表最后发布。
 	with atomic_file_batch(Path(output_dir)) as batch:
+		if positions_df is not None:
+			positions_df.to_csv(batch.path("daily_positions.csv"), index=False, encoding="utf-8-sig")
 		if selection_frequency_df is not None:
 			selection_frequency_df.to_csv(batch.path("selection_frequency.csv"), index=False, encoding="utf-8-sig")
 		if rebalance_detail_df is not None:

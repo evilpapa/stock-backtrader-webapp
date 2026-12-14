@@ -13,6 +13,8 @@ from src.utils.backtest_common import (
 	add_named_price_data,
 	align_series,
 	build_cerebro,
+	load_portfolio_snapshots,
+	PortfolioSnapshots,
 	build_return_metrics,
 	build_return_series,
 	build_risk_frames,
@@ -61,6 +63,7 @@ class MysteriousSpiralFrames:
 	trades: pd.DataFrame
 	risk_events: pd.DataFrame | None = None
 	risk_summary: pd.DataFrame | None = None
+	positions: pd.DataFrame | None = None
 
 
 def _build_weight_frame(rebalance_history: list[dict], names: list[str]) -> pd.DataFrame:
@@ -147,6 +150,7 @@ def load_mysterious_spiral_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> Mys
 		cumulative=cumulative,
 		drawdown=drawdown,
 		weights=weights,
+		positions=load_portfolio_snapshots(output_dir),
 		rebalance_history=rebalance_df,
 		trades=trades,
 		risk_events=read_result_detail(risk_events_path) if risk_events_path.exists() else None,
@@ -191,6 +195,7 @@ def run_mysterious_spiral_backtest(
 	cerebro = build_cerebro(initial_cash)
 	cerebro.broker.set_coo(True)
 	add_named_price_data(cerebro, price_data, available_symbols, available_names)
+	cerebro.addanalyzer(PortfolioSnapshots, _name="snapshots", symbols=dict(zip(available_names, available_symbols)))
 	strategy_kwargs: dict[str, object] = {
 		"rps_window": int(rps_window),
 		"td_lookback": int(td_lookback),
@@ -258,9 +263,11 @@ def run_mysterious_spiral_backtest(
 	weights_df = _build_weight_frame(strategy_result.rebalance_history, available_names)
 	rebalance_df = _build_rebalance_table(strategy_result.rebalance_history)
 	trades_df = pd.DataFrame(strategy_result.trade_log)
+	positions = strategy_result.analyzers.snapshots.get_analysis()
 	risk_events, risk_summary = build_risk_frames(strategy_result)
 
 	with atomic_file_batch(output_dir) as batch:
+		positions.to_csv(batch.path("daily_positions.csv"), index=False, encoding="utf-8-sig")
 		if risk_events is not None:
 			risk_events.to_csv(batch.path("risk_events.csv"), index=False, encoding="utf-8-sig")
 		if risk_summary is not None:
@@ -284,6 +291,7 @@ def run_mysterious_spiral_backtest(
 		cumulative=cumulative_df,
 		drawdown=drawdown_df,
 		weights=weights_df,
+		positions=positions,
 		rebalance_history=rebalance_df,
 		trades=trades_df,
 		risk_events=risk_events,

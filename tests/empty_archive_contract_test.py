@@ -299,7 +299,7 @@ def test_intraday_page_empty_nav_shows_error_and_preserves_owned_snapshot_on_rel
         "render_intraday_all_factor_page()\n",
     ).run()
     assert not page.exception
-    page.button[0].click().run()
+    page.sidebar.button[0].click().run()
     assert not page.exception
     assert any("当前会话最后成功回测" in c.value for c in page.caption)
 

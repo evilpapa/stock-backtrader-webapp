@@ -16,6 +16,7 @@ from src.utils.backtest_common import (
 	build_risk_frames,
 	build_selection_frequency_frame,
 	build_weight_frame,
+	load_portfolio_snapshots,
 	prepare_price_data,
 	read_result_detail,
 	restore_metric_scores,
@@ -64,6 +65,7 @@ class RotationFrames:
 	rebalance_details: pd.DataFrame | None = None
 	risk_events: pd.DataFrame | None = None
 	risk_summary: pd.DataFrame | None = None
+	positions: pd.DataFrame | None = None
 
 
 RESULT_FILES = {
@@ -180,6 +182,7 @@ def load_rotation_results(spec: RotationSpec) -> RotationFrames | None:
 		cumulative=cumulative,
 		drawdown=drawdown,
 		weights=read_result_detail(spec.output_dir / RESULT_FILES["weights"]),
+		positions=load_portfolio_snapshots(spec.output_dir),
 		selection_frequency=(
 			read_result_detail(selection_path) if selection_path.exists() else None
 		),
@@ -321,6 +324,7 @@ def run_rotation_backtest(
 		rebalance_details=build_rebalance_detail_frame(strategy_result, spec.asset_label),
 		risk_events=risk_events,
 		risk_summary=risk_summary,
+		positions=strategy_result.analyzers.snapshots.get_analysis(),
 	)
 	save_results(
 		spec.output_dir,
@@ -333,5 +337,6 @@ def run_rotation_backtest(
 		frames.rebalance_details,
 		risk_events_df=frames.risk_events,
 		risk_summary_df=frames.risk_summary,
+		positions_df=frames.positions,
 	)
 	return frames

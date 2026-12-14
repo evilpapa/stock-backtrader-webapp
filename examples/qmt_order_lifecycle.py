@@ -55,8 +55,7 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, default=Path("examples/trading/qmt_lifecycle_20261118"))
     parser.add_argument("--strategy", default="qmt_lifecycle_demo")
     parser.add_argument("--capital", type=float, default=1000.)
-    parser.add_argument("--passive-ticks", type=int, default=20,
-                        help="buy limit below latest price, in exchange price ticks")
+    parser.add_argument("--passive-ticks", type=int, default=20, help="buy limit below latest price, in exchange price ticks")
     parser.add_argument("--seconds", type=float, default=30.)
     args = parser.parse_args(argv)
     if args.execute and not args.enable_orders:

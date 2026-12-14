@@ -2,6 +2,8 @@ import pandas as pd
 from pyecharts import options as opts
 from pyecharts.charts import Bar, Line
 
+from .comparison import build_drawdown_comparison_chart, build_return_comparison_chart
+
 
 def draw_result_bar(df: pd.DataFrame, n_scors: int = 3) -> Bar:
 	"""将参数扫描结果绘制为柱状图，末尾 n_scors 列作为评分指标。"""
@@ -106,3 +108,12 @@ def draw_weight_area(df: pd.DataFrame) -> Line:
 			label_opts=opts.LabelOpts(is_show=False),
 		)
 	return line
+
+
+__all__ = [
+	"build_drawdown_comparison_chart",
+	"build_return_comparison_chart",
+	"draw_multi_line",
+	"draw_result_bar",
+	"draw_weight_area",
+]

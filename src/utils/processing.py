@@ -42,17 +42,17 @@ def gen_stock_df(market_data_params: MarketDataParams) -> pd.DataFrame:
 
 
 def run_backtrader(
-    stock_df: pd.DataFrame, strategy: StrategyBase, bt_params: BacktraderParams, *, period: str = "1d"
-) -> pd.DataFrame:
+    stock_df: pd.DataFrame, strategy: StrategyBase, bt_params: BacktraderParams, *, period: str = "1d", with_history=False
+) -> pd.DataFrame | tuple[pd.DataFrame, pd.DataFrame]:
     """运行参数寻优并为每组回测参数生成评分。"""
     if period == '1d' and strategy.name == 'Ma' and set(strategy.params) == {'maperiod'}:
-        result = _daily_ma_scan(stock_df, strategy.params['maperiod'], bt_params)
+        result = _daily_ma_scan(stock_df, strategy.params['maperiod'], bt_params, with_history=with_history)
         if result is not None:
             return result
-    return _run_cerebro(stock_df, strategy, bt_params, period=period)
+    return _run_cerebro(stock_df, strategy, bt_params, period=period, with_history=with_history)
 
 
-def _daily_ma_scan(frame, windows, params):
+def _daily_ma_scan(frame, windows, params, *, with_history=False):
     """仅加速标准日线固定股数扫描；无法证明全额成交时整组交还 Cerebro。"""
     from src.risk.report import format_risk_summary
     from src.strategy.ma import MaStrategy
@@ -89,7 +89,14 @@ def _daily_ma_scan(frame, windows, params):
     for window, value in zip(windows, endings):
         logger.info(f'{day}, (Ma maperiod_{window}) Ending Value {value:.2f}')
         logger.info(f'{day}, {format_risk_summary(None)}')
-    return pd.DataFrame(rows, columns=['maperiod', *BACKTRADER_METRIC_COLUMNS, *SCORE_COLUMNS])
+    results = pd.DataFrame(rows, columns=['maperiod', *BACKTRADER_METRIC_COLUMNS, *SCORE_COLUMNS])
+    if not with_history:
+        return results
+    ranked = results.sort_values(['score', 'return'], ascending=False)
+    position = MaStrategy.daily_position(close, int(ranked.iloc[0]['maperiod']))
+    history = pd.DataFrame({'date': dates[bounds], 'value': _fixed_size_equity(opening, close, position, params),
+                            'close': close, 'position': position * params.stake})
+    return ranked, history
 
 
 def _fixed_size_equity(opening, close, position, params):
@@ -118,7 +125,14 @@ def _fixed_size_equity(opening, close, position, params):
     return equity
 
 
-def _run_cerebro(stock_df, strategy, bt_params, *, period='1d'):
+class _PortfolioHistory(bt.Analyzer):
+    def next(self):
+        self.rets[self.data.datetime.datetime()] = (
+            self.strategy.broker.getvalue(), self.data.close[0], self.strategy.position.size
+        )
+
+
+def _run_cerebro(stock_df, strategy, bt_params, *, period='1d', with_history=False):
     timeframe, periods_per_year = BACKTRADER_PERIODS[period]
     # Backtrader 需要以日期作为数据源索引。
     stock_df = stock_df.set_index(pd.to_datetime(stock_df["date"]))
@@ -136,6 +150,8 @@ def _run_cerebro(stock_df, strategy, bt_params, *, period='1d'):
     cerebro.addsizer(bt.sizers.FixedSize, stake=bt_params.stake)
 
     cerebro.addanalyzer(btanalyzers.TimeReturn, _name="period_returns", timeframe=timeframe)
+    if with_history:
+        cerebro.addanalyzer(_PortfolioHistory, _name='portfolio_history')
 
     # 策略名称来自配置和表单，需要在运行时解析到具体策略类。
     try:
@@ -153,7 +169,15 @@ def _run_cerebro(stock_df, strategy, bt_params, *, period='1d'):
         returns = list(result.analyzers.period_returns.get_analysis().values())
         params = {name: result.params._getkwargs()[name] for name in strategy.params}
         rows.append(_metric_row(params, returns, periods_per_year))
-    return pd.DataFrame(rows, columns=[*strategy.params, *BACKTRADER_METRIC_COLUMNS, *SCORE_COLUMNS])
+    results = pd.DataFrame(rows, columns=[*strategy.params, *BACKTRADER_METRIC_COLUMNS, *SCORE_COLUMNS])
+    if not with_history:
+        return results
+    ranked = results.sort_values(['score', 'return'], ascending=False)
+    if ranked.empty:
+        return ranked, pd.DataFrame()
+    values = back[ranked.index[0]][0].analyzers.portfolio_history.get_analysis()
+    history = pd.DataFrame.from_dict(values, orient='index', columns=['value', 'close', 'position'])
+    return ranked, history.rename_axis('date').reset_index()
 
 
 def _metric_row(params, returns, periods_per_year):

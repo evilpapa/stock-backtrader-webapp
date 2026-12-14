@@ -9,7 +9,6 @@ import streamlit as st
 from src.backtest_ohlcv import to_backtrader_ohlcv
 from src.charts import draw_multi_line, draw_pro_kline, draw_result_bar, draw_weight_area
 from src.frames import (
-	SUMMARY_CARD_CSS,
 	backtrader_selector_ui,
 	cumulative_return_from_frame,
 	market_data_selector_ui,
@@ -20,7 +19,6 @@ from src.frames import (
 	render_intraday_all_factor_page,
 	render_micro_cap_timing_page,
 	render_mysterious_spiral_page,
-	render_performance_summary,
 	render_sector_rotation_dual_page,
 	render_small_cap_page,
 	render_summary_from_metric_row,
@@ -30,11 +28,11 @@ from src.frames import (
 from src.frames.asset_management import render_asset_management
 from src.frames.backtest_result import render_backtest_result
 from src.frames.strategy_management import render_strategy_management
+from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
 from src.utils.datahub_client import to_chinese_ohlcv
 from src.utils.etf_momentum_backtest import (
 	BENCHMARK_NAME as ETF_BENCHMARK_NAME,
 	DEFAULT_ASSETS as ETF_DEFAULT_ASSETS,
-	DEFAULT_OUTPUT_DIR as ETF_OUTPUT_DIR,
 	EtfMomentumFrames,
 	load_etf_momentum_results,
 	run_etf_momentum_backtest,
@@ -131,11 +129,19 @@ def render_strategy_result_frames(frames: EtfMomentumFrames | RotationFrames) ->
 			st.dataframe(frame, width="stretch")
 
 
+def _risk_status_note(risk_summary: pd.DataFrame | None) -> str:
+	"""从风控摘要表中提取启用状态文案。"""
+	if risk_summary is not None and not risk_summary.empty and {"指标", "数值"} <= set(risk_summary.columns):
+		status_rows = risk_summary.loc[risk_summary["指标"].astype(str).str.contains("启用", na=False), "数值"]
+		if not status_rows.empty:
+			return str(status_rows.iloc[0])
+	return "未启用"
+
+
 def render_etf_momentum_page() -> None:
 	"""渲染 ETF 动量策略的配置、回测触发和结果展示页面。"""
 	strategy_name = "ETF Momentum"
 	output_dir = Path("examples") / "etf_momentum"
-	st.subheader(strategy_name)
 	st.sidebar.markdown(f"# {strategy_name} Config")
 	data_source_params = market_data_source_ui("ETF")
 	start_date = st.sidebar.date_input("ETF start date", datetime.date(2025, 1, 1))
@@ -147,21 +153,14 @@ def render_etf_momentum_page() -> None:
 	benchmark_name = st.sidebar.text_input("benchmark name", value=ETF_BENCHMARK_NAME)
 	risk_config = risk_control_ui("ETF")
 
-	assets_df = st.data_editor(
-		pd.DataFrame(ETF_DEFAULT_ASSETS),
-		column_order=["symbol", "name"],
-		num_rows="dynamic",
-		width="stretch",
-		key="etf_momentum_assets",
-	)
-	assets = normalize_assets(assets_df)
+	current_assets = st.session_state.get("_etf_momentum_assets_normalized") or list(ETF_DEFAULT_ASSETS)
 
 	frames = None
-	if st.button(f"重新运行 {strategy_name} 回测", type="primary"):
+	if st.sidebar.button(f"重新运行 {strategy_name} 回测", type="primary", width="stretch"):
 		try:
 			with st.spinner(f"正在运行 {strategy_name} 回测..."):
 				frames = run_etf_momentum_backtest(
-					assets=assets,
+					assets=current_assets,
 					benchmark_symbol=benchmark_symbol.strip(),
 					benchmark_name=benchmark_name.strip() or ETF_BENCHMARK_NAME,
 					start_date=start_date.isoformat(),
@@ -184,14 +183,68 @@ def render_etf_momentum_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到完整 {strategy_name} 结果，请点击重新回测生成 {output_dir} 下的 CSV。")
+		st.subheader("ETF动量轮动")
+		edited_df = st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key="etf_momentum_assets",
+		)
+		st.session_state["_etf_momentum_assets_normalized"] = normalize_assets(edited_df) or list(ETF_DEFAULT_ASSETS)
+		st.info(f"未找到完整 {strategy_name} 结果，请点击左侧重新回测生成 {output_dir} 下的 CSV。")
 		return
-	render_strategy_result_frames(frames)
+
+	bench_label = benchmark_name.strip() or ETF_BENCHMARK_NAME
+	config = StrategyTemplateConfig(
+		key="etf_momentum",
+		title="ETF动量轮动",
+		category="均衡",
+		version="1.0.0",
+		subtitle=(
+			f"{len(current_assets)} 只跨资产 ETF 按 {int(momentum_window)} 日风险调整动量筛选正动量标的并归一配权，"
+			f"每 {int(rebalance_days)} 个交易日调仓，无正动量时持有现金。"
+		),
+		description_md=(
+			f"- **核心思想**：在跨资产 ETF 池中持续追踪相对强势资产，回避弱势资产的下行波动。\n"
+			f"- **动量因子**：以过去 **{int(momentum_window)}** 个交易日收益率的均值与波动率之比（风险调整动量）打分。\n"
+			f"- **配置规则**：仅保留动量得分为正的 ETF 并按得分比例归一化分配权重；全为非正时持有现金。\n"
+			f"- **调仓节奏**：每 **{int(rebalance_days)}** 个交易日再平衡一次，默认基准 **{bench_label}**。\n"
+			f"- **风控状态**：{_risk_status_note(frames.risk_summary)}（可在左侧栏调整参数或开启风控后重跑）。"
+		),
+		universe_items=current_assets,
+		preferred_benchmarks=(bench_label,),
+	)
+	edited_df = render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		weights=frames.weights,
+		records=frames.positions,
+		detail_tabs=[
+			("每日收益", frames.returns),
+			("累计收益", frames.cumulative),
+			("回撤明细", frames.drawdown),
+			("每日权重", frames.weights),
+			("风控统计", frames.risk_summary),
+			("风控事件", frames.risk_events),
+		],
+		universe_editor=lambda: st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key="etf_momentum_assets",
+		),
+		universe_editor_label="编辑标的池（增删或修改 ETF 后点击左侧重新运行回测）",
+	)
+	if edited_df is not None:
+		st.session_state["_etf_momentum_assets_normalized"] = normalize_assets(edited_df) or list(ETF_DEFAULT_ASSETS)
 
 
 def render_rotation_page(spec: RotationSpec) -> None:
 	"""根据轮动策略规格渲染对应的配置和结果页面。"""
-	st.subheader(spec.title)
 	st.sidebar.markdown(f"# {spec.title} Config")
 	data_source_params = market_data_source_ui(spec.key)
 	start_date = st.sidebar.date_input(
@@ -217,23 +270,16 @@ def render_rotation_page(spec: RotationSpec) -> None:
 	benchmark_name = st.sidebar.text_input(f"{spec.key} benchmark name", value=spec.benchmark_name)
 	risk_config = risk_control_ui(spec.key)
 
-	assets_df = st.data_editor(
-		pd.DataFrame(spec.assets),
-		column_order=["symbol", "name"],
-		num_rows="dynamic",
-		width="stretch",
-		key=f"{spec.key}_assets",
-	)
-	assets = normalize_assets(assets_df)
+	assets_state_key = f"_{spec.key}_assets_normalized"
+	current_assets = st.session_state.get(assets_state_key) or list(spec.assets)
 
 	frames = None
-	if st.button(f"重新运行 {spec.title} 回测", type="primary"):
+	if st.sidebar.button(f"重新运行 {spec.title} 回测", type="primary", width="stretch"):
 		try:
-			# spec 中封装了不同轮动策略的默认参数和输出目录。
 			with st.spinner(f"正在运行 {spec.title} 回测..."):
 				frames = run_rotation_backtest(
 					spec=spec,
-					assets=assets,
+					assets=current_assets,
 					benchmark_symbol=benchmark_symbol.strip(),
 					benchmark_name=benchmark_name.strip() or spec.benchmark_name,
 					start_date=start_date.isoformat(),
@@ -252,43 +298,143 @@ def render_rotation_page(spec: RotationSpec) -> None:
 	frames = render_backtest_result(f"{spec.key}_result", partial(load_rotation_results, spec), result=frames)
 
 	if frames is None:
-		st.info(f"未找到完整 {spec.title} 结果，请点击重新回测生成 {spec.output_dir} 下的 CSV。")
+		st.subheader(spec.title)
+		edited_df = st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key=f"{spec.key}_assets",
+		)
+		st.session_state[assets_state_key] = normalize_assets(edited_df) or list(spec.assets)
+		st.info(f"未找到完整 {spec.title} 结果，请点击左侧重新回测生成 {spec.output_dir} 下的 CSV。")
 		return
-	render_strategy_result_frames(frames)
+
+	bench_label = benchmark_name.strip() or spec.benchmark_name
+	config = StrategyTemplateConfig(
+		key=spec.key.lower(),
+		title=spec.title,
+		category="动量轮动",
+		version="1.0.0",
+		subtitle=(
+			f"在 {len(current_assets)} 只候选标的池中按 {int(momentum_window)} 日风险调整动量精选前 {int(top_l)} 只正动量标的，"
+			f"每 {int(rebalance_days)} 个交易日轮动调仓。"
+		),
+		description_md=(
+			f"- **选样方式**：计算过去 **{int(momentum_window)}** 个交易日风险调整动量，保留正动量得分最高的前 **{int(top_l)}** 只标的。\n"
+			f"- **权重分配**：按正风险调整动量比例归一配权；无正动量标的时持有现金。\n"
+			f"- **调仓节奏**：每 **{int(rebalance_days)}** 个交易日评估调仓，基准对照 **{bench_label}**。\n"
+			f"- **风控状态**：{_risk_status_note(frames.risk_summary)}。"
+		),
+		universe_items=current_assets,
+		preferred_benchmarks=(bench_label,),
+	)
+	edited_df = render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		weights=frames.weights,
+		records=frames.positions,
+		detail_tabs=[
+			("每日收益", frames.returns),
+			("累计收益", frames.cumulative),
+			("回撤明细", frames.drawdown),
+			("每日权重", frames.weights),
+			("入选频率", frames.selection_frequency),
+			("调仓明细", frames.rebalance_details),
+			("风控统计", frames.risk_summary),
+			("风控事件", frames.risk_events),
+		],
+		universe_editor=lambda: st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key=f"{spec.key}_assets",
+		),
+		universe_editor_label="编辑标的池（修改候选标的后点击左侧重新运行回测）",
+	)
+	if edited_df is not None:
+		st.session_state[assets_state_key] = normalize_assets(edited_df) or list(spec.assets)
 
 
-def render_turtle_frames(frames: TurtleFrames) -> None:
+def _single_asset_records(equity: pd.DataFrame, symbol: str) -> pd.DataFrame:
+	market_value = equity["position"] * equity["close"]
+	return pd.DataFrame({
+		"Date": equity["date"], "标的": symbol, "组合权重": market_value / equity["value"].replace(0, float("nan")),
+		"组合持仓": equity["position"], "收盘价": equity["close"], "现金": equity["value"] - market_value,
+	})
+
+
+def render_turtle_frames(
+	frames: TurtleFrames,
+	*,
+	symbol: str = DEFAULT_SYMBOL,
+	entry_period: int = DEFAULT_ENTRY_PERIOD,
+	exit_period: int = DEFAULT_EXIT_PERIOD,
+	atr_period: int = DEFAULT_ATR_PERIOD,
+	max_units: int = DEFAULT_MAX_UNITS,
+	allow_short: bool = DEFAULT_ALLOW_SHORT,
+) -> None:
 	"""渲染海龟交易策略的指标、图表和明细表。"""
-	st.subheader("海龟交易结果")
 	equity = frames.equity.copy()
 	equity["date"] = pd.to_datetime(equity["date"])
+	date_strs = equity["date"].dt.strftime("%Y-%m-%d")
 
-	if not frames.metrics.empty:
-		render_summary_from_metric_row(frames.metrics.iloc[0])
+	first_val = float(equity["value"].iloc[0]) if not equity.empty and float(equity["value"].iloc[0]) != 0 else 1.0
+	first_close = float(equity["close"].iloc[0]) if not equity.empty and float(equity["close"].iloc[0]) != 0 else 1.0
+	cumulative = pd.DataFrame({
+		"Date": date_strs,
+		"海龟交易": equity["value"] / first_val,
+		"标的买入持有": equity["close"] / first_close,
+	})
+	drawdown = pd.DataFrame({
+		"Date": date_strs,
+		"海龟交易": equity["drawdown"],
+	})
+	position = pd.DataFrame({"Date": date_strs, "Position": equity["position"]})
 
-	# pyecharts 通用折线图要求日期列命名为 Date。
-	price_value = equity.rename(columns={"date": "Date", "close": "Close", "value": "Equity"})[
-		["Date", "Close", "Equity"]
-	]
-	drawdown = equity.rename(columns={"date": "Date", "drawdown": "Drawdown"})[["Date", "Drawdown"]]
-	position = equity.rename(columns={"date": "Date", "position": "Position"})[["Date", "Position"]]
-	left, right = st.columns(2)
-	with left:
-		st.echarts_chart(draw_multi_line(price_value, "价格与权益"), height=420, alt="价格与权益")
-	with right:
-		st.echarts_chart(draw_multi_line(drawdown, "回撤"), height=420, alt="回撤")
-	st.echarts_chart(draw_multi_line(position, "持仓状态"), height=360, alt="持仓状态")
-
-	tabs = st.tabs(["权益曲线", "交易日志"])
-	with tabs[0]:
-		st.dataframe(frames.equity, width="stretch")
-	with tabs[1]:
-		st.dataframe(frames.trades, width="stretch")
+	config = StrategyTemplateConfig(
+		key="turtle_trading",
+		title="海龟交易",
+		category="趋势跟踪",
+		version="1.0.0",
+		subtitle=(
+			f"标的 {symbol}：采用 {entry_period} 日唐奇安通道突破入场、{exit_period} 日通道离场，"
+			f"基于 {atr_period} 日 ATR 定仓（上限 {max_units} 个加仓单位）。"
+		),
+		description_md=(
+			f"- **入场与离场**：突破过去 **{entry_period}** 日高低点入场，跌破 **{exit_period}** 日通道离场。\n"
+			f"- **仓位与止损**：基于 **{atr_period}** 日 ATR 控制单笔风险，最多金字塔加仓 **{max_units}** 个单位，2N 止损。\n"
+			f"- **方向模式**：{'允许双向交易（含做空）' if allow_short else '仅现金多头'}。"
+		),
+		universe_title="交易标的",
+		universe_items=[{"symbol": symbol, "name": "海龟交易标的"}],
+		strategy_col="海龟交易",
+		preferred_benchmarks=("标的买入持有",),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=cumulative,
+		drawdown=drawdown,
+		records=_single_asset_records(equity, symbol),
+		account=equity.rename(columns={"date": "Date", "value": "组合总市值"}),
+		trades=frames.trades.rename(columns={"date": "Date", "action": "买卖", "price": "成交价", "size": "数量"}),
+		extra_charts=[
+			("仓位变化", "持仓状态", draw_multi_line(position, "持仓状态"), 340, "持仓状态"),
+		],
+		detail_tabs=[
+			("权益曲线", frames.equity),
+			("交易日志", frames.trades),
+		],
+		include_metrics_tab=False,
+	)
 
 
 def render_turtle_page() -> None:
 	"""渲染海龟交易策略配置、回测触发和结果展示页面。"""
-	st.subheader("Turtle Trading")
 	st.sidebar.markdown("# Turtle Trading Config")
 	data_source_params = market_data_source_ui("Turtle")
 	symbol = st.sidebar.text_input("Turtle symbol", value=DEFAULT_SYMBOL)
@@ -304,9 +450,8 @@ def render_turtle_page() -> None:
 	allow_short = st.sidebar.checkbox("allow short", value=DEFAULT_ALLOW_SHORT)
 
 	frames = None
-	if st.button("重新运行 Turtle Trading 回测", type="primary"):
+	if st.sidebar.button("重新运行 Turtle Trading 回测", type="primary", width="stretch"):
 		try:
-			# 海龟策略参数来自侧边栏，提交前统一转换为回测函数需要的类型。
 			with st.spinner("正在运行 Turtle Trading 回测..."):
 				frames = run_turtle_backtest(
 					symbol=symbol.strip(),
@@ -329,9 +474,18 @@ def render_turtle_page() -> None:
 	frames = render_backtest_result("turtle_result", load_turtle_results, result=frames)
 
 	if frames is None:
-		st.info(f"未找到完整 Turtle Trading 结果，请点击重新回测生成 {TURTLE_OUTPUT_DIR} 下的 CSV。")
+		st.subheader("海龟交易")
+		st.info(f"未找到完整 Turtle Trading 结果，请点击左侧重新回测生成 {TURTLE_OUTPUT_DIR} 下的 CSV。")
 		return
-	render_turtle_frames(frames)
+	render_turtle_frames(
+		frames,
+		symbol=symbol.strip() or DEFAULT_SYMBOL,
+		entry_period=int(entry_period),
+		exit_period=int(exit_period),
+		atr_period=int(atr_period),
+		max_units=int(max_units),
+		allow_short=bool(allow_short),
+	)
 
 
 def render_single_symbol_strategy(name: str) -> None:
@@ -352,23 +506,42 @@ def render_single_symbol_strategy(name: str) -> None:
 
 	st.subheader("策略")
 	submitted, params = params_selector_ui(strategy_dict[name])
-	if not submitted:
+	state_key = f"{name}_submitted_scan"
+	inputs = (market_data_params.model_dump(exclude={"tushare_token"}), bt_params.model_dump(), params)
+	if submitted:
+		st.session_state[state_key] = inputs
+	elif st.session_state.get(state_key) != inputs:
 		return
 
 	logger.info("market data: {}", market_data_params.model_dump(exclude={"tushare_token"}))
 	logger.info(f"backtrader: {bt_params}")
 	backtest_bars = to_backtrader_ohlcv(stock_df, require_unique_sessions=False)
 	strategy = StrategyBase(name=name, params=params)
-	par_df = _cached_backtrader(backtest_bars, strategy, bt_params, period=market_data_params.period)
-	if par_df.empty:
+	ranked, equity = _cached_backtrader(backtest_bars, strategy, bt_params, period=market_data_params.period, with_history=True)
+	if ranked.empty or equity.empty:
 		st.info("没有可展示的回测结果")
 		return
-	ranked = par_df.sort_values(["score", "return"], ascending=False, na_position="last")
-	render_summary_from_metric_row(ranked.iloc[0])
-	st.dataframe(ranked)
 	chart_metrics = ["score", *BACKTRADER_METRIC_COLUMNS]
 	bar = draw_result_bar(ranked[[*strategy.params, *chart_metrics]], n_scors=len(chart_metrics))
-	st.echarts_chart(bar, height=500, alt="各参数组合的回测评分与绩效")
+	symbol = market_data_params.symbol
+	best = " · ".join(f"{param}={ranked[param].iloc[0]}" for param in params)
+	config = StrategyTemplateConfig(
+		key=f"scan_{name}", title=STRATEGY_LABELS.get(name, name), category="均线择时",
+		frequency=market_data_params.period,
+		subtitle=f"{symbol} · {market_data_params.period} · 最优参数 {best}",
+		description_md=("收盘价高于均线时买入，低于均线时卖出。" if name == "Ma" else "快线上穿慢线时买入，下穿时卖出。")
+			+ " 按评分、年化收益率降序排列，展示首组参数的回测结果。",
+		universe_title="交易标的", universe_items=[{"symbol": symbol, "name": "回测标的"}], strategy_col="最优组合",
+	)
+	cumulative = pd.DataFrame({
+		"Date": pd.to_datetime(equity["date"]).dt.strftime("%Y-%m-%d"),
+		"最优组合": equity["value"] / bt_params.start_cash, "标的买入持有": equity["close"] / equity["close"].iloc[0],
+	})
+	render_strategy_dashboard(
+		config, metrics=ranked, cumulative=cumulative, drawdown=pd.DataFrame(),
+		records=_single_asset_records(equity, symbol), account=equity.rename(columns={"date": "Date", "value": "组合总市值"}),
+		metrics_tab_label="参数排名", extra_charts=[("参数扫描", "评分与绩效", bar, 500, "各参数组合的回测评分与绩效")],
+	)
 
 
 CUSTOM_STRATEGY_RENDERERS = {
@@ -386,9 +559,38 @@ CUSTOM_STRATEGY_RENDERERS = {
 }
 
 
+APP_PAGE_LABELS = {
+	"策略回测": ":material/candlestick_chart: 策略回测",
+	"资产管理": ":material/account_balance_wallet: 资产管理",
+	"策略管理": ":material/tune: 策略管理",
+}
+
+
+def render_app_header() -> str:
+	"""在页面顶部渲染应用标题与导航功能区，返回当前选中的页面名称。"""
+	with st.container(
+		border=True,
+		horizontal=True,
+		horizontal_alignment="distribute",
+		vertical_alignment="center",
+		key="app_header",
+	):
+		st.markdown("**:material/monitoring: Stock Backtrader** · 量化研究与交易工作台")
+		page = st.segmented_control(
+			"页面导航",
+			options=list(APP_PAGE_LABELS),
+			default="策略回测",
+			required=True,
+			format_func=lambda item: APP_PAGE_LABELS[item],
+			label_visibility="collapsed",
+			key="app_page",
+		)
+	return page or "策略回测"
+
+
 def main():
-	"""根据侧边栏选择分发页面。"""
-	page = st.sidebar.radio("页面", ("策略回测", "资产管理", "策略管理"), key="app_page")
+	"""根据顶部 header 导航选择分发页面。"""
+	page = render_app_header()
 	if page == "资产管理":
 		render_asset_management()
 		return

@@ -48,18 +48,9 @@ from src.utils.small_cap_execution_timing import (
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """解析 Small Cap V3 回测模式、区间、数据源和策略参数。"""
     parser = argparse.ArgumentParser(description="运行 Small Cap V3 小市值策略回测")
-    parser.add_argument(
-        "--mode",
-        choices=("backtrader", "panel", "v31-research", "v4-research", "v5-research", "v51-execution"),
-        default="backtrader",
-        help="回测引擎模式",
-    )
+    parser.add_argument("--mode", choices=("backtrader", "panel", "v31-research", "v4-research", "v5-research", "v51-execution"), default="backtrader", help="回测引擎模式")
     parser.add_argument("--start-date", default=None, help="回测开始日期 YYYY-MM-DD")
-    parser.add_argument(
-        "--end-date",
-        default=None,
-        help="回测结束日期 YYYY-MM-DD（panel 模式默认数据末日，backtrader 模式默认昨日）",
-    )
+    parser.add_argument("--end-date", default=None, help="回测结束日期 YYYY-MM-DD（panel 模式默认数据末日，backtrader 模式默认昨日）")
     parser.add_argument("--initial-cash", type=float, default=1_000_000.0, help="初始资金")
     parser.add_argument("--codes", nargs="+", default=DEFAULT_CODES, help="backtrader 模式受限股票池代码")
     parser.add_argument("--full-universe", action="store_true", help="backtrader 模式使用沪深 A 股完整股票池")
@@ -88,12 +79,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--minute-dir", type=Path, default=DEFAULT_MINUTE_DIR, help="1 分钟行情缓存根目录")
     parser.add_argument("--auction-dir", type=Path, default=DEFAULT_AUCTION_DIR, help="集合竞价 Tick 缓存根目录")
     parser.add_argument("--tushare-token", default=os.getenv("TUSHARE_TOKEN", ""), help="Tushare Pro Token")
-    parser.add_argument(
-        "--tushare-timeout",
-        type=float,
-        default=float(os.getenv("TUSHARE_TIMEOUT_SECONDS", "30")),
-        help="Tushare 请求超时秒数",
-    )
+    parser.add_argument("--tushare-timeout", type=float, default=float(os.getenv("TUSHARE_TIMEOUT_SECONDS", "30")), help="Tushare 请求超时秒数")
     return parser.parse_args(argv)
 
 
@@ -113,18 +99,11 @@ def main(argv: Sequence[str] | None = None) -> SmallCapStrategy | object:
     """按所选模式运行 Small Cap V3 全市场面板回测或 Backtrader 冒烟回测。"""
     args = parse_args(argv)
     if args.mode == "v51-execution":
-        targets_s1 = args.targets_s1 or (
-            DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s1.csv"
-        )
-        targets_s4 = args.targets_s4 or (
-            DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s4.csv"
-        )
+        targets_s1 = args.targets_s1 or (DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s1.csv")
+        targets_s4 = args.targets_s4 or (DEFAULT_OUTPUT_DIR / "v5_panel" / "replay_audit" / "targets_v5_s4.csv")
         missing = [str(path) for path in (targets_s1, targets_s4) if not path.is_file()]
         if missing:
-            raise SystemExit(
-                "v51-execution 缺少目标文件，请先导出 V5 S1/S4 目标或传入 --targets-s1/--targets-s4: "
-                + ", ".join(missing)
-            )
+            raise SystemExit("v51-execution 缺少目标文件，请先导出 V5 S1/S4 目标或传入 --targets-s1/--targets-s4: " + ", ".join(missing))
         output_dir = args.output_dir or (DEFAULT_OUTPUT_DIR / "v5_execution_timing")
         bundle = run_small_cap_v5_execution_timing_research(
             targets_by_sleeve={"V5_S1": targets_s1, "V5_S4": targets_s4},

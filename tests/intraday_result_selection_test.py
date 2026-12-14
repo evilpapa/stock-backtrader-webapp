@@ -100,7 +100,7 @@ def test_intraday_page_keeps_the_successful_output_across_reruns(
     monkeypatch.setattr(strategy_pages, "run_intraday_all_factor_backtest", run)
     page.run()
     next(control for control in page.sidebar.text_input if control.label == "重跑输出目录").set_value(str(output))
-    page.button[0].click().run()
+    page.sidebar.button[0].click().run()
     assert not page.exception and page.success
     assert str(output) in result_caption(page)
 
@@ -129,7 +129,7 @@ def test_intraday_failed_run_keeps_the_selected_saved_result(result_page, monkey
     )
     page.run()
     selector(page).set_value(chosen).run()
-    page.button[0].click().run()
+    page.sidebar.button[0].click().run()
 
     assert not page.exception and "fake failure" in page.error[0].value
     assert str(chosen) in result_caption(page)

@@ -94,7 +94,10 @@ def assert_owner(page, owner):
         expected_nav = 100.0 * (1.0 + owner_return(owner))
         assert table["value"].iloc[-1] == pytest.approx(expected_nav)
         chart_name = "Equity"
-    series = json.loads(page.get("echarts_chart")[0].proto.spec)["series"]
+    chart = page.get("echarts_chart")[0]
+    series = json.loads(chart.proto.spec)["series"]
+    if chart.proto.alt == "策略 vs 基准累计收益":
+        chart_name, expected_nav = "策略", owner_return(owner) * 100.0
     nav = next(item for item in series if item["name"] == chart_name)
     assert nav["data"][-1][-1] == pytest.approx(expected_nav)
     for detail in page.dataframe:
@@ -210,12 +213,12 @@ def test_first_success_without_saved_files_is_owned_by_session(page_case):
 
 
 @pytest.mark.parametrize("service,result_type,key", [
-    ("free_cash_flow", FreeCashFlowFrames, "fcf_curves"),
-    ("turnover_stability", TurnoverStabilityFrames, "turnover_curves"),
+    ("free_cash_flow", FreeCashFlowFrames, "free_cash_flow_benchmarks_select"),
+    ("turnover_stability", TurnoverStabilityFrames, "turnover_stability_benchmarks_select"),
 ])
 def test_result_dependent_controls_preserve_only_valid_selections(monkeypatch, service, result_type, key):
-    load = Mock(return_value=make_result(result_type, "saved", curves=["keep", "old"], periods=["old period", "keep period"]))
-    run = Mock(return_value=make_result(result_type, "new", curves=["keep", "new"], periods=["new period", "keep period"]))
+    load = Mock(return_value=make_result(result_type, "saved", curves=["strategy", "keep", "old"], periods=["old period", "keep period"]))
+    run = Mock(return_value=make_result(result_type, "new", curves=["strategy", "keep", "new"], periods=["new period", "keep period"]))
     monkeypatch.setattr(strategy_pages, f"load_{service}_results", load)
     monkeypatch.setattr(strategy_pages, f"run_{service}_backtest", run)
     page = new_page(strategy_pages, f"render_{service}_page()").run()
@@ -228,13 +231,14 @@ def test_result_dependent_controls_preserve_only_valid_selections(monkeypatch, s
     assert not any("default value" in warning.value for warning in page.warning)
     if service == "turnover_stability":
         assert page.selectbox(key="turnover_period").value == "keep period"
-        run.return_value = make_result(result_type, "third", periods=["third period"])
+        run.return_value = make_result(result_type, "third", curves=["strategy", "keep", "new"], periods=["third period"])
         run_button(page).click().run()
         assert not page.exception
         assert page.selectbox(key="turnover_period").value == "third period"
     page.multiselect(key=key).set_value([]).run()
     assert not page.exception
-    assert not page.get("echarts_chart")
+    series = json.loads(page.get("echarts_chart")[0].proto.spec)["series"]
+    assert [item["name"] for item in series] == ["策略"]
 
 
 def test_rotation_variants_keep_separate_results(monkeypatch):

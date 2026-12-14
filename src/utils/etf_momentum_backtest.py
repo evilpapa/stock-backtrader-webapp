@@ -16,6 +16,7 @@ from src.utils.backtest_common import (
 	build_return_series,
 	build_returns_frame,
 	build_risk_frames,
+	load_portfolio_snapshots,
 	prepare_price_data,
 	read_result_detail,
 	restore_metric_scores,
@@ -54,6 +55,7 @@ class EtfMomentumFrames:
 	weights: pd.DataFrame
 	risk_events: pd.DataFrame | None = None
 	risk_summary: pd.DataFrame | None = None
+	positions: pd.DataFrame | None = None
 
 
 RESULT_FILES = {
@@ -83,6 +85,7 @@ def load_etf_momentum_results(output_dir: Path = DEFAULT_OUTPUT_DIR) -> EtfMomen
 		cumulative=cumulative,
 		drawdown=drawdown,
 		weights=read_result_detail(output_dir / RESULT_FILES["weights"]),
+		positions=load_portfolio_snapshots(output_dir),
 		risk_events=read_result_detail(risk_events_path) if risk_events_path.exists() else None,
 		risk_summary=read_result_detail(risk_summary_path) if risk_summary_path.exists() else None,
 	)
@@ -215,6 +218,7 @@ def run_etf_momentum_backtest(
 		weights=build_etf_momentum_weight_frame(getattr(strategy_result, "rebalance_history", []), available_names),
 		risk_events=risk_events,
 		risk_summary=risk_summary,
+		positions=strategy_result.analyzers.snapshots.get_analysis(),
 	)
 	save_results(
 		output_dir,
@@ -225,5 +229,6 @@ def run_etf_momentum_backtest(
 		frames.weights,
 		risk_events_df=frames.risk_events,
 		risk_summary_df=frames.risk_summary,
+		positions_df=frames.positions,
 	)
 	return frames

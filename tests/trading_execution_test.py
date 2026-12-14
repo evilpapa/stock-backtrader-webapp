@@ -310,6 +310,64 @@ class ExecutionTest(unittest.TestCase):
         self.assertFalse(self.ledger.reconciliation("test", {"account_id": "test", "cash": 100000.,
             "positions": [{"symbol": SYMBOL, "quantity": 1000, "sellable": 1000}], "orders": []})["ok"])
 
+    def test_non_strategy_holdings_lists_other_and_unallocated_positions(self):
+        other = "600000.SH"
+        self.ledger.seed_position("test", "alpha", SYMBOL, 100, 100, 9.)
+        snapshot = {
+            "account_id": "test",
+            "cash": 100000.,
+            "positions": [
+                {"symbol": SYMBOL, "name": "浦发银行", "quantity": 300, "sellable": 240,
+                 "cost_price": 8., "price": 10., "market_value": 3000.},
+                {"symbol": other, "quantity": 200, "sellable": 150,
+                 "cost_price": 20., "price": 22., "market_value": 4400.},
+            ],
+            "orders": [],
+        }
+
+        holdings = self.ledger.non_strategy_holdings("test", "alpha", snapshot)
+
+        self.assertEqual([row["symbol"] for row in holdings], [other, SYMBOL])
+        self.assertEqual(
+            {
+                key: holdings[1][key]
+                for key in (
+                    "broker_quantity",
+                    "strategy_quantity",
+                    "outside_quantity",
+                    "outside_sellable",
+                    "outside_market_value",
+                )
+            },
+            {
+                "broker_quantity": 300,
+                "strategy_quantity": 100,
+                "outside_quantity": 200,
+                "outside_sellable": 140,
+                "outside_market_value": 2000.,
+            },
+        )
+        self.assertEqual(holdings[0]["outside_quantity"], 200)
+        self.assertEqual(holdings[0]["outside_market_value"], 4400.)
+        self.assertEqual(self.ledger.positions("test", "alpha")[SYMBOL]["quantity"], 100)
+
+    def test_non_strategy_holdings_never_reports_negative_quantity(self):
+        self.ledger.seed_position("test", "alpha", SYMBOL, 1500, 1500, 10.)
+        snapshot = {
+            "account_id": "test",
+            "cash": 100000.,
+            "positions": [
+                {"symbol": SYMBOL, "quantity": 1000, "sellable": 1000, "price": 10.},
+            ],
+            "orders": [],
+        }
+
+        self.assertEqual(self.ledger.non_strategy_holdings("test", "alpha", snapshot), [])
+        self.assertEqual(
+            self.ledger.reconciliation("test", snapshot)["position_shortages"],
+            {SYMBOL: 500},
+        )
+
     def test_live_stale_signal_quote_and_account_guards(self):
         self.broker.requires_fresh_quotes = True
         with self.assertRaisesRegex(ValueError, "within 7"):
@@ -435,6 +493,35 @@ class QmtAdapterTest(unittest.TestCase):
         self.trader.asset.cash = None
         with self.assertRaises((TypeError, ValueError)):
             self.provider.snapshot()
+
+    def test_snapshot_preserves_holding_valuation_fields(self):
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(
+                account_id="test",
+                stock_code=SYMBOL,
+                stock_name="平安银行",
+                volume=300,
+                can_use_volume=200,
+                cost_price="9.50",
+                price="10.25",
+                market_value="3075.00",
+            ),
+        ]
+
+        [position] = self.provider.snapshot()["positions"]
+
+        self.assertEqual(
+            position,
+            {
+                "symbol": SYMBOL,
+                "name": "平安银行",
+                "quantity": 300,
+                "sellable": 200,
+                "cost_price": 9.5,
+                "price": 10.25,
+                "market_value": 3075.,
+            },
+        )
 
 
 class DataHubExecutionTest(unittest.TestCase):

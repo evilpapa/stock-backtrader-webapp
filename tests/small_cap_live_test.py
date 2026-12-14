@@ -454,6 +454,67 @@ def test_execute_reports_persistent_reconciliation_failure_without_dispatch(monk
 	assert not any(method == "submit" for method, _ in trader.calls)
 
 
+def test_holdings_lists_positions_outside_current_strategy(monkeypatch, tmp_path, capsys):
+	symbol = "000001.SZ"
+	other = "600000.SH"
+	ledger_path = tmp_path / "ledger.sqlite"
+	with closing(PortfolioLedger(ledger_path)) as ledger:
+		ledger.create_portfolio("test", STRATEGY_ID, 100_000, "2026-12-11")
+		ledger.seed_position("test", STRATEGY_ID, symbol, 100, 100, 9)
+		ledger.create_portfolio("test", "other_strategy", 100_000, "2026-12-11")
+		ledger.seed_position("test", "other_strategy", other, 100, 100, 19)
+	trader = FakeTrader()
+	trader.query_stock_positions = lambda *_: [
+		SimpleNamespace(
+			account_id="test", stock_code=symbol, stock_name="平安银行",
+			volume=300, can_use_volume=240, cost_price=8, price=10, market_value=3000,
+		),
+		SimpleNamespace(
+			account_id="test", stock_code=other, stock_name="浦发银行",
+			volume=200, can_use_volume=150, cost_price=20, price=22, market_value=4400,
+		),
+	]
+
+	def context(*, account_id, strategy_id, ledger_path, datahub_config, enable_orders):
+		ledger = PortfolioLedger(ledger_path)
+		broker = QmtTradingProvider(account_id, trader=trader, enable_orders=enable_orders)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, strategy_id)
+
+	monkeypatch.setattr(daily, "create_v5_trading_context", context)
+	monkeypatch.setattr(daily, "_check_is_trading_day", lambda _: pytest.fail("holdings required a trading day"))
+
+	assert daily.main([
+		"holdings", "--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path),
+	]) == 0
+	report = json.loads(capsys.readouterr().out)
+	assert report["mode"] == "read_only_no_dispatch"
+	assert report["non_strategy_holdings_count"] == 2
+	assert [row["symbol"] for row in report["non_strategy_holdings"]] == [other, symbol]
+	assert report["non_strategy_holdings"][1]["strategy_quantity"] == 100
+	assert report["non_strategy_holdings"][1]["outside_quantity"] == 200
+	assert report["non_strategy_holdings"][1]["outside_market_value"] == 2000
+	assert report["reconciliation"]["unallocated_positions"] == {symbol: 200, other: 100}
+	assert not any(method in {"submit", "cancel"} for method, _ in trader.calls)
+
+	day, signal_day = "2026-12-14", "2026-12-11"
+	TargetPortfolio(STRATEGY_ID, signal_day, day, {symbol: 0.1}).to_frame().to_csv(
+		tmp_path / "targets_20261214.csv", index=False,
+	)
+	now = datetime(2026, 12, 14, 9, 31, tzinfo=SHANGHAI)
+	monkeypatch.setattr(daily, "_check_is_trading_day", lambda _: (True, signal_day, day))
+	monkeypatch.setattr(daily, "run_v5_live_quotes", lambda *_: {
+		symbol: Quote(symbol, 10, now, "xtquant", upper_limit=11, lower_limit=9),
+	})
+
+	assert daily.main([
+		"plan", "--account", "test", "--state-dir", str(tmp_path), "--ledger", str(ledger_path),
+		"--trade-date", day, "--capital", "100000", "--skip-calendar-check",
+	]) == 0
+	plan_report = json.loads((tmp_path / "runs/20261214/plan.json").read_text())
+	assert plan_report["non_strategy_holdings_count"] == 2
+	assert plan_report["non_strategy_holdings"] == report["non_strategy_holdings"]
+
+
 def test_execute_refuses_to_dispatch_when_the_local_clock_drifts_from_the_bridge(
 		monkeypatch, tmp_path, desktop_notifications):
 	day, signal_day = "2026-12-10", "2026-12-09"

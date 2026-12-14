@@ -91,16 +91,23 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 		self.addCleanup(app._cached_backtrader.clear)
 		with (
 			patch("src.utils.processing.DataHubClient.history_ohlcv", return_value=prices) as fetch,
+			patch("src.utils.etf_momentum_backtest.load_etf_momentum_results", return_value=None),
 			patch("src.utils.processing.DataHubClient.close") as close,
 			patch("src.utils.processing.evaluate_returns", wraps=evaluate_returns) as evaluate,
 		):
 			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
 			self.assertFalse(page.exception)
+			self.assertEqual(page.sidebar.selectbox[0].options[-2:], ["Ma · 单均线", "MaCross · 双均线"])
+			page.sidebar.selectbox[0].set_value("Ma").run()
+			self.assertFalse(page.exception)
 			self.assertEqual(len(page.get("echarts_chart")), 1)
 			next(control for control in page.number_input if control.label == "max maperiod").set_value(12)
 			page.button[0].click().run()
 			self.assertFalse(page.exception)
-			self.assertEqual(len(page.get("echarts_chart")), 2)
+			self.assertEqual(len(page.get("echarts_chart")), 4)
+			page.multiselect(key="scan_Ma_benchmarks_select").unselect("标的买入持有").run()
+			self.assertFalse(page.exception)
+			self.assertEqual(len(page.get("echarts_chart")), 4)
 			self.assertEqual(len(page.dataframe[0].value), 2)
 			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 2))
 
@@ -113,6 +120,10 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 			self.assertFalse(page.exception)
 			self.assertEqual((fetch.call_count, evaluate.call_count), (1, 4))
 			close.assert_called_once_with()
+			page.sidebar.selectbox[0].set_value("MaCross").run()
+			page.button[0].click().run()
+			self.assertFalse(page.exception)
+			self.assertEqual(len(page.get("echarts_chart")), 4)
 
 	def test_backtest_result_renderers_preserve_native_chart_options(self):
 		def render_results():
@@ -160,13 +171,15 @@ class StreamlitStrategiesIntegrationTest(unittest.TestCase):
 	def test_strategy_pages_show_the_preserved_profile_identity_and_labels(self):
 		with (
 			patch("src.utils.processing.DataHubClient.history_ohlcv", return_value=_make_small_cap_bar(100.0, 0.01)),
+			patch("src.utils.etf_momentum_backtest.load_etf_momentum_results", return_value=None),
 			patch("src.frames.strategy_management.load_profiles", side_effect=lambda defaults, path: defaults),
 			patch("src.frames.strategy_management.portfolio_accounts", return_value={}),
 		):
 			page = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py").run()
 			self.assertFalse(page.exception)
 			self.assertIn("SmallCap · 全市场小市值选股", page.sidebar.selectbox[0].options)
-			page.sidebar.radio(key="app_page").set_value("策略管理").run()
+			self.assertFalse(page.sidebar.radio)
+			page.segmented_control(key="app_page").set_value("策略管理").run()
 			self.assertFalse(page.exception)
 			profiles = page.selectbox(key="managed_strategy")
 			self.assertIn("量稳换手率(STR/SCR) · turnover_stability", profiles.options)
@@ -442,6 +455,176 @@ def test_index_timing_passes_token_without_changing_process_environment(tmp_path
 
 	assert request_tokens == ["session-a", "session-b"]
 	assert os.environ["TUSHARE_TOKEN"] == "process-default"
+
+
+def test_calendar_history_and_snapshot_reload(tmp_path):
+	from src.utils.etf_momentum_backtest import load_etf_momentum_results, run_etf_momentum_backtest
+
+	assets = [{"symbol": "000001", "name": "模拟A"}, {"symbol": "000002", "name": "模拟B"}]
+	prices = {asset["symbol"]: _make_upper_ohlcv([10 + day * 0.05 for day in range(70)]) for asset in assets}
+	frames = run_etf_momentum_backtest(assets, "000001", "模拟基准", "20230101", "20230430", 100000, 5, 5,
+	                                  output_dir=tmp_path, price_data=prices)
+	loaded = load_etf_momentum_results(tmp_path)
+	assert "000001" in set(loaded.positions["代码"].dropna())
+	assert set(loaded.positions["代码"].dropna()) <= {"000001", "000002"}
+	assert loaded.positions["买卖"].ne("—").any()
+	np.testing.assert_allclose(loaded.positions.groupby("Date")["组合权重"].sum(), 1)
+	pd.testing.assert_frame_equal(frames.positions.fillna(""), loaded.positions.fillna(""), check_dtype=False)
+
+
+def test_calendar_periods_and_no_future_target():
+	page = AppTest.from_string('''
+import pandas as pd
+from src.frames.strategy_calendar import render_strategy_calendar
+nav = pd.DataFrame({"Date": ["2024-12-31", "2025-01-02", "2025-01-03"], "组合": [1., 1.1, .99]})
+weights = pd.DataFrame({"Date": ["2025-01-03"], "模拟": [.75]})
+render_strategy_calendar("example", nav, "组合", weights=weights)
+''').run()
+	assert not page.exception
+	assert "25.00%" in page.get("html")[-1].proto.body
+	assert page.button(key="example_2025-01_1").disabled
+	page.button(key="example_2025-01_2").click().run()
+	assert not page.exception
+	assert "暂无" in page.caption[-1].value
+	assert "+10.00%" in page.get("html")[0].proto.body
+	for mode in ("月", "年"):
+		page.segmented_control(key="example_mode").set_value(mode).run()
+		assert not page.exception
+		assert f"当{mode}收益" in page.get("html")[0].proto.body
+		assert "-1.00%" in page.get("html")[0].proto.body
+
+
+def test_etf_momentum_template_helpers_and_charts():
+	from src.charts.results import build_drawdown_comparison_chart, build_return_comparison_chart
+	from src.frames.strategy_template import (
+		compute_window_drawdowns_pct,
+		filter_by_time_range,
+		format_asset_display_code,
+		rebase_cumulative_returns_pct,
+	)
+
+	assert format_asset_display_code("510300") == "510300.SH"
+	assert format_asset_display_code("159915") == "159915.SZ"
+
+	dates = pd.bdate_range("2024-01-02", "2026-06-30")
+	cum = pd.DataFrame({
+		"Date": dates.strftime("%Y-%m-%d"),
+		"动量策略": np.linspace(1.0, 2.0, len(dates)),
+		"沪深300ETF": np.linspace(1.0, 1.5, len(dates)),
+	})
+	dd = pd.DataFrame({
+		"Date": dates.strftime("%Y-%m-%d"),
+		"动量策略": np.linspace(0.0, -0.10, len(dates)),
+		"沪深300ETF": np.linspace(0.0, -0.08, len(dates)),
+	})
+
+	ytd = filter_by_time_range(cum, "今年以来")
+	assert pd.to_datetime(ytd["Date"]).min() >= pd.Timestamp("2026-01-01")
+	assert len(filter_by_time_range(cum, "近1月")) < len(filter_by_time_range(cum, "近1年"))
+
+	rebased = rebase_cumulative_returns_pct(ytd, "动量策略", "沪深300ETF")
+	assert rebased["动量策略"].iloc[0] == 0.0
+	assert rebased["沪深300ETF"].iloc[0] == 0.0
+	assert "__excess__" in rebased.columns
+
+	ret_spec = build_return_comparison_chart(
+		rebased,
+		[("动量策略", "策略", "strategy"), ("沪深300ETF", "沪深300ETF", "benchmark"), ("__excess__", "超额", "excess")],
+	)
+	assert ret_spec["yAxis"]["position"] == "right"
+	assert [s["name"] for s in ret_spec["series"]] == ["策略", "沪深300ETF", "超额"]
+	assert ret_spec["series"][0]["markLine"]["label"]["backgroundColor"] == "#ef4444"
+	assert [z["type"] for z in ret_spec["dataZoom"]] == ["inside", "slider"]
+
+	dd_pct = compute_window_drawdowns_pct(cum, dd, "全部", "动量策略", "沪深300ETF")
+	assert dd_pct["动量策略"].iloc[-1] == -10.0
+	dd_spec = build_drawdown_comparison_chart(
+		dd_pct,
+		[("动量策略", "策略", "strategy"), ("沪深300ETF", "沪深300ETF", "benchmark")],
+	)
+	assert dd_spec["yAxis"]["position"] == "right"
+	assert dd_spec["yAxis"]["max"] == 0
+	assert dd_spec["series"][0]["markLine"]["label"]["formatter"] == "-10.0%"
+
+
+def test_etf_momentum_template_renders_hero_universe_and_curves():
+	def render_template():
+		import pandas as pd
+
+		from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+		from src.utils.etf_momentum_backtest import DEFAULT_ASSETS, EtfMomentumFrames
+
+		dates = ["2025-01-02", "2025-06-02", "2026-01-02", "2026-06-30"]
+		metrics = pd.DataFrame([
+			{
+				"策略": "动量策略",
+				"累计收益率": 0.42,
+				"年化收益率": 0.18,
+				"年化波动率": 0.11,
+				"夏普比率": 1.25,
+				"最大回撤": -0.09,
+				"卡尔马比率": 2.0,
+				"score": 78.5,
+				"score_grade": "B",
+			}
+		])
+		returns = pd.DataFrame({"Date": dates, "动量策略": [0.0, 0.1, 0.1, 0.1], "沪深300ETF": [0.0, 0.05, 0.05, 0.05]})
+		cumulative = pd.DataFrame({
+			"Date": dates,
+			"动量策略": [1.0, 1.15, 1.30, 1.42],
+			"沪深300ETF": [1.0, 1.05, 1.10, 1.20],
+			"等权重组合": [1.0, 1.08, 1.16, 1.28],
+		})
+		drawdown = pd.DataFrame({
+			"Date": dates,
+			"动量策略": [0.0, -0.02, -0.09, -0.04],
+			"沪深300ETF": [0.0, -0.03, -0.08, -0.05],
+			"等权重组合": [0.0, -0.02, -0.06, -0.03],
+		})
+		weights = pd.DataFrame({"Date": dates, "纳指ETF": [0.5, 0.5, 0.5, 0.5], "沪深300ETF": [0.5, 0.5, 0.5, 0.5], "权重合计": [1.0, 1.0, 1.0, 1.0]})
+		frames = EtfMomentumFrames(metrics=metrics, returns=returns, cumulative=cumulative, drawdown=drawdown, weights=weights)
+		config = StrategyTemplateConfig(
+			key="etf_momentum",
+			title="ETF动量轮动",
+			category="均衡",
+			universe_items=list(DEFAULT_ASSETS),
+			preferred_benchmarks=("沪深300ETF",),
+		)
+		render_strategy_dashboard(
+			config,
+			metrics=frames.metrics,
+			cumulative=frames.cumulative,
+			drawdown=frames.drawdown,
+			weights=frames.weights,
+		)
+
+	rendered = AppTest.from_function(render_template).run()
+	assert not rendered.exception
+	markdown_blob = "\n".join(item.value for item in rendered.markdown)
+	assert "ETF动量轮动" in markdown_blob
+	assert "ACTIVE" in markdown_blob
+	assert "18.00%" in markdown_blob
+	assert "42.00%" in markdown_blob
+	assert "-9.00%" in markdown_blob
+	assert "11.00%" in markdown_blob
+	assert "1.25" in markdown_blob
+	assert "2.00" in markdown_blob
+	assert "510300.SH" in markdown_blob
+
+	charts = {chart.proto.alt: json.loads(chart.proto.spec) for chart in rendered.get("echarts_chart")}
+	assert set(charts) == {"策略 vs 基准累计收益", "策略 vs 基准回撤", "每日持仓权重"}
+	assert [s["name"] for s in charts["策略 vs 基准累计收益"]["series"]] == ["策略", "沪深300ETF"]
+	assert charts["策略 vs 基准累计收益"]["series"][0]["data"][-1][-1] == 42.0
+	assert charts["策略 vs 基准回撤"]["series"][0]["data"][-1][-1] == -4.0
+
+	rendered.multiselect(key="etf_momentum_benchmarks_select").select("等权重组合").run()
+	assert not rendered.exception
+	multi_charts = {chart.proto.alt: json.loads(chart.proto.spec) for chart in rendered.get("echarts_chart")}
+	ret_series = multi_charts["策略 vs 基准累计收益"]["series"]
+	dd_series = multi_charts["策略 vs 基准回撤"]["series"]
+	assert [s["name"] for s in ret_series] == ["策略", "沪深300ETF", "等权重组合"]
+	assert [s["name"] for s in dd_series] == ["策略", "沪深300ETF", "等权重组合"]
+	assert ret_series[1]["lineStyle"]["color"] != ret_series[2]["lineStyle"]["color"]
 
 
 if __name__ == "__main__":

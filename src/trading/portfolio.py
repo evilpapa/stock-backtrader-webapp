@@ -48,6 +48,101 @@ class UnresolvedRollover(RuntimeError):
         self.orders = orders
 
 
+def positions_outside_strategy(snapshot: dict, strategy_positions: dict[str, dict]) -> list[dict]:
+    """Return broker positions not attributed to one strategy.
+
+    The quantity and sellable residuals are derived from the physical account
+    snapshot. Price and market value are broker facts when available; the
+    outside market value is an estimate at the broker price per share.
+    """
+    def optional_metric(value) -> float | None:
+        if value is None:
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    actual: dict[str, dict] = {}
+    for position in snapshot.get("positions", []):
+        symbol = TickerMapper.normalize(str(position.get("symbol", "")))
+        quantity = int(position.get("quantity", 0))
+        sellable = int(position.get("sellable", 0))
+        if quantity < 0 or not 0 <= sellable <= quantity:
+            raise ValueError(f"invalid broker position for {symbol}")
+        current = actual.setdefault(
+            symbol,
+            {
+                "symbol": symbol,
+                "name": "",
+                "quantity": 0,
+                "sellable": 0,
+                "cost_price": None,
+                "price": None,
+                "market_value": None,
+            },
+        )
+        current["quantity"] += quantity
+        current["sellable"] += sellable
+        if not current["name"] and position.get("name"):
+            current["name"] = str(position["name"])
+        for key in ("cost_price", "price"):
+            value = optional_metric(position.get(key))
+            if current[key] is None and value is not None:
+                current[key] = value
+        value = optional_metric(position.get("market_value"))
+        if value is not None:
+            current["market_value"] = float(current["market_value"] or 0.0) + value
+
+    strategy = {
+        TickerMapper.normalize(symbol): {
+            "quantity": int(position.get("quantity", 0)),
+            "sellable": int(position.get("sellable", 0)),
+        }
+        for symbol, position in strategy_positions.items()
+    }
+    holdings = []
+    for symbol, position in actual.items():
+        owned = strategy.get(symbol, {})
+        owned_quantity = int(owned.get("quantity", 0))
+        owned_sellable = int(owned.get("sellable", 0))
+        outside_quantity = max(position["quantity"] - owned_quantity, 0)
+        if outside_quantity <= 0:
+            continue
+        outside_sellable = max(position["sellable"] - owned_sellable, 0)
+        market_value = position["market_value"]
+        if market_value is None and position["price"] is not None:
+            market_value = position["quantity"] * position["price"]
+        outside_market_value = None
+        if market_value is not None and position["quantity"] > 0:
+            outside_market_value = market_value * outside_quantity / position["quantity"]
+        holdings.append(
+            {
+                "symbol": symbol,
+                "name": position["name"],
+                "broker_quantity": position["quantity"],
+                "broker_sellable": position["sellable"],
+                "strategy_quantity": owned_quantity,
+                "strategy_sellable": owned_sellable,
+                "outside_quantity": outside_quantity,
+                "outside_sellable": outside_sellable,
+                "cost_price": position["cost_price"],
+                "price": position["price"],
+                "broker_market_value": market_value,
+                "outside_market_value": outside_market_value,
+            }
+        )
+    return sorted(
+        holdings,
+        key=lambda row: (
+            row["outside_market_value"] is None,
+            -(row["outside_market_value"] or 0.0),
+            row["symbol"],
+        ),
+    )
+
+
 class PortfolioLedger:
     def __init__(self, path: str | Path, *, read_only: bool = False, rebuildable: bool = False):
         """Use reduced SQLite sync only when the caller can rebuild the ledger."""
@@ -505,6 +600,11 @@ class PortfolioLedger:
                 "sellable_shortages": sellable_shortage,
                 "allocated_cash": allocated_cash, "broker_cash_and_frozen": capacity,
                 "unmanaged_open_orders": len(unknown)}
+
+    def non_strategy_holdings(self, account, strategy, snapshot):
+        if snapshot.get("account_id") != account:
+            raise ValueError("broker account mismatch")
+        return positions_outside_strategy(snapshot, self.positions(account, strategy))
 
     def close(self):
         self._db.close()

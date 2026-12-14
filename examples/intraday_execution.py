@@ -40,13 +40,11 @@ def export_state(output, engine, quotes):
     return state
 
 
-def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "targets.csv",
-         output_root=Path("examples/intraday_factors/execution")):
+def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "targets.csv", output_root=Path("examples/intraday_factors/execution")):
     parser = argparse.ArgumentParser(description="策略目标权重的回放、模拟与QMT执行")
     parser.add_argument("command", choices=["backtest", "paper", "plan", "execute", "watch", "status", "cancel"])
     parser.add_argument("--targets", type=Path, default=default_targets)
-    parser.add_argument("--reference-dir", type=Path,
-                        default=Path("data/intraday_factors/refresh_20261124/reference_data") if default_strategy else None)
+    parser.add_argument("--reference-dir", type=Path, default=Path("data/intraday_factors/refresh_20261124/reference_data") if default_strategy else None)
     parser.add_argument("--output-dir", type=Path, help="defaults to a separate directory for each command")
     parser.add_argument("--ledger", type=Path, default=Path("data/trading/portfolios.sqlite"))
     parser.add_argument("--strategy", default=default_strategy, required=default_strategy is None)
@@ -113,9 +111,7 @@ def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "ta
             deadline = time.monotonic() + args.seconds
             while True:
                 events = engine.sync()
-                dump({"time": datetime.now(SHANGHAI).isoformat(), "events": events,
-                      "orders": ledger.orders(broker.account_id, args.strategy),
-                      "unresolved": len(ledger.unresolved(broker.account_id, args.strategy))})
+                dump({"time": datetime.now(SHANGHAI).isoformat(), "events": events, "orders": ledger.orders(broker.account_id, args.strategy), "unresolved": len(ledger.unresolved(broker.account_id, args.strategy))})
                 if time.monotonic() >= deadline:
                     break
                 time.sleep(min(args.interval, max(0., deadline - time.monotonic())))
@@ -148,9 +144,7 @@ def main(argv=None, *, default_strategy="intraday46", default_targets=BASE / "ta
             for symbol in sorted(symbols):
                 q = quotes[symbol]
                 desired = q.buy_quantity(snapshot["equity"] * weights.get(symbol, 0.) / q.price)
-                planned.append({"symbol": symbol, "current_quantity": held.get(symbol, {}).get("quantity", 0),
-                                "target_quantity": desired, "price": q.price,
-                                "target_weight": weights.get(symbol, 0.), "quote_time": q.timestamp.isoformat()})
+                planned.append({"symbol": symbol, "current_quantity": held.get(symbol, {}).get("quantity", 0), "target_quantity": desired, "price": q.price, "target_weight": weights.get(symbol, 0.), "quote_time": q.timestamp.isoformat()})
             result = {"mode": "plan_only_no_dispatch", "signal_date": signal, "requested_trade_date": day,
                       "now": now.isoformat(), "stale_target": day != now.date().isoformat(),
                       "reconciliation": ledger.reconciliation(broker.account_id, broker.snapshot()),

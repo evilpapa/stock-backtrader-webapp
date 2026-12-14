@@ -76,6 +76,9 @@ uv run python scripts/small_cap_v5_daily.py prepare --account 99021736 --capital
 # 只读计划预览与建账（绝不下单）
 uv run python scripts/small_cap_v5_daily.py plan --account 99021736 --capital 1000000
 
+# 只读列出物理账户中扣除当前策略归属后的持仓（绝不下单）
+uv run python scripts/small_cap_v5_daily.py holdings --account 99021736
+
 # 开盘自动执行（09:31）与盘中幂等续跑（10:00/13:30）
 uv run python scripts/small_cap_v5_daily.py execute --account 99021736 --capital 1000000 --enable-orders --seconds 600 --interval 5
 uv run python scripts/small_cap_v5_daily.py resume --account 99021736 --capital 1000000 --enable-orders --seconds 300 --interval 5
@@ -88,7 +91,10 @@ uv run python scripts/small_cap_v5_daily.py reconcile --account 99021736 --capit
 uv run python scripts/small_cap_v5_daily.py migrate --account 99021736
 ```
 
-`plan` / `execute` / `resume` / `cleanup` / `reconcile` 在检测到账本仍持有历史策略 ID 时会失败关闭，必须先执行 `migrate`，绝不以空仓重建账本。
+`plan` / `execute` / `resume` / `cleanup` / `reconcile` / `holdings` 在检测到账本仍持有历史策略 ID 时会失败关闭，必须先执行 `migrate`，绝不以空仓重建账本。
+`holdings` 与 `plan` 的 `non_strategy_holdings` 按证券列出物理数量扣除当前策略账本归属后的余额，
+覆盖其他策略持仓与未归属手工持仓。`reconciliation.unallocated_positions` 仍表示扣除账户内
+所有已知策略后的未归属余额，两者口径不同。
 
 在默认日历校验下，计划和执行使用上一交易日信号。执行、盘尾撤单和盘后对账均保留
 JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表示调仓拒绝或终态有未完成

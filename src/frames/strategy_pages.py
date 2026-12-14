@@ -9,11 +9,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from src.charts import draw_multi_line, draw_weight_area
+from src.charts import draw_multi_line
 from src.frames.backtest_result import render_backtest_result
 from src.frames.risk import risk_control_ui
 from src.frames.sidebar import market_data_source_ui
-from src.frames.summary import cumulative_return_from_frame, render_summary_from_metric_row
+from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
 from src.utils.logs import logger
 from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_ASSETS as MYSTERIOUS_DEFAULT_ASSETS,
@@ -121,6 +121,28 @@ def _render_optional_tabs(named_frames: list[tuple[str, pd.DataFrame]]) -> None:
 			st.dataframe(frame, width="stretch")
 
 
+def _items_from_frame(
+	df: pd.DataFrame | None,
+	symbol_cols: tuple[str, ...],
+	name_cols: tuple[str, ...] = (),
+) -> list[dict[str, str]]:
+	"""从持仓/成分/股票池表中提取公共模板芯片所需的 symbol/name 列表。"""
+	if df is None or df.empty:
+		return []
+	sym_col = next((col for col in symbol_cols if col in df.columns), None)
+	if sym_col is None:
+		return []
+	name_col = next((col for col in name_cols if col in df.columns), None)
+	items: list[dict[str, str]] = []
+	for _, row in df.iterrows():
+		sym = str(row[sym_col]).strip()
+		if not sym or sym.lower() == "nan":
+			continue
+		name = str(row[name_col]).strip() if name_col is not None and pd.notna(row[name_col]) else ""
+		items.append({"symbol": sym, "name": name})
+	return items
+
+
 # ---------------------------------------------------------------------------
 # 1. Small Cap V3 小市值选股策略
 # ---------------------------------------------------------------------------
@@ -128,7 +150,6 @@ def _render_optional_tabs(named_frames: list[tuple[str, pd.DataFrame]]) -> None:
 
 def render_small_cap_page() -> None:
 	"""渲染 Small Cap V3 小市值五份错峰轮动策略配置、回测触发与结果展示页面。"""
-	st.subheader("Small Cap V3 小市值五份错峰选股策略")
 	st.sidebar.markdown("# Small Cap V3 Config")
 	data_source_params = market_data_source_ui("SmallCap")
 	start_date = st.sidebar.date_input("Small Cap V3 start date", datetime.date.fromisoformat(SMALL_CAP_START_DATE))
@@ -145,24 +166,17 @@ def render_small_cap_page() -> None:
 	sector_name = st.sidebar.text_input("sector (全市场板块名)", value="沪深A股")
 	full_universe = st.sidebar.checkbox("使用完整沪深A股股票池（耗时较长）", value=False)
 
-	codes_df = st.data_editor(
-		pd.DataFrame({"code": SMALL_CAP_DEFAULT_CODES}),
-		num_rows="dynamic",
-		width="stretch",
-		key="small_cap_codes",
-		disabled=full_universe,
-	)
-	codes = [str(val).strip() for val in codes_df["code"].dropna().tolist() if str(val).strip()]
+	current_codes = st.session_state.get("_small_cap_codes_normalized") or list(SMALL_CAP_DEFAULT_CODES)
 
 	frames = None
-	if st.button("重新运行 Small Cap V3 回测", type="primary"):
+	if st.sidebar.button("重新运行 Small Cap V3 回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在构建股票池快照并运行 Small Cap V3 回测..."):
 				frames = run_small_cap_page_backtest(
 					start_date=start_date.isoformat(),
 					end_date=end_date.isoformat(),
 					initial_cash=float(initial_cash),
-					codes=codes,
+					codes=current_codes,
 					full_universe=bool(full_universe),
 					sector_name=sector_name.strip() or "沪深A股",
 					tranche_count=int(tranche_count),
@@ -183,27 +197,76 @@ def render_small_cap_page() -> None:
 	frames = render_backtest_result("small_cap_result", partial(load_small_cap_results, SMALL_CAP_OUTPUT_DIR), result=frames)
 
 	if frames is None:
-		st.info(f"未找到 Small Cap V3 回测结果，请点击上方按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
+		st.subheader("Small Cap V3 小市值五份错峰选股策略")
+		edited_codes = st.data_editor(
+			pd.DataFrame({"code": current_codes}),
+			num_rows="dynamic",
+			width="stretch",
+			key="small_cap_codes",
+			disabled=full_universe,
+		)
+		st.session_state["_small_cap_codes_normalized"] = [
+			str(val).strip() for val in edited_codes["code"].dropna().tolist() if str(val).strip()
+		] or list(SMALL_CAP_DEFAULT_CODES)
+		st.info(f"未找到 Small Cap V3 回测结果，请点击左侧按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
 		return
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("小市值策略(Small Cap V3)", "小市值策略(Small3)", "小市值策略(Small2)"))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, width="stretch")
-	else:
-		st.info("当前目录仅包含股票池快照与调仓历史；点击「重新运行 Small Cap V3 回测」可生成完整绩效指标与净值曲线。")
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("小市值策略(Small Cap V3)", "小市值策略(Small3)", "小市值策略(Small2)"))
+		if not frames.metrics.empty
+		else (None, "")
+	)
+	if frames.metrics.empty:
+		st.info("当前目录仅包含股票池快照与调仓历史；点击左侧「重新运行 Small Cap V3 回测」可生成完整绩效指标与净值曲线。")
 
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
-	_render_optional_tabs(
-		[
+	universe_items = _items_from_frame(frames.universe_snapshot, ("code", "symbol"), ("name",)) or [
+		{"symbol": c, "name": ""} for c in current_codes
+	]
+	config = StrategyTemplateConfig(
+		key="small_cap",
+		title="全市场小市值选股 (Small Cap V3)",
+		category="小市值",
+		version="3.0.0",
+		subtitle=(
+			f"主板小市值 {int(tranche_count)} 份错峰轮动，每份精选 {int(stock_num)} 只（总市值 {min_cap:.0f}~{max_cap:.0f} 亿），"
+			f"叠加五道风控、恐慌层与逐只止盈。"
+		),
+		description_md=(
+			f"- **错峰结构**：账户拆分为 **{int(tranche_count)}** 份错峰轮动，每份持仓 **{int(stock_num)}** 只，候选池上限 **{int(pool_num)}**。\n"
+			f"- **市值与过滤**：总市值区间 **{min_cap:.0f} ~ {max_cap:.0f} 亿元**，剔除 ST、停牌、退市及次新。\n"
+			f"- **风险与止盈**：恐慌满仓层（{'已启用' if panic_enabled else '关闭'}）、14:54 逐只止盈（{'已启用' if take_profit_enabled else '关闭'}）。"
+		),
+		universe_items=universe_items,
+		universe_note=f"当前板块范围：**{sector_name.strip() or '沪深A股'}**（{'完整全市场' if full_universe else '自定义样本池'}）。",
+		strategy_col=summary_name or None,
+	)
+	edited_codes = render_strategy_dashboard(
+		config,
+		records=frames.rebalance_history.rename(columns={"调仓日期": "Date"}),
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		detail_tabs=[
 			("股票池快照", frames.universe_snapshot),
 			("调仓历史", frames.rebalance_history),
 			("每日收益", frames.returns),
 			("累计净值", frames.cumulative),
 			("回撤明细", frames.drawdown),
-		]
+		],
+		universe_editor=lambda: st.data_editor(
+			pd.DataFrame({"code": current_codes}),
+			num_rows="dynamic",
+			width="stretch",
+			key="small_cap_codes",
+			disabled=full_universe,
+		),
+		universe_editor_label="编辑自定义股票代码池",
 	)
+	if edited_codes is not None:
+		st.session_state["_small_cap_codes_normalized"] = [
+			str(val).strip() for val in edited_codes["code"].dropna().tolist() if str(val).strip()
+		] or list(SMALL_CAP_DEFAULT_CODES)
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +276,6 @@ def render_small_cap_page() -> None:
 
 def render_mysterious_spiral_page() -> None:
 	"""渲染神秘螺旋（RPS60 + TD Sequential 月度轮动）页面。"""
-	st.subheader("Mysterious Spiral 神秘螺旋月度轮动策略")
 	st.sidebar.markdown("# Mysterious Spiral Config")
 	data_source_params = market_data_source_ui("MysteriousSpiral")
 	start_date = st.sidebar.date_input("Start date", datetime.date.fromisoformat(MYSTERIOUS_START_DATE))
@@ -226,21 +288,14 @@ def render_mysterious_spiral_page() -> None:
 	require_perfected = st.sidebar.checkbox("Require perfected TD setup", value=True)
 	risk_config = risk_control_ui("MysteriousSpiral")
 
-	assets_df = st.data_editor(
-		pd.DataFrame(MYSTERIOUS_DEFAULT_ASSETS),
-		column_order=["symbol", "name"],
-		num_rows="dynamic",
-		width="stretch",
-		key="mysterious_spiral_assets",
-	)
-	assets = normalize_assets(assets_df)
+	current_assets = st.session_state.get("_mysterious_spiral_assets_normalized") or list(MYSTERIOUS_DEFAULT_ASSETS)
 
 	frames = None
-	if st.button("重新运行 MysteriousSpiral 回测", type="primary"):
+	if st.sidebar.button("重新运行 MysteriousSpiral 回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在运行神秘螺旋回测..."):
 				frames = run_mysterious_spiral_backtest(
-					assets=assets,
+					assets=current_assets,
 					start_date=start_date.isoformat(),
 					end_date=end_date.isoformat(),
 					initial_cash=float(initial_cash),
@@ -262,30 +317,67 @@ def render_mysterious_spiral_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到神秘螺旋回测结果，请点击上方按钮运行回测生成 {MYSTERIOUS_OUTPUT_DIR} 下的结果文件。")
+		st.subheader("神秘螺旋月度轮动")
+		edited_df = st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key="mysterious_spiral_assets",
+		)
+		st.session_state["_mysterious_spiral_assets_normalized"] = normalize_assets(edited_df) or list(MYSTERIOUS_DEFAULT_ASSETS)
+		st.info(f"未找到神秘螺旋回测结果，请点击左侧按钮运行回测生成 {MYSTERIOUS_OUTPUT_DIR} 下的结果文件。")
 		return
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("神秘螺旋策略",))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, width="stretch")
-
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
-	if not frames.weights.empty:
-		st.echarts_chart(draw_weight_area(frames.weights), height=440, alt="每日持仓权重")
-
-	_render_optional_tabs(
-		[
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("神秘螺旋策略",)) if not frames.metrics.empty else (None, "")
+	)
+	config = StrategyTemplateConfig(
+		key="mysterious_spiral",
+		title="神秘螺旋月度轮动",
+		category="动量择时",
+		version="1.0.0",
+		subtitle=(
+			f"在 {len(current_assets)} 只核心标的池中结合 RPS{int(rps_window)} 相对强度与近 {int(td_lookback)} 日 TD 低九转加分，"
+			f"每月初开盘精选前 {int(top_n)} 只等权轮动。"
+		),
+		description_md=(
+			f"- **相对强度**：按过去 **{int(rps_window)}** 个交易日收益计算截面 RPS 排名得分。\n"
+			f"- **TD 序列加分**：近 **{int(td_lookback)}** 日出现买入 Setup（{'要求 Perfection' if require_perfected else '不要求 Perfection'}）额外加 **{td_bonus:.0f}** 分。\n"
+			f"- **调仓机制**：自然月首个交易日开盘等权持有得分最高的前 **{int(top_n)}** 只标的。"
+		),
+		universe_items=current_assets,
+		strategy_col=summary_name or None,
+	)
+	edited_df = render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		weights=frames.weights,
+		records=frames.positions,
+		trades=frames.trades.rename(columns={"date": "Date", "symbol": "标的", "action": "买卖", "size": "数量", "price": "成交价"}),
+		detail_tabs=[
 			("月度调仓记录", frames.rebalance_history),
 			("交易明细", frames.trades),
 			("每日收益", frames.returns),
 			("累计净值", frames.cumulative),
 			("每日权重", frames.weights),
-			("风控统计", frames.risk_summary if frames.risk_summary is not None else pd.DataFrame()),
-			("风控事件", frames.risk_events if frames.risk_events is not None else pd.DataFrame()),
-		]
+			("风控统计", frames.risk_summary),
+			("风控事件", frames.risk_events),
+		],
+		universe_editor=lambda: st.data_editor(
+			pd.DataFrame(current_assets),
+			column_order=["symbol", "name"],
+			num_rows="dynamic",
+			width="stretch",
+			key="mysterious_spiral_assets",
+		),
+		universe_editor_label="编辑标的池（增删或修改标的后点击左侧重新运行回测）",
 	)
+	if edited_df is not None:
+		st.session_state["_mysterious_spiral_assets_normalized"] = normalize_assets(edited_df) or list(MYSTERIOUS_DEFAULT_ASSETS)
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +387,6 @@ def render_mysterious_spiral_page() -> None:
 
 def render_sector_rotation_dual_page() -> None:
 	"""渲染双轮配置行业 ETF 策略页面。"""
-	st.subheader("双轮配置行业 ETF 策略（招商证券）")
 	st.sidebar.markdown("# Sector Rotation Dual Config")
 	data_source_params = market_data_source_ui("DualRotation")
 	start_date = st.sidebar.date_input("Dual start date", datetime.date(2017, 9, 1))
@@ -312,7 +403,7 @@ def render_sector_rotation_dual_page() -> None:
 	refresh_pool = st.sidebar.checkbox("重建 ETF 池（覆盖 pool.csv）", value=False)
 
 	frames = None
-	if st.button("重新运行双轮行业 ETF 回测", type="primary"):
+	if st.sidebar.button("重新运行双轮行业 ETF 回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在拉取行业 ETF 数据并运行双轮配置回测..."):
 				frames = run_sector_rotation_dual_backtest(
@@ -340,35 +431,60 @@ def render_sector_rotation_dual_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到双轮行业 ETF 结果，请点击上方按钮运行回测生成 {DEFAULT_SECTOR_ROTATION_DUAL_DIR} 下的文件。")
+		st.subheader("双轮配置行业 ETF 策略")
+		st.info(f"未找到双轮行业 ETF 结果，请点击左侧按钮运行回测生成 {DEFAULT_SECTOR_ROTATION_DUAL_DIR} 下的文件。")
 		return
 
 	if frames.source_flags:
 		st.caption(" · ".join(f"{k}: {v}" for k, v in frames.source_flags.items()))
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("双轮配置",))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, width="stretch")
-
-	if not frames.cumulative.empty:
-		_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
-	elif frames.nav_image is not None:
-		st.image(str(frames.nav_image), caption="历史回测净值与正向权重图（点击重新运行可生成交互式图表）", width="stretch")
-
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("双轮配置",)) if not frames.metrics.empty else (None, "")
+	)
+	extra_charts = []
 	if not frames.weights.empty and {"Date", "w"}.issubset(frames.weights.columns):
 		w_cols = [c for c in ("w", "heat_active") if c in frames.weights.columns]
 		title = "正向配置权重 w 与热度覆盖"
-		st.echarts_chart(draw_multi_line(frames.weights[["Date", *w_cols]], title), height=360, alt=title)
+		extra_charts.append(("动态配比", title, draw_multi_line(frames.weights[["Date", *w_cols]], title), 340, title))
 
-	_render_optional_tabs(
-		[
+	config = StrategyTemplateConfig(
+		key="sector_rotation_dual",
+		title="双轮配置行业 ETF",
+		category="行业轮动",
+		version="1.0.0",
+		subtitle=(
+			f"结合正向动量趋势篮子与反向低关注/低申赎冷门篮子（各 {int(top_n)} 只），"
+			f"每 {int(rebalance_every)} 周动态调整正反向配置权重。"
+		),
+		description_md=(
+			f"- **双轮结构**：正向篮子捕捉强势行业趋势，反向篮子布局低关注/净申赎冷门行业，各持有 **{int(top_n)}** 只 ETF。\n"
+			f"- **动态配置**：综合 **{int(trend_ma_weeks)}** 周趋势乖离、**{int(gap_mean_weeks)}** 周风格差与{' DTW 历史相似性' if use_dtw else '无 DTW'}计算正向配置比例 `w`。\n"
+			f"- **热度与成本**：热度代理 `{heat}`，手续费模型 `{fee_model}`。"
+		),
+		universe_title="行业 ETF 池",
+		universe_items=_items_from_frame(frames.pool, ("etf", "symbol"), ("industry", "name")),
+		strategy_col=summary_name or None,
+		preferred_benchmarks=("行业等权", "50/50固定混合"),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		extra_charts=extra_charts,
+		records=frames.weights.rename(columns={"w": "正向配置比例", "heat_active": "热度信号"}),
+		detail_tabs=[
 			("配置权重与信号", frames.weights),
 			("行业 ETF 池", frames.pool),
 			("累计净值", frames.cumulative),
 			("回撤明细", frames.drawdown),
-		]
+		],
+		fallback_image=(
+			(str(frames.nav_image), "历史回测净值与正向权重图（点击左侧重新运行可生成交互式图表）")
+			if frames.nav_image is not None
+			else None
+		),
 	)
 
 
@@ -379,12 +495,12 @@ def render_sector_rotation_dual_page() -> None:
 
 def render_free_cash_flow_page() -> None:
 	"""渲染增强型自由现金流策略（研报复现 + 约束账户模拟）页面。"""
-	st.subheader("增强型自由现金流策略（国泰海通）")
-	view_mode = st.radio("视图模式", ("研报策略复现", "约束账户模拟"), horizontal=True)
+	view_mode = st.sidebar.radio("FCF 视图模式", ("研报策略复现", "约束账户模拟"))
 
 	if view_mode == "约束账户模拟":
 		account_dirs = discover_free_cash_flow_account_dirs(DEFAULT_FREE_CASH_FLOW_DIR)
 		if not account_dirs:
+			st.subheader("增强型自由现金流 · 约束账户模拟")
 			st.info("未找到约束账户模拟结果目录，请先运行 `python -m examples.free_cash_flow_account`。")
 			return
 		chosen = st.sidebar.selectbox(
@@ -401,22 +517,47 @@ def render_free_cash_flow_page() -> None:
 		if acc is None:
 			st.info(f"无法读取 {chosen} 下的约束账户结果。")
 			return
-		if not acc.metrics.empty:
-			scenarios = acc.metrics["scenario"].astype(str).tolist() if "scenario" in acc.metrics.columns else []
-			focus = st.sidebar.selectbox("摘要卡片聚焦方案", scenarios) if scenarios else ""
-			row, name = _select_summary_row(acc.metrics, "scenario", (focus,) if focus else ())
-			render_summary_from_metric_row(row, cumulative_return_from_frame(acc.cumulative, name))
-			st.subheader("各方案账户绩效")
-			st.dataframe(acc.metrics, width="stretch")
-		_render_nav_and_drawdown(acc.cumulative, acc.drawdown, nav_title="约束账户净值（归一）")
-		_render_optional_tabs(
-			[
+		scenarios = acc.metrics["scenario"].astype(str).tolist() if not acc.metrics.empty and "scenario" in acc.metrics.columns else []
+		focus = st.sidebar.selectbox("摘要卡片聚焦方案", scenarios) if scenarios else ""
+		summary_row, summary_name = (
+			_select_summary_row(acc.metrics, "scenario", (focus,) if focus else ()) if not acc.metrics.empty else (None, "")
+		)
+		config = StrategyTemplateConfig(
+			key="fcf_account",
+			title="增强型自由现金流 · 约束账户模拟",
+			category="基本面因子",
+			version="1.0.0",
+			subtitle=f"方案目录 `{chosen.name}`：含整手成交、个股/行业上限、排名缓冲与逐笔交易费用约束。",
+			description_md=(
+				"- **账户约束**：按 100 股整手、次日开盘成交、单股/行业上限与排名缓冲模拟真实账户演进。\n"
+				"- **数据口径**：财报按公告日截断后计算 TTM 自由现金流与盈利质量。"
+			),
+			universe_title="最新建仓清单",
+			universe_items=_items_from_frame(acc.latest_initial_orders, ("symbol", "ts_code", "code"), ("name", "industry")),
+			strategy_col=summary_name or None,
+		)
+		def scenario_records(frame):
+			if "scenario" not in frame:
+				return pd.DataFrame()
+			return frame.loc[frame["scenario"].astype(str) == summary_name].rename(columns={
+				"date": "Date", "symbol": "标的", "shares": "组合持仓", "price": "估值价", "weight": "组合权重",
+			})
+
+		render_strategy_dashboard(
+			config,
+			records=scenario_records(acc.positions),
+			metrics=acc.metrics,
+			cumulative=acc.cumulative,
+			drawdown=acc.drawdown,
+			summary_row=summary_row,
+			metrics_tab_label="各方案账户绩效",
+			detail_tabs=[
 				("分年度收益", acc.yearly),
 				("最新建仓清单", acc.latest_initial_orders),
 				("行业权重", acc.industry_weights),
 				("持仓明细", acc.positions),
 				("调仓订单", acc.orders),
-			]
+			],
 		)
 		return
 
@@ -431,7 +572,7 @@ def render_free_cash_flow_page() -> None:
 	commission = st.sidebar.number_input("单边佣金率", min_value=0.0, max_value=0.01, value=0.0000854, step=0.00005, format="%.7f")
 
 	frames = None
-	if st.button("基于本地缓存重新运行自由现金流回测", type="primary"):
+	if st.sidebar.button("基于本地缓存重新运行自由现金流回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在读取本地全市场行情与财报缓存并运行自由现金流回测..."):
 				frames = run_free_cash_flow_backtest(
@@ -454,29 +595,56 @@ def render_free_cash_flow_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到自由现金流回测结果，请先准备本地缓存并点击上方按钮运行。")
+		st.subheader("增强型自由现金流策略")
+		st.info("未找到自由现金流回测结果，请先准备本地缓存并点击左侧按钮运行。")
 		return
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("增强-FCF加权", "增强-等权", "复现指数"))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, width="stretch")
-
-	selected_curves = _select_result_curves(
-		frames.cumulative, "fcf_curves", ("增强-FCF加权", "增强-等权", "复现指数", "中证现金流全收益", "中证红利全收益", "沪深300全收益"),
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("增强-FCF加权", "增强-等权", "复现指数"))
+		if not frames.metrics.empty
+		else (None, "")
 	)
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown, columns=selected_curves)
-
-	_render_optional_tabs(
-		[
+	latest_holdings = (
+		frames.holdings[frames.holdings["date"] == frames.holdings["date"].max()]
+		if frames.holdings is not None and not frames.holdings.empty and "date" in frames.holdings.columns
+		else frames.holdings
+	)
+	config = StrategyTemplateConfig(
+		key="free_cash_flow",
+		title="增强型自由现金流策略",
+		category="基本面因子",
+		version="1.0.0",
+		subtitle=(
+			f"国泰海通研报复现：精选 {int(size)} 只高自由现金流与高盈利质量股票，"
+			f"单股上限 {weight_cap * 100:.0f}%，季度调仓。"
+		),
+		description_md=(
+			f"- **筛选条件**：剔除金融地产，保留连续 **{int(ocf_years)}** 年经营现金流为正、流动性前 **{liquidity_keep * 100:.0f}%** 与盈利质量前 **{quality_keep * 100:.0f}%** 的股票。\n"
+			f"- **加权与约束**：按自由现金流复合因子选出 **{int(size)}** 只成分股，单股权重上限 **{weight_cap * 100:.0f}%**。\n"
+			f"- **多基准对照**：可在下方收益曲线多选框同时叠加 `增强-等权`、`复现指数`、`中证现金流全收益`、`沪深300全收益` 等基准。"
+		),
+		universe_title="最新一期持仓",
+		universe_items=_items_from_frame(latest_holdings, ("symbol", "ts_code", "code"), ("industry", "name")),
+		universe_note="全市场 A 股动态季度选样（剔除金融与房地产行业）。",
+		strategy_col=summary_name or None,
+		preferred_benchmarks=("中证现金流全收益", "沪深300全收益"),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		detail_tabs=[
 			("分年度收益", frames.yearly),
 			("单因子与复合分组年化", frames.groups),
 			("增强策略持仓记录", frames.holdings),
 			("候选池规模", frames.pool_size),
 			("官方成分重合度", frames.official_overlap),
 			("累计净值明细", frames.cumulative),
-		]
+		],
+		records=frames.holdings.rename(columns={"date": "Date", "symbol": "标的", "weight": "目标权重", "industry": "行业"})
+		if summary_name == "增强-FCF加权" else None,
 	)
 
 
@@ -487,7 +655,6 @@ def render_free_cash_flow_page() -> None:
 
 def render_micro_cap_timing_page() -> None:
 	"""渲染微盘股择时增强策略页面。"""
-	st.subheader("微盘股择时增强策略（华福证券）")
 	st.sidebar.markdown("# Micro Cap Timing Plus Config")
 	start_date = st.sidebar.date_input("Start date", datetime.date(2016, 1, 4))
 	end_date = st.sidebar.date_input("End date", datetime.date(2026, 6, 30))
@@ -501,7 +668,7 @@ def render_micro_cap_timing_page() -> None:
 	small_code = st.sidebar.text_input("小盘对照指数（留空使用微盘指数）", value="932000.CSI")
 
 	frames = None
-	if st.button("基于本地缓存重新运行微盘股择时回测", type="primary"):
+	if st.sidebar.button("基于本地缓存重新运行微盘股择时回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在重建微盘指数并运行择时增强回测..."):
 				frames = run_micro_cap_timing_backtest(
@@ -526,29 +693,54 @@ def render_micro_cap_timing_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到微盘股择时结果，请先缓存数据并点击上方按钮运行回测。")
+		st.subheader("微盘股择时增强策略")
+		st.info("未找到微盘股择时结果，请先缓存数据并点击左侧按钮运行回测。")
 		return
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("MA15+底部+顶部", "MA15+底部", "MA15"))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("各择时变体绩效对比")
-		st.dataframe(frames.metrics, width="stretch")
-
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
-
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("MA15+底部+顶部", "MA15+底部", "MA15"))
+		if not frames.metrics.empty
+		else (None, "")
+	)
+	extra_charts = []
 	if not frames.signals.empty and {"Date", "position"}.issubset(frames.signals.columns):
 		pos_cols = [c for c in ("position", "diffusion") if c in frames.signals.columns]
 		title = "择时仓位与扩散度"
-		st.echarts_chart(draw_multi_line(frames.signals[["Date", *pos_cols]], title), height=360, alt=title)
+		extra_charts.append(("择时状态", title, draw_multi_line(frames.signals[["Date", *pos_cols]], title), 340, title))
 
-	_render_optional_tabs(
-		[
+	config = StrategyTemplateConfig(
+		key="micro_cap_timing",
+		title="微盘股择时增强策略",
+		category="择时增强",
+		version="1.0.0",
+		subtitle=(
+			f"华福证券研报复现：最小市值 {int(size)} 只合成微盘指数，融合 MA{int(ma_window)} 趋势、"
+			f"底部反转持有（{int(bottom_hold_days)} 日）与顶部空仓锁（{int(top_lock_days)} 日）。"
+		),
+		description_md=(
+			f"- **指数构建**：每日按前日最小市值筛选 **{int(size)}** 只上市满 **{int(min_listed_days)}** 日的股票等权合成微盘指数。\n"
+			f"- **三层择时**：底部强制持有优先（**{int(bottom_hold_days)}** 日），其次顶部空仓锁定（**{int(top_lock_days)}** 日），常态跟随 **MA{int(ma_window)}** 趋势。\n"
+			f"- **多变体对比**：可在收益曲线多选框同时叠加 `买入持有`、`MA15`、`MA15+底部` 等变体。"
+		),
+		universe_note=f"全市场最小市值前 **{int(size)}** 只股票（上市满 {int(min_listed_days)} 交易日）；风格对照指数 `{large_code}` vs `{small_code or '微盘指数'}`。",
+		strategy_col=summary_name or None,
+		preferred_benchmarks=("买入持有",),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		extra_charts=extra_charts,
+		metrics_tab_label="各择时变体绩效对比",
+		records=frames.signals.rename(columns={"position": "目标仓位"}) if summary_name == "MA15+底部+顶部" else None,
+		detail_tabs=[
 			("逐日择时信号", frames.signals),
 			("自建微盘指数", frames.micro_index),
 			("累计净值明细", frames.cumulative),
 			("回撤明细", frames.drawdown),
-		]
+		],
 	)
 
 
@@ -559,7 +751,6 @@ def render_micro_cap_timing_page() -> None:
 
 def render_turnover_stability_page() -> None:
 	"""渲染量稳换手率选股策略（东吴证券 STR / SCR）页面。"""
-	st.subheader("量稳换手率选股策略（东吴证券 STR / SCR）")
 	st.sidebar.markdown("# Turnover Stability Config")
 	start_date = st.sidebar.date_input("Start date", datetime.date(2013, 1, 1))
 	end_date = st.sidebar.date_input("End date", datetime.date(2026, 10, 30))
@@ -572,7 +763,7 @@ def render_turnover_stability_page() -> None:
 	include_param_grid = st.sidebar.checkbox("包含 K×X 参数敏感性网格（耗时增加）", value=False)
 
 	frames = None
-	if st.button("基于本地缓存重新运行量稳换手率回测", type="primary"):
+	if st.sidebar.button("基于本地缓存重新运行量稳换手率回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在计算全 A 换手率截面因子与纯多头组合回测..."):
 				frames = run_turnover_stability_backtest(
@@ -596,7 +787,8 @@ def render_turnover_stability_page() -> None:
 	)
 
 	if frames is None:
-		st.info(f"未找到量稳换手率回测结果，请先准备本地日频缓存并点击上方按钮运行。")
+		st.subheader("量稳换手率选股策略")
+		st.info("未找到量稳换手率回测结果，请先准备本地日频缓存并点击左侧按钮运行。")
 		return
 
 	if frames.metadata:
@@ -620,19 +812,39 @@ def render_turnover_stability_page() -> None:
 	else:
 		period_df = metrics_view
 
-	if not period_df.empty:
-		row, name = _select_summary_row(period_df, "组合", ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%"))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("纯多头组合绩效")
-		st.dataframe(period_df, width="stretch")
-
-	selected_curves = _select_result_curves(
-		frames.cumulative, "turnover_curves", ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%", "全A_PureSCR_Top10%", "中证全指"),
+	summary_row, summary_name = (
+		_select_summary_row(period_df, "组合", ("全A_SCR_Top10%", "全A_SCR_Top50", "全A_STR_Top10%"))
+		if not period_df.empty
+		else (None, "")
 	)
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown, columns=selected_curves)
-
-	_render_optional_tabs(
-		[
+	config = StrategyTemplateConfig(
+		key="turnover_stability",
+		title="量稳换手率选股 (STR / SCR)",
+		category="量价因子",
+		version="1.0.0",
+		subtitle=(
+			f"东吴证券研报复现：当期 {int(k_window)} 日 vs 基期 {int(x_window)} 日换手率稳定性因子，"
+			f"月末截面筛选低 SCR 组合（Top {top_fraction * 100:.0f}% / Top {int(top_n)}）。"
+		),
+		description_md=(
+			f"- **核心因子**：衡量过去 **{int(k_window)}** 日相对前 **{int(x_window)}** 日的换手率变化与稳定性（STR / SCR / PureSCR）。\n"
+			f"- **选样与调仓**：剔除上市不足 **{int(min_listed_days)}** 日个股，月末截面精选低分位组合等权持有。\n"
+			f"- **多基准对照**：可在收益曲线多选框同时叠加 `全A_SCR_Top50`、`全A_STR_Top10%`、`中证全指` 等曲线。"
+		),
+		universe_title="最新 SCR Top50",
+		universe_items=_items_from_frame(frames.latest_top, ("ts_code", "symbol", "code"), ("name",)),
+		universe_note=f"全市场 A 股（上市满 {int(min_listed_days)} 日），按 SCR 标准化分数升序筛选。",
+		strategy_col=summary_name or None,
+		preferred_benchmarks=("中证全指", "全A_SCR_Top50"),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=period_df,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		metrics_tab_label="纯多头组合绩效",
+		detail_tabs=[
 			("因子 IC 与多空汇总", frames.factor_summary),
 			("10分组年化收益", frames.decile_annual),
 			("组内收益离散度", frames.group_dispersion),
@@ -643,7 +855,7 @@ def render_turnover_stability_page() -> None:
 			("参数敏感性(样本内)", frames.param_sensitivity_is),
 			("参数敏感性(样本外)", frames.param_sensitivity_oos),
 			("最新 SCR Top50", frames.latest_top),
-		]
+		],
 	)
 
 
@@ -654,7 +866,6 @@ def render_turnover_stability_page() -> None:
 
 def render_intraday_all_factor_page() -> None:
 	"""渲染高频价量 46 因子中证 500 周频回测页面。"""
-	st.subheader("高频价量 46 因子中证 500 策略")
 	st.sidebar.markdown("# Intraday 46-Factor Config")
 	result_selector = st.sidebar.container()
 
@@ -665,7 +876,7 @@ def render_intraday_all_factor_page() -> None:
 	output_dir_text = st.sidebar.text_input("重跑输出目录", value=str(DEFAULT_INTRADAY_BACKTEST_DIR))
 
 	frames = None
-	if st.button("重新运行高频 46 因子周频回测", type="primary"):
+	if st.sidebar.button("重新运行高频 46 因子周频回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在加载 46 个高频因子并运行周频组合回测..."):
 				frames = run_intraday_all_factor_backtest(
@@ -709,7 +920,8 @@ def render_intraday_all_factor_page() -> None:
 		st.session_state.pop("intraday_result_dir", None)
 
 	if frames is None:
-		st.info("未找到高频 46 因子回测结果，请点击上方按钮基于本地因子缓存运行回测。")
+		st.subheader("高频价量 46 因子中证 500 策略")
+		st.info("未找到高频 46 因子回测结果，请点击左侧按钮基于本地因子缓存运行回测。")
 		return
 
 	result_caption = f"结果目录: {frames.result_dir}"
@@ -722,15 +934,32 @@ def render_intraday_all_factor_page() -> None:
 		)
 	st.caption(result_caption)
 
-	if not frames.metrics.empty:
-		row, name = _select_summary_row(frames.metrics, "策略", ("46因子策略",))
-		render_summary_from_metric_row(row, cumulative_return_from_frame(frames.cumulative, name))
-		st.subheader("绩效指标")
-		st.dataframe(frames.metrics, width="stretch")
-
-	_render_nav_and_drawdown(frames.cumulative, frames.drawdown)
-	_render_optional_tabs(
-		[
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", ("46因子策略",)) if not frames.metrics.empty else (None, "")
+	)
+	config = StrategyTemplateConfig(
+		key="intraday_all_factor",
+		title="高频价量 46 因子中证 500",
+		category="高频多因子",
+		version="1.0.0",
+		subtitle="融合 39 个分钟级连续竞价因子与 7 个集合竞价因子，滚动 52 周 RankIC 定向并在中证 500 内周频选股。",
+		description_md=(
+			"- **因子体系**：39 个分钟级价量/流动性因子 + 7 个集合竞价因子，连续 5 交易日平滑。\n"
+			"- **防前视定向**：每因子仅用截至信号日已结束的最近 52 期有效周度 RankIC 确定多空方向。\n"
+			"- **组合构建**：在中证 500 成分股内周频等权持有综合评分前 10% 标的。"
+		),
+		universe_title="最新选股清单",
+		universe_items=_items_from_frame(frames.latest_selection, ("symbol", "ts_code", "code"), ("name",)),
+		universe_note="中证 500 动态月度成分股空间。",
+		strategy_col=summary_name or None,
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		detail_tabs=[
 			("最新选股清单", frames.latest_selection),
 			("期末持仓明细", frames.latest_holdings),
 			("净值与持仓数明细", frames.nav_detail),
@@ -738,7 +967,10 @@ def render_intraday_all_factor_page() -> None:
 			("因子滚动方向", frames.directions),
 			("调仓目标", frames.targets),
 			("成交记录", frames.trades),
-		]
+		],
+		records=frames.targets.rename(columns={"trade_date": "Date", "symbol": "标的", "target_weight": "目标权重"}),
+		account=frames.nav_detail.rename(columns={"equity": "组合总市值"}),
+		trades=frames.trades.rename(columns={"date": "Date", "symbol": "标的", "side": "买卖", "notional": "成交额", "fee": "费用"}),
 	)
 
 
@@ -749,7 +981,6 @@ def render_intraday_all_factor_page() -> None:
 
 def render_index_timing_page() -> None:
 	"""渲染指数择时（华泰 MA/SMA 与光大 RSRS）策略页面。"""
-	st.subheader("指数择时策略（MA / SMA / RSRS）")
 	st.sidebar.markdown("# Index Timing Config")
 	data_source_params = market_data_source_ui("IndexTiming")
 	symbol = st.sidebar.text_input("指数代码", value="000300.SH")
@@ -765,7 +996,7 @@ def render_index_timing_page() -> None:
 	zscore_sell = st.sidebar.number_input("RSRS 标准分卖出阈值", value=-0.7, step=0.05, format="%.2f")
 
 	frames = st.session_state.get("index_timing_result")
-	if st.button("运行自定义参数指数择时回测", type="primary"):
+	if st.sidebar.button("运行自定义参数指数择时回测", type="primary", width="stretch"):
 		try:
 			with st.spinner("正在通过 DataHub 读取指数行情并运行择时回测..."):
 				frames = run_index_timing_backtest(
@@ -788,7 +1019,7 @@ def render_index_timing_page() -> None:
 		except Exception as exc:
 			logger.exception("IndexTiming backtest failed")
 			st.error(f"指数择时回测失败: {exc}")
-	if frames is not None and st.button("清除自定义回测，恢复归档结果"):
+	if frames is not None and st.sidebar.button("清除自定义回测，恢复归档结果", width="stretch"):
 		st.session_state.pop("index_timing_result", None)
 		frames = None
 	if frames is None:
@@ -800,7 +1031,8 @@ def render_index_timing_page() -> None:
 			return
 
 	if frames is None or not frames.periods:
-		st.info("未找到指数择时复现结果，请点击上方按钮运行回测。")
+		st.subheader("指数择时策略（MA / SMA / RSRS）")
+		st.info("未找到指数择时复现结果，请点击左侧按钮运行回测。")
 		return
 
 	result_source = "当前会话自定义回测" if st.session_state.get("index_timing_result") is not None else "已保存复现结果"
@@ -824,16 +1056,39 @@ def render_index_timing_page() -> None:
 
 	if not metrics_df.empty:
 		ranked = metrics_df.sort_values("score", ascending=False, na_position="last") if "score" in metrics_df.columns else metrics_df
-		row, name = _select_summary_row(ranked, "策略", ())
-		render_summary_from_metric_row(row, cumulative_return_from_frame(cumulative, name))
-		st.subheader("各择时规则绩效对比")
-		st.dataframe(metrics_df, width="stretch")
+		summary_row, summary_name = _select_summary_row(ranked, "策略", ())
+	else:
+		summary_row, summary_name = None, ""
 
-	_render_nav_and_drawdown(cumulative, drawdown)
-	_render_optional_tabs(
-		[
+	active_symbol = str((frames.metadata or {}).get("symbol") or symbol.strip() or "000300.SH")
+	config = StrategyTemplateConfig(
+		key=f"index_timing_{selected_period}",
+		title="指数择时 (MA / SMA / RSRS)",
+		category="指数择时",
+		version="1.0.0",
+		subtitle=f"标的 {active_symbol} · 区间 {selected_period}：对比 MA{int(ma_window)}、双均线 SMA({int(fast_ma)}/{int(ma_window)}) 与 RSRS 斜率/标准分择时规则。",
+		description_md=(
+			f"- **均线规则**：单均线 **MA{int(ma_window)}** 与双均线交叉 **SMA({int(fast_ma)}/{int(ma_window)})**。\n"
+			f"- **RSRS 规则**：滚动 **{int(rsrs_window)}** 日高低价回归斜率（阈值 {slope_buy:.2f}/{slope_sell:.2f}）及 **{int(zscore_window)}** 日标准分（阈值 {zscore_buy:.2f}/{zscore_sell:.2f}）。\n"
+			f"- **执行口径**：收盘信号滞后一日开盘生效，可在下方收益曲线多选框同时对比多条择时规则。"
+		),
+		universe_title="择时标的",
+		universe_items=[{"symbol": active_symbol, "name": "目标指数"}],
+		strategy_col=summary_name or None,
+		preferred_benchmarks=("BuyHold", "买入持有", "沪深300"),
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=metrics_df,
+		cumulative=cumulative,
+		drawdown=drawdown,
+		summary_row=summary_row,
+		metrics_tab_label="各择时规则绩效对比",
+		records=daily[["Date", f"position_{summary_name}"]].rename(columns={f"position_{summary_name}": "目标仓位"})
+		if {"Date", f"position_{summary_name}"}.issubset(daily) else None,
+		detail_tabs=[
 			("每日指标与持仓", daily),
 			("累计净值明细", cumulative),
 			("回撤明细", drawdown),
-		]
+		],
 	)

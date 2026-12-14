@@ -28,6 +28,16 @@ def field(obj, key, default=None):
     return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
 
 
+def optional_float(value):
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 class QmtTradingProvider:
     requires_fresh_quotes = True
 
@@ -227,8 +237,15 @@ class QmtTradingProvider:
             quantity, sellable = int(field(p, "volume")), int(field(p, "can_use_volume"))
             if str(field(p, "account_id")) != self.account_id or not 0 <= sellable <= quantity:
                 raise ValueError("invalid broker position")
-            normalized_positions.append({"symbol": TickerMapper.normalize(field(p, "stock_code")),
-                                         "quantity": quantity, "sellable": sellable})
+            normalized_positions.append({
+                "symbol": TickerMapper.normalize(field(p, "stock_code")),
+                "name": str(field(p, "stock_name", "") or ""),
+                "quantity": quantity,
+                "sellable": sellable,
+                "cost_price": optional_float(field(p, "cost_price", field(p, "avg_price"))),
+                "price": optional_float(field(p, "price")),
+                "market_value": optional_float(field(p, "market_value")),
+            })
         return {"account_id": self.account_id, "cash": cash, "frozen_cash": frozen,
                 "positions": normalized_positions,
                 "orders": [{"status": STATUSES.get(int(field(o, "order_status", 255)), "unknown"),

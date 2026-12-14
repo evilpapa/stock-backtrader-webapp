@@ -10,6 +10,7 @@
   resume     盘中幂等续跑当日调仓（使用 execute 的执行逻辑及 JSON 格式）
   cleanup    盘尾同步并按需撤销未成交挂单（14:50，防止未决订单阻塞次日推进）
   reconcile  收盘后估值对账（15:10），或用 --order-evidence 导入已核验的柜台凭证
+  holdings   只读列出 QMT 物理账户中不属于当前 Small Cap V5 策略的持仓
   status     只读查看本地钱包、持仓、委托与最新信号状态
 
 安全边界：
@@ -76,6 +77,18 @@ NOTIFICATION_PHASES = {
 
 def _dump(payload: dict) -> None:
 	print(json.dumps(payload, ensure_ascii=False, indent=2, default=str), flush=True)
+
+
+def _holdings_report(ledger: PortfolioLedger, broker, strategy_id: str) -> dict:
+	snapshot = broker.snapshot()
+	holdings = ledger.non_strategy_holdings(broker.account_id, strategy_id, snapshot)
+	return {
+		"account_id": broker.account_id,
+		"strategy_id": strategy_id,
+		"non_strategy_holdings_count": len(holdings),
+		"non_strategy_holdings": holdings,
+		"reconciliation": ledger.reconciliation(broker.account_id, snapshot),
+	}
 
 
 def _notify_stage(phase: str, trade_day: str, outcome: str, exit_code: int) -> None:
@@ -208,7 +221,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser = argparse.ArgumentParser(description="Small Cap V5_Blend50_QE 每日自动化模拟/交易执行 CLI")
 	parser.add_argument(
 		"command",
-		choices=("migrate", "prepare", "sync", "signal", "plan", "execute", "resume", "cleanup", "reconcile", "status"),
+		choices=("migrate", "prepare", "sync", "signal", "plan", "execute", "resume", "cleanup", "reconcile", "holdings", "status"),
 		help="运行阶段命令",
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
@@ -300,7 +313,7 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 	pending = pending_legacy_strategy_ids(
 		account_id=args.account, strategy_id=args.strategy, ledger_path=args.ledger,
 	)
-	if pending and args.command in {"plan", "execute", "cleanup", "reconcile"}:
+	if pending and args.command in {"plan", "execute", "cleanup", "reconcile", "holdings"}:
 		raise SystemExit(
 			f"拒绝执行：账本中仍存在历史策略 ID {pending}，新策略 ID 为 {args.strategy!r}。"
 			"请先运行 `migrate` 子命令完成身份迁移（幂等）。"
@@ -310,6 +323,25 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 		if args.order_evidence:
 			_dump(_import_order_evidence(args))
 			return 0, "柜台凭证已导入"
+
+		if args.command == "holdings":
+			ledger, broker, service, engine = create_v5_trading_context(
+				account_id=args.account,
+				strategy_id=args.strategy,
+				ledger_path=args.ledger,
+				datahub_config=args.datahub_config,
+				enable_orders=False,
+			)
+			try:
+				engine.sync()
+				report = _holdings_report(ledger, broker, args.strategy)
+				report["command"] = "holdings"
+				report["mode"] = "read_only_no_dispatch"
+				report["fetched_at"] = datetime.now(SHANGHAI).isoformat()
+				_dump(report)
+				return 0, "策略之外持仓已读取"
+			finally:
+				close_resources([r for r in (engine or broker, ledger, service) if r is not None])
 
 		if args.command == "sync":
 			is_open, signal_day, trade_day = _check_is_trading_day(target_day)
@@ -397,7 +429,7 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 							"quote_time": q.timestamp.isoformat(),
 						}
 					)
-				rec = ledger.reconciliation(broker.account_id, broker.snapshot())
+				holding_report = _holdings_report(ledger, broker, args.strategy)
 				report = {
 					"command": "plan",
 					"mode": "plan_only_no_dispatch",
@@ -409,7 +441,9 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 					"planning_equity": snapshot["equity"],
 					"target_weight_sum": round(sum(weights.values()), 6),
 					"planned_count": len(planned),
-					"reconciliation": rec,
+					"non_strategy_holdings_count": holding_report["non_strategy_holdings_count"],
+					"non_strategy_holdings": holding_report["non_strategy_holdings"],
+					"reconciliation": holding_report["reconciliation"],
 					"planned_positions": planned,
 				}
 				run_dir.mkdir(parents=True, exist_ok=True)

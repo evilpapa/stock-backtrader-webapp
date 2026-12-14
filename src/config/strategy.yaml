@@ -1,25 +1,3 @@
-Ma:
-
-- name: maperiod
-  type: int
-  min: 10
-  max: 31
-  step: 1
-
-MaCross:
-
-- name: fast_length
-  type: int
-  min: 1
-  max: 11
-  step: 5
-
-- name: slow_length
-  type: int
-  min: 25
-  max: 35
-  step: 5
-
 EtfMomentum:
 
 - name: momentum_window
@@ -337,3 +315,25 @@ IndexTiming:
   min: 120
   max: 800
   step: 60
+
+Ma:
+
+- name: maperiod
+  type: int
+  min: 10
+  max: 31
+  step: 1
+
+MaCross:
+
+- name: fast_length
+  type: int
+  min: 1
+  max: 11
+  step: 5
+
+- name: slow_length
+  type: int
+  min: 25
+  max: 35
+  step: 5
