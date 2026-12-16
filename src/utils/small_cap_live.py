@@ -714,6 +714,58 @@ def migrate_legacy_strategy_identity(
 	return report
 
 
+def load_v5_daily_profit(state_dir: Path = DEFAULT_STATE_DIR) -> pd.DataFrame:
+	"""读取模拟钱包的盘后归档，按收盘权益差计算含浮盈亏的收益。"""
+	path = state_dir / "daily_nav_log.csv"
+	if not path.is_file() or not path.stat().st_size:
+		return pd.DataFrame()
+	rows = pd.read_csv(path, dtype={"account_id": str})
+	rows = rows.loc[
+		rows["account_id"].eq(DEFAULT_SIM_ACCOUNT_ID)
+		& rows["strategy_id"].isin((STRATEGY_ID, *LEGACY_STRATEGY_IDS))
+	].copy()
+	if rows.empty:
+		return rows
+	rows["trade_date"] = pd.to_datetime(rows["trade_date"], format="%Y-%m-%d")
+	rows = rows.drop_duplicates("trade_date", keep="last").sort_values("trade_date").reset_index(drop=True)
+	equity = pd.to_numeric(rows["equity"])
+	if rows["trade_date"].isna().any() or not equity.between(0, float("inf"), inclusive="left").all():
+		raise ValueError("归档日期或账户权益无效")
+	if not (equity / DEFAULT_SIM_CAPITAL - pd.to_numeric(rows["nav"])).abs().le(0.000001).all():
+		raise ValueError("净值与模拟盘初始资金不匹配")
+	previous = equity.shift(fill_value=DEFAULT_SIM_CAPITAL)
+	rows["profit"] = (equity - previous).round(2)
+	rows["return_pct"] = rows["profit"] / previous.where(previous > 0) * 100
+	rows["total_profit"] = (equity - DEFAULT_SIM_CAPITAL).round(2)
+	rows["period"] = "单日"
+	rows.loc[0, "period"] = "自启动"
+	rows["missing_close"] = ""
+	for index, day in rows["trade_date"].iloc[1:].items():
+		prior = rows.at[index - 1, "trade_date"]
+		if prior + pd.offsets.BDay() == day:
+			continue
+		signal_path = state_dir / f"signal_{day:%Y%m%d}.json"
+		if signal_path.is_file():
+			signal = json.loads(signal_path.read_text(encoding="utf-8"))
+			previous_day = pd.Timestamp(signal["signal_date"])
+			if previous_day == prior:
+				continue
+			if prior < previous_day < day:
+				rows.at[index, "missing_close"] = previous_day.date().isoformat()
+		rows.at[index, "period"] = f"自 {prior:%Y-%m-%d} 收盘"
+	rows["status"] = "已对账"
+	rows.loc[rows["unresolved_count"].ne(0), "status"] = "委托未决"
+	rows.loc[~rows["reconciliation_ok"].eq(True), "status"] = "对账异常"
+	history = rows[["trade_date", "period", "profit", "return_pct", "total_profit", "equity", "nav", "status", "missing_close"]]
+	if "updated_at" in rows:
+		updated_at = pd.to_datetime(rows["updated_at"].iloc[-1], errors="coerce")
+		if pd.notna(updated_at):
+			history.attrs["archive_updated_at"] = (
+				updated_at.tz_convert(SHANGHAI) if updated_at.tzinfo else updated_at.tz_localize(SHANGHAI)
+			)
+	return history
+
+
 def load_or_init_launch_date(state_dir: Path, fallback_trade_date: str) -> str:
 	"""读取已记录的模拟盘起点日期；首次启动时使用 ``fallback_trade_date``。"""
 	state_path = Path(state_dir) / "state.json"

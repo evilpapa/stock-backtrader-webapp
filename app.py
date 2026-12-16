@@ -140,17 +140,17 @@ def _risk_status_note(risk_summary: pd.DataFrame | None) -> str:
 
 def render_etf_momentum_page() -> None:
 	"""渲染 ETF 动量策略的配置、回测触发和结果展示页面。"""
-	strategy_name = "ETF Momentum"
+	strategy_name = "ETF动量"
 	output_dir = Path("examples") / "etf_momentum"
-	st.sidebar.markdown(f"# {strategy_name} Config")
+	st.sidebar.markdown(f"# {strategy_name} 配置")
 	data_source_params = market_data_source_ui("ETF")
-	start_date = st.sidebar.date_input("ETF start date", datetime.date(2025, 1, 1))
-	end_date = st.sidebar.date_input("ETF end date", datetime.datetime.today())
-	initial_cash = st.sidebar.number_input("ETF start cash", min_value=0.0, value=100000.0, step=10000.0)
-	momentum_window = st.sidebar.number_input("momentum window", min_value=1, value=20, step=1)
-	rebalance_days = st.sidebar.number_input("rebalance days", min_value=1, value=5, step=1)
-	benchmark_symbol = st.sidebar.text_input("benchmark symbol", value="510300")
-	benchmark_name = st.sidebar.text_input("benchmark name", value=ETF_BENCHMARK_NAME)
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2025, 1, 1))
+	end_date = st.sidebar.date_input("结束日期", datetime.datetime.today())
+	initial_cash = st.sidebar.number_input("起始资金", min_value=0.0, value=100000.0, step=10000.0)
+	momentum_window = st.sidebar.number_input("动量窗口", min_value=1, value=20, step=1)
+	rebalance_days = st.sidebar.number_input("再平衡日", min_value=1, value=5, step=1)
+	benchmark_symbol = st.sidebar.text_input("基准代码", value="510300")
+	benchmark_name = st.sidebar.text_input("基准名称", value=ETF_BENCHMARK_NAME)
 	risk_config = risk_control_ui("ETF")
 
 	current_assets = st.session_state.get("_etf_momentum_assets_normalized") or list(ETF_DEFAULT_ASSETS)
@@ -245,29 +245,29 @@ def render_etf_momentum_page() -> None:
 
 def render_rotation_page(spec: RotationSpec) -> None:
 	"""根据轮动策略规格渲染对应的配置和结果页面。"""
-	st.sidebar.markdown(f"# {spec.title} Config")
+	st.sidebar.markdown(f"# {spec.title} 配置")
 	data_source_params = market_data_source_ui(spec.key)
 	start_date = st.sidebar.date_input(
-		f"{spec.key} start date",
+		f"{spec.key} 开始日期",
 		datetime.date.fromisoformat(spec.default_start_date),
 	)
-	end_date = st.sidebar.date_input(f"{spec.key} end date", datetime.datetime.today())
-	initial_cash = st.sidebar.number_input(f"{spec.key} start cash", min_value=0.0, value=100000.0, step=10000.0)
+	end_date = st.sidebar.date_input(f"{spec.key} 结束日期", datetime.datetime.today())
+	initial_cash = st.sidebar.number_input(f"{spec.key} 起始资金", min_value=0.0, value=100000.0, step=10000.0)
 	momentum_window = st.sidebar.number_input(
-		f"{spec.key} momentum window",
+		f"{spec.key} 动量窗口",
 		min_value=1,
 		value=spec.default_momentum_window,
 		step=1,
 	)
 	rebalance_days = st.sidebar.number_input(
-		f"{spec.key} rebalance days",
+		f"{spec.key} 再平衡日",
 		min_value=1,
 		value=spec.default_rebalance_days,
 		step=1,
 	)
 	top_l = st.sidebar.number_input(f"{spec.key} top L", min_value=1, value=spec.default_top_l, step=1)
-	benchmark_symbol = st.sidebar.text_input(f"{spec.key} benchmark symbol", value=spec.benchmark_symbol)
-	benchmark_name = st.sidebar.text_input(f"{spec.key} benchmark name", value=spec.benchmark_name)
+	benchmark_symbol = st.sidebar.text_input(f"{spec.key} 基准代码", value=spec.benchmark_symbol)
+	benchmark_name = st.sidebar.text_input(f"{spec.key} 基准名称", value=spec.benchmark_name)
 	risk_config = risk_control_ui(spec.key)
 
 	assets_state_key = f"_{spec.key}_assets_normalized"
@@ -435,15 +435,15 @@ def render_turtle_frames(
 
 def render_turtle_page() -> None:
 	"""渲染海龟交易策略配置、回测触发和结果展示页面。"""
-	st.sidebar.markdown("# Turtle Trading Config")
+	st.sidebar.markdown("# Turtle 交易配置")
 	data_source_params = market_data_source_ui("Turtle")
-	symbol = st.sidebar.text_input("Turtle symbol", value=DEFAULT_SYMBOL)
-	start_date = st.sidebar.date_input("Turtle start date", datetime.date.fromisoformat(DEFAULT_START_DATE))
-	end_date = st.sidebar.date_input("Turtle end date", datetime.datetime.today())
-	initial_cash = st.sidebar.number_input("Turtle start cash", min_value=0.0, value=DEFAULT_INITIAL_CASH, step=10000.0)
-	entry_period = st.sidebar.number_input("entry period", min_value=1, value=DEFAULT_ENTRY_PERIOD, step=1)
-	exit_period = st.sidebar.number_input("exit period", min_value=1, value=DEFAULT_EXIT_PERIOD, step=1)
-	atr_period = st.sidebar.number_input("ATR period", min_value=1, value=DEFAULT_ATR_PERIOD, step=1)
+	symbol = st.sidebar.text_input("股票代码", value=DEFAULT_SYMBOL)
+	start_date = st.sidebar.date_input("开始日期", datetime.date.fromisoformat(DEFAULT_START_DATE))
+	end_date = st.sidebar.date_input("结束日期", datetime.datetime.today())
+	initial_cash = st.sidebar.number_input("起始资金", min_value=0.0, value=DEFAULT_INITIAL_CASH, step=10000.0)
+	entry_period = st.sidebar.number_input("entry 周期", min_value=1, value=DEFAULT_ENTRY_PERIOD, step=1)
+	exit_period = st.sidebar.number_input("退出周期", min_value=1, value=DEFAULT_EXIT_PERIOD, step=1)
+	atr_period = st.sidebar.number_input("ATR 周期", min_value=1, value=DEFAULT_ATR_PERIOD, step=1)
 	max_units = st.sidebar.number_input("max units", min_value=1, value=DEFAULT_MAX_UNITS, step=1)
 	risk_pct = st.sidebar.number_input("risk pct", min_value=0.0, max_value=1.0, value=DEFAULT_RISK_PCT, step=0.001, format="%.3f")
 	lot_size = st.sidebar.number_input("lot size", min_value=1, value=DEFAULT_LOT_SIZE, step=1)
@@ -598,7 +598,7 @@ def main():
 		render_strategy_management({key: STRATEGY_LABELS.get(key, key) for key in strategy_dict})
 		return
 	name = st.sidebar.selectbox(
-		"strategy",
+		"策略",
 		list(strategy_dict.keys()),
 		format_func=lambda key: STRATEGY_LABELS.get(key, key),
 	)

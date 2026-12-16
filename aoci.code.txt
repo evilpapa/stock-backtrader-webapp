@@ -2,11 +2,11 @@
 
 ===/<repository>/===
 .gitattributes[FV4T]: F:为 Git 自动识别的文本固定 LF 检出换行，保留二进制内容 | R:code:AGENTS.md | A:* text=auto eol=lf | S:AOCI 字节指纹要求跨平台检出一致。
-.gitignore[FV4S]: F:排除机器专属配置、代理状态、实验数据、日志、缓存、Python 构建产物与 agent 私有目录 | R:- | A:本地数据与 duckdb、qb 与 r 目录、agent 目录与 MCP 配置、桥接与同步文件、整个 .github | S:整个 .github 目录被忽略，CI 工作流改动不会进版本库；data 与 duckdb 缓存同样不入库。
+.gitignore[FV4S]: F:定义版本控制对本地数据、Python构建与测试缓存、日志、编辑器、代理和桥接配置的忽略规则 | R:- | A:data目录、DuckDB与日志、开发环境、MCP配置、文档路径例外 | S:.github目录整体忽略，docs/strategies/small_cap目录有显式例外。忽略规则不影响已跟踪文件。
 .pre-commit-config.yaml[FQ5T]: F:配置提交阶段的项目架构测试及 isort、Ruff 与 Black 检查 | R:code:tests/architecture_test.py | A:architecture-check | S:架构测试不接收文件名，每次提交阶段都运行。
 AGENTS.md[SC5T]: F:向仓库协作者说明模拟验证、真实操作授权及AOCI接入边界 | R:- | A:开发约定 | S:理解与维护步骤从当前AOCI工具合同获取。
 README.md[SG5T]: F:介绍回测应用的启动、资产管理与研究入口 | R:code:app.py,code:scripts/check_offline.sh,code:docs/trading/order_lifecycle.md,code:docs/datahub/README.md | A:启动与验证、资产与策略管理、研究入口 | S:应用安装要求相邻可编辑桥接依赖，离线门禁只用锁定公开依赖。测试盘流向与同花顺手动计划有独立的委托授权。
-app.py[EU8L]: F:通过顶部 header 导航分发 Streamlit 策略回测、资产与策略管理页面，装配轮动、海龟和单标的扫描仪表盘 | R:code:src/strategy_catalog.py,code:src/frames/backtest_result.py,code:src/frames/strategy_template.py,code:src/frames/strategy_pages.py,code:src/utils/processing.py | A:render_app_header,main,render_single_symbol_strategy,render_etf_momentum_page,render_rotation_page,render_turtle_frames | S:顶部 header 使用 required=True 的 segmented_control(key=app_page) 切换三类主页面，侧栏不再保留页面单选。ETF和轮动使用结果帧中的逐日持仓，海龟使用权益序列并关闭重复指标页。扫描缓存含评分版本，输入与上次提交一致才跨控件重绘首组净值，不在日志与提交状态记录令牌。
+app.py[EU8L]: F:提供Streamlit工作台的顶部导航与策略分发，装配ETF动量、轮动、海龟策略以及单标的扫描的输入和结果 | R:code:src/strategy_catalog.py,code:src/frames/backtest_result.py,code:src/frames/strategy_template.py,code:src/frames/strategy_pages.py,code:src/utils/processing.py | A:render_app_header,main,render_single_symbol_strategy,render_etf_momentum_page,render_rotation_page,render_turtle_frames | S:app_page必选导航，资产管理和策略管理独立返回。侧栏按配置键顺序列策略，展示标签不替代分发键。扫描缓存带评分版本，输入与提交时不一致则等待重提，提交状态和日志排除令牌。
 pyproject.toml[FV5T]: F:声明量化应用的构建元数据、运行依赖、包资源、本地可编辑源及开发工具组 | R:code:AGENTS.md | A:build-system,project,setuptools包与资源,uv.sources,dependency-groups,pytest标记 | S:bigqmt-adapter[valkey]依赖邻接../bigqmt-adapter可编辑安装；qmt-parser仅列入qmt-tools组。元数据允许Python>=3.12与指南3.13不同，声明不证明低版本或真实集成可运行。
 qmt.py[EN5T]: F:从仓库根入口同进程调用独立QMT命令程序 | R:code:src/datahub/providers/qmt_cli.py | A:python qmt.py、python -m qmt | S:按此文件所在目录找Provider脚本，不依赖当前工作目录；执行时保留原始参数和退出码。
 uv.lock[FV5L]: F:锁定应用与开发工具的依赖解析、发行包哈希和环境标记 | R:code:pyproject.toml | A:锁格式及修订,解析标记,package,dev与qmt-tools组 | S:bigqmt-adapter 0.7.0和qmt-parser为相邻目录可编辑源，版本号不锁定其工作树内容；后者仅在qmt-tools组。Python环境分标记不代表所有版本均已实测。
@@ -38,7 +38,7 @@ free_cash_flow.py[EA6S]: F:运行FCF加权与增强三组合、单因子分组�
 free_cash_flow_account.py[EA6S]: F:比较FCF持股数、单股行业上限和缓冲选样的20万元整手账户研究并导出原生权重 | R:code:src/strategy/free_cash_flow_execution.py,code:src/utils/free_cash_flow_data.py,code:src/utils/industry_history.py,code:src/trading/strategies.py | A:main、情景绩效与成交持仓CSV、最近信号独立建仓模拟 | S:财报先按截面公告日截断再算TTM，未知或冲突行业不以未来分类回填。模拟按100股整手、次一交易日开盘、固定税率和滑点；除权现金是价值折算代理非真实流水。指数仅收盘序列，首日不纳入相对指标；只模拟，不发送券商订单。
 index_timing_replication.py[EA6S]: F:通过DataHub取固定区间沪深300日线，运行共享指数择时计算并生成分期指标、日表和净值图 | R:code:src/datahub/bootstrap.py,code:src/datahub/duckdb_frames.py,code:src/index_timing.py | A:main,load_bars,build_signals,PERIODS,plot_nav | S:起止覆盖受固定日期校验；2005年前只强校验收盘，其后校验开高低收。共享计算的MA和SMA_Cross在此映射为归档历史列名，三个报告窗口、日表前缀和元数据保持原格式。
 intraday_all_factor_backtest.py[EA6T]: F:解析分钟、竞价、资格及参考行情路径，调用统一46因子周频回测并打印精简指标 | R:code:src/utils/intraday_all_factor_backtest.py | A:main,--calendar,--valuation-end | S:方向只由最近52个已结束持有期IC决定，46因子须齐全；日历缓存缺失可经DataHub查询，输出省略逐日来源版本但完整指标仍落盘。
-intraday_execution.py[EB8S]: F:把策略目标权重接入共享虚拟组合与执行引擎，提供历史回放、模拟、计划、交易、同步和撤单入口 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/trading/replay.py,code:src/datahub/resource_lifecycle.py | A:main,export_state,--enable-orders,--client-id | S:execute和cancel须显式启用客户端派单且受服务端开关约束；plan建虚拟钱包不接管账户持仓，watch只同步。实盘校验当日执行、七日内信号和30秒报价；持久预留后未知提交不重发。回放拒复用已有账本；PortfolioLedger在try内构造，finally用close_resources全尝试释放句柄。
+intraday_execution.py[EB8S]: F:把策略目标权重接入共享组合和执行引擎，提供回放、模拟、计划、交易、同步与撤单入口 | R:code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/trading/replay.py,code:src/trading/market.py,code:src/datahub/providers/qmt_trading.py | A:main,export_state,backtest与paper,plan与execute,watch与status,cancel | S:目标策略身份必须匹配，模拟单日走历史回放。计划按上海当日建账并标记过期目标。执行和撤单要求显式启用委托，撤单先同步再按client_id操作。watch无需先建策略钱包。
 intraday_factors.py[EA6T]: F:经DataHub获取单证券单日分钟行情，计算连续竞价日因子并保存CSV与来源元数据 | R:code:src/strategy/intraday_factors.py,code:src/datahub/bootstrap.py | A:main,minute_end_bars,--data-source,--bar-time,--no-download | S:XtQuant必须明确已核验的分钟起止语义，起点标签加一分钟；在try内移除并立即关闭未选中Provider，禁止静默切换与补齐分钟。默认不足240个有效分钟不产生日因子。
 leading_rotation.py[EA5T]: F:以LeadingRotation规格启动共享轮动研究CLI，生成图表和绩效输出 | R:code:examples/rotation_example.py,code:src/utils/rotation_backtest.py | A:main入口及leading输出前缀 | S:共享CLI覆盖输出到leading_rotation根目录；页面规格默认backtest_results，两套旧结果不能混作同次运行。
 local_minute_factor_research.py[EA6T]: F:合并已校验分钟与竞价因子、资格及预计算未来收益，导出周频截面研究和输入来源清单 | R:code:src/strategy/intraday_artifacts.py,code:src/strategy/intraday_factor_research.py,code:src/datahub/duckdb_frames.py | A:main,sha,weekly_research.csv,factor_summary.csv,manifest.json | S:资格日期充当日历并留14自然日余量，缺少任一天因子直接拒绝；缓存必须校验公式、股票池和来源版本，不补因子。先按可见信号分组再剔除未来缺价，研究无成交约束成本，不是可交易净值。
@@ -56,11 +56,11 @@ turtle_trading.py[EA5S]: F:解析海龟研究参数并调用共享回测，打�
 
 ===/<repository>/examples/etf_momentum/===
 .gitignore[FV2T]: F:排除ETF动量按cache、qmt和tushare区分的生成结果目录 | R:code:examples/etf_momentum.py | A:cache/、qmt/、tushare/忽略规则 | S:-
-cumulative_returns.csv[PA3L]: F:归档ETF动量、沪深300ETF及等权组合共1672日的累计净值 | R:code:src/utils/etf_momentum_backtest.py,code:examples/etf_momentum/daily_returns.csv | A:Date及三组净值 | S:值为净值倍数而非收益百分比，文件不证明数据源或复权。
-daily_returns.csv[PA3L]: F:归档ETF动量策略与两个对照组合的1672个共同日期日收益，末日为2026年11月30日 | R:code:src/utils/etf_momentum_backtest.py,code:examples/etf_momentum/cumulative_returns.csv | A:Date及三组收益列 | S:值是收益小数而非百分数，归档不携带行情来源证明。
-daily_weights.csv[PA3M]: F:归档ETF动量策略330次调仓的四个资产目标权重及合计 | R:code:src/utils/etf_momentum_backtest.py | A:Date,四只ETF权重,权重合计 | S:行对应调仓快照而非逐日实持。
-drawdowns.csv[PA3L]: F:归档ETF动量、沪深300ETF及等权组合共1672日的逐日回撤曲线 | R:code:examples/etf_momentum/cumulative_returns.csv,code:src/utils/backtest_common.py | A:Date及三组回撤 | S:跌离峰值以非正小数表达，不是正值回撤幅度。
-performance_metrics.csv[PA3T]: F:记录ETF动量三个组合基于1672日的收益、风险、评分及补充统计 | R:code:src/utils/etf_momentum_backtest.py,code:src/strategy_evaluation.py | A:策略,绩效指标,评分与版本,补充日频统计 | S:比例用小数，版本为v1；归档评分不证明行情来源或预期收益。
+cumulative_returns.csv[PA3L]: F:归档2025年1月3日至2026年11月30日ETF动量及两个对照组合的461日累计净值 | R:code:src/utils/etf_momentum_backtest.py,code:examples/etf_momentum/daily_returns.csv | A:Date、动量策略、沪深300ETF、等权重组合 | S:列值为净值，首日基准已经计入涨跌。
+daily_returns.csv[PA3L]: F:归档ETF动量与两个基准截至2026年11月30日共461个日期的日收益 | R:code:src/utils/etf_momentum_backtest.py | A:Date、动量策略、沪深300ETF、等权重组合 | S:各列为小数日收益率。
+daily_weights.csv[PA3T]: F:记录ETF动量88个调仓日的四只ETF目标权重与权重合计 | R:code:src/utils/etf_momentum_backtest.py | A:Date、纳指ETF、沪深300ETF、黄金ETF、科技ETF华宝、权重合计 | S:仅列调仓日，合计可为零。
+drawdowns.csv[PA3L]: F:保存ETF动量和两个对照组合的461日逐日回撤 | R:code:examples/etf_momentum/cumulative_returns.csv | A:Date、动量策略、沪深300ETF、等权重组合 | S:回撤以负小数记录，末日值不代表最大回撤。
+performance_metrics.csv[PA3T]: F:归档ETF动量与两个对照组合461日收益风险及评分统计 | R:code:src/utils/etf_momentum_backtest.py | A:策略、收益、波动与回撤、风险调整收益、评分、胜率 | S:评分使用v1，收益率为小数。
 risk_events.csv[PO2T]: F:保留ETF动量回测风控事件表结构，当前归档无事件记录 | R:code:src/utils/backtest_common.py,code:examples/etf_momentum/risk_summary.csv | A:CSV：日期、规则、标的、动作、说明 | S:只有表头不证明风控有效，须结合启用状态解读。
 risk_summary.csv[PO2T]: F:记录ETF动量回测风控启用状态、计数、观测回撤与期末仓位系数 | R:code:src/utils/backtest_common.py,code:examples/etf_momentum/risk_events.csv | A:CSV：指标、数值 | S:本归档风控未启用且评估日为零；零事件和零观测回撤不能当作风控保护效果。
 
@@ -77,76 +77,9 @@ yearly_returns.csv[PA3T]: F:保存FCF三研究组合与九个指数对照逐年�
 ===/<repository>/examples/intraday_factors/all_factor_backtest/===
 nav.csv[PA4L]: F:保存旧46因子回测的逐日现金、市值、净资产、持仓状态及基准相对净值，供刷新对账 | R:code:scripts/audit_intraday_refresh.py | A:date,cash与market_value与equity,nav与benchmark_nav与relative_nav | S:覆盖2022-02-21至2026-03-02的旧研究结果，不是刷新批当前净值。
 
-===/<repository>/examples/intraday_factors/etf_overlap_159232_20261116/===
-README.md[SA4T]: F:说明159232披露持仓与策略最后成功回测实际持仓的数量、权重交集及数据来源 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/comparison.json | A:比较口径、完整披露、前十大披露与来源说明 | S:完整披露和策略估值跨日期；前十大零交集不能推出全部持仓零交集，披露权重不重新归一化。
-comparison.json[PA4T]: F:保存ETF与策略持仓交集统计、报告和估值日期、原始来源哈希及权重计算公式 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/README.md | A:common_stocks,sum_min_weights_pct,source_strategy_sha256,source_report_sha256,caveat | S:比较2026-11-02策略与2026-06-30基金全披露；九月数据仅前十大，不能视为同日完整组合。
-etf_full_holdings_20260630.csv[PD4S]: F:保存159232中期报告123只股票的分组、代码、数量、公允价值与占基金净值比例 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/README.md | A:group,code,shares,market_value,weight_pct,report_date | S:指数投资100只及积极投资23只；weight_pct是四舍五入的披露净值百分比，不能按股票明细重新归一化。
-etf_top10_20260930.csv[PD3T]: F:整理159232九月末前十大股票及披露权重，并标记是否进入策略持仓 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/etf_top10_source.json | A:code,name,weight_pct,report_date,in_strategy | S:仅前十大；六位代码须保留前导零，权重为百分比。
-etf_top10_source.json[PD3T]: F:保存前十大持仓查询的原始成功响应，保留基金代码、报告日、股票权重与请求追溯字段 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/etf_top10_20260930.csv | A:data.holdingItems,requestId,timestamp | S:endDt是披露截止日，响应时间戳不是持仓时点。
-overlap_full_holdings.csv[PA3T]: F:列出策略与基金全披露的三只交集股票、双方权重及各自日期 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/comparison.json | A:symbol,strategy_weight_pct,etf_weight_pct,strategy_valuation_date,etf_report_date | S:双方权重均为百分比，日期不同，不能当作同日交集。
-strategy_holdings_20261102.csv[PD3T]: F:保存ETF交集比较使用的48只策略实际持仓及估值权重副本 | R:code:examples/intraday_factors/etf_overlap_159232_20261116/comparison.json | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:actual_weight为小数比例；这是实际持仓而非候选股票池。
-
 ===/<repository>/examples/intraday_factors/price_adjustment_check_20261110/===
 historical_daily_comparison.csv[PA3T]: F:记录2020至2025每年首个交易日六只股票的本地分钟首开末收与日线价格抽样对照 | R:code:docs/intraday_factors/README.md | A:date与symbol,first_time与last_time,open_difference与close_difference,raw_rows | S:每样本含241行；开收相等不证明全历史复权或分钟标签语义。
 summary.csv[PA3T]: F:汇总十二个证券日的本地与QMT分钟价格匹配、误差分布和日线量额核对 | R:code:docs/intraday_factors/README.md | A:matched,ratio_median,close_exact_pct,close_within_1pct_pct,local_vol_shares与qmt_vol_shares | S:240个同标签点抽样，不证明分钟边界已确认或两来源完全独立。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/auction_history/===
-factor_summary.csv[PA3T]: F:汇总七个竞价因子的有效周数、平均秩IC、样本数和高低分组及基准平均收益 | R:code:examples/auction_history_research.py | A:factor,weeks,mean_rank_ic,median_n,mean_low与mean_high与mean_benchmark | S:截面研究统计未建模交易成本与成交约束，不是策略净值。
-manifest.json[PD5L]: F:记录竞价历史研究区间、日历与输入哈希、快照规则、覆盖和价格核对计数及逐日版本 | R:code:examples/auction_history_research.py | A:snapshot_sha256,snapshot_lag_days,daily_source_versions,factor_rule,return_rule,limitations | S:月度快照滞后31自然日只是可得时点近似；收益采用T+1至T+6开盘及前收比值近似除权，缺价样本不参与统计，产物不是可成交策略净值。
-universe_snapshots.csv[PD5L]: F:记录每个研究交易日使用的月度成分快照日期及近似可用日，支持股票池时点核对 | R:code:examples/auction_history_research.py,code:scripts/audit_intraday_refresh.py | A:date,snapshot_date,available_date | S:available_date按快照加31自然日构造，并非核验过的公告时间；起始无可用快照时留空。
-weekly_research.csv[PA4L]: F:保存七个竞价因子逐信号周的进入退出日期、有效样本数、秩IC与十组及基准收益 | R:code:examples/auction_history_research.py | A:signal_date,entry_date与exit_date,factor,signal_n与n,rank_ic,group_1至group_10 | S:信号样本数与收益可用样本数不同；未来缺价不参与收益统计，十组收益未计交易成本。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/===
-audit.json[PQ5T]: F:保存刷新批时点、最新名单复算、费用资金对账和旧净值重叠核验结论及输入哈希 | R:code:scripts/audit_intraday_refresh.py | A:future_ic_excluded,latest_training_last_exit,latest_scores_independently_recomputed,fee_reconciliation,cash_position_reconciliation,before_2026_max_equity_difference | S:结论绑定生成时的metrics及coverage哈希；最新信号日、执行日、持仓估值日和因子覆盖截止日各有不同含义。
-duplicate_cleanup.csv[PQ3T]: F:保存刷新审计命中的竞价重复清洗记录，本归档仅有一个换行且无表头或记录 | R:code:scripts/audit_intraday_refresh.py | A:date,duplicates_removed,retained_rows,policy（有记录时） | S:空文件仅表示本次审计未记入清洗项，不能证明原始数据没有重复。
-factor_versions.csv[PD4L]: F:保存刷新批逐日分钟和竞价因子的输出哈希、行数及复用或计算模式，供缓存审计对账 | R:code:scripts/audit_intraday_refresh.py | A:date,kind,output_sha256,rows,mode | S:覆盖2021-01-04至2026-11-24；复用行不是新计算的证明，输出指纹不替代原始来源及公式版本校验。
-qmt_readonly.json[PO4T]: F:归档11月25日QMT只读联通、账户匹配、服务端订单开关及持仓事件概况 | R:code:examples/intraday_execution.py | A:checked_at,read_only及dispatches,账户匹配,server_order_switch及版本,positions_count,order_statuses及event_counts | S:此时server_order_switch为false且零派单，仅为历史只读预检，不证明随后权限状态或真实交易验收。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/backtest/===
-directions.csv[PA5M]: F:保存243个周度信号日各46因子参与组合评分的正负方向，供回测复现 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date,46个因子的正负一方向列 | S:每因子仅用截至信号日已结束的最近52个有效秩IC定向，均值为零取正向；并非研报指定方向。
-latest_holdings.csv[PD4T]: F:保存刷新回测期末47只实际持仓的近似复权股数、市值、净资产权重和估值日 | R:code:src/utils/intraday_all_factor_backtest.py | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:股数允许连续值，权重按期末净资产计算且保留现金；这里不是实盘账户或信号日等权目标。
-latest_selection.csv[PA4T]: F:保存最新周信号选中的47只股票、评分排名、目标权重、执行开盘可用性和期末实际持仓 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date与trade_date,symbol,rank与score,target_weight,can_price,market_value与actual_weight | S:目标权重属2026-11-23执行日，市值与实际权重属期末2026-11-24估值，不能混为同日目标。
-metrics.json[PA5L]: F:保存刷新46因子回测的收益风险指标、训练与选股规则、期末现金持仓、来源哈希及逐日日线版本 | R:code:src/utils/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:annual_return与annual_volatility,max_drawdown与sharpe与calmar,latest_signal_date与latest_trade_date,daily_source_versions,code_sha256,limitations | S:开盘近似成交和前收比值近似除权；缺价不能成交而旧价可继续估值。计项目佣金但不模拟印花税、滑点、整手及退市清算；历史文件记录生成时实现哈希，不能当作当前实盘净值。
-nav.csv[PA4L]: F:保存 2026-11-24 日内因子刷新批次的逐日模拟估值、股票仓位数量、调仓标记和中证五百对照净值 | R:code:src/utils/intraday_all_factor_backtest.py | A:date,cash,market_value,equity,benchmark_nav,relative_nav | S:参考基准以首日开盘归一，缺价持仓沿用最近估值。
-trades.csv[PA4L]: F:保存该批周频策略模拟调仓的逐笔买卖名义额与实际扣除的模拟佣金 | R:code:src/utils/intraday_all_factor_backtest.py | A:date,symbol,side,notional,fee | S:仅记录按近似开盘价成交的交易，未成交目标不入表。
-training_windows.csv[PA5L]: F:保存244个信号日各46因子的训练样本数、持有期结束范围、平均秩IC与方向，支持定向复算及防前视审计 | R:code:src/utils/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:signal_date,factor,observations,first_exit与last_exit,mean_rank_ic,direction | S:每因子只取信号日已结束的最近52个有效IC，均值零取正向；训练记录先于截面样本筛选，训练信号数不等于实际调仓次数。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/factor_research/===
-factor_summary.csv[PA4T]: F:汇总39分钟与7竞价因子的有效秩IC周数、平均秩IC、样本中位数及低高十分组和基准平均收益 | R:code:examples/local_minute_factor_research.py,code:src/strategy/intraday_factor_research.py | A:factor,weeks,mean_rank_ic,median_n,mean_low与mean_high,mean_benchmark | S:G1取低因子值而G10取高因子值；weeks只计非空秩IC，收益为未扣成本的周均毛收益，不是年化或策略净值。
-manifest.json[PD5L]: F:记录46因子截面研究的区间、股票日与周记录规模、1427个分钟因子输入输出哈希及资格和成分快照指纹 | R:code:examples/local_minute_factor_research.py,code:src/strategy/intraday_artifacts.py | A:start与end,minute_stock_days与factors与weekly_records,daily_inputs,coverage_sha256与snapshot_sha256,limitations | S:daily_inputs仅登记分钟因子，不含竞价因子和基准的完整输入指纹；月末快照加31自然日只是资格发布时间近似，分钟复权与时间标签及供应商未完全核实。收益使用公司行为近似并排除未来缺价，不含交易约束成本滑点，不能视为可交易净值。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/paper/===
-corporate_action_proxies.csv[PD3T]: F:保留历史Paper回放公司行为代理的账户、策略、日期和转换明细表结构，当前无记录 | R:code:src/trading/replay.py,code:src/trading/portfolio.py | A:id,account,strategy,day,detail | S:代理是价值保持的股数和现金折算，空表不证明真实分红或公司行为已核验。
-data_versions.json[PD4T]: F:记录11月23日历史Paper回放使用的日线来源、频率、复权口径和数据版本 | R:code:src/trading/replay.py | A:date,source,frequency,adjust,data_version | S:本归档保存tushare_research_parquet及none口径；是生成时缓存追溯，不代表当前Provider选择或券商成交。
-fills.csv[PD4T]: F:保存11月23日历史Paper回放47笔模拟买入的成交标识、股数、价格和费用 | R:code:src/trading/replay.py,code:src/trading/paper.py | A:account及trade_date,trade_id及client_id,quantity及price,fee及symbol | S:按Paper限价全额成交假设生成，非券商成交；每订单五元最低佣金，不含滑点及印花税。
-latest_holdings.csv[PD4T]: F:保存历史Paper回放期末47只股票的整数持仓、可卖数量、成本和估值权重 | R:code:src/trading/replay.py,code:src/trading/portfolio.py | A:account及strategy,symbol及quantity,sellable及available,cost及price,market_value及weight | S:11月23日单期买入后的可卖数为零；权重按含现金的净资产计，不能当作连续份额研究或物理账户持仓。
-metrics.json[PA4T]: F:汇总11月23日历史Paper单期执行的权益、现金、订单成交数及目标和执行代码指纹 | R:code:src/trading/replay.py | A:mode及日期,initial_cash及final_equity,total_commission,orders及fills,unresolved_orders,targets_sha256及execution_code_sha256 | S:47单全成、佣金235元属历史模拟；单日年化为null。保存的实现指纹是生成时版本，不代表当前实现或实盘验收。
-nav.csv[PA3T]: F:保存11月23日历史Paper单期的现金、权益、持仓数、调仓及净值快照 | R:code:src/trading/replay.py | A:date,cash及equity,positions,rebalance,stale_positions,nav | S:仅一个估值日，净值含235元模拟佣金；不能据此证明长期绩效或真实账户净值。
-orders.csv[PD4T]: F:归档历史Paper单期47个买单的公共订单身份、目标数量、限价、成交状态及费用 | R:code:src/trading/replay.py,code:src/trading/paper.py | A:client_id及batch_id,account及strategy,symbol及side,quantity及limit_price,status及broker_id,filled及reported及fee | S:paper前缀合同号只属于本地模拟，全成状态不能充当QMT委托受理或成交证明。
-rebalances.csv[PO3T]: F:记录历史Paper单期调仓的批次、完成状态、数量偏差及缺失目标价格计数 | R:code:src/trading/replay.py | A:date,batch_id,status,quantity_deviations,missing_target_prices | S:完成与零偏差仅描述11月23日Paper模拟，不保证券商执行相同目标可完成。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/paper_intraday_20261125/===
-execution.json[PO4T]: F:记录11月25日只读QMT报价驱动本地PaperBroker的47目标执行、资金和幂等对账结果 | R:code:src/trading/execution.py,code:src/trading/paper.py | A:mode及qmt_submissions,signal_date及scheduled_trade_date,simulation_date,order_statuses,现金权益及费用,rebalance及去重验证 | S:QMT派单为零，47全成仅为本地Paper；11月20日旧信号原定23日，25日独立模拟不构成新信号或券商成交。
-fills.csv[PD4T]: F:保存11月25日本地Paper按只读QMT报价模拟的47笔成交及费用 | R:code:src/trading/paper.py,code:src/trading/portfolio.py | A:account及trade_date,trade_id及client_id,quantity及price,fee及symbol | S:成交ID来自本地Paper事件；即使价格源为QMT也不证明订单曾发送至券商，费用为模拟账本费用。
-holdings.csv[PD4T]: F:归档只读报价驱动Paper模拟后的47股持仓、成本、估值和权重 | R:code:src/trading/execution.py,code:src/trading/portfolio.py | A:account及strategy,symbol及quantity,sellable及available,cost及price,market_value及weight | S:这是paper-intraday账户而非物理QMT账户；当日买入可卖为零，估值权重保留现金且不等同信号目标。
-orders.csv[PD4T]: F:保存11月25日本地Paper47买单的批次、证券、限价、目标股数和全成状态 | R:code:src/trading/execution.py,code:src/trading/paper.py | A:client_id及batch_id,symbol及side,quantity及limit_price,trade_date,status及broker_id,filled及reported及fee | S:broker_id以paper开头；不能把本地全成或幂等验证解释为QMT真实受理、成交或撤单验收。
-quote_attempts.json[PO3T]: F:记录本地Paper模拟前两次只读报价检查的时间及超龄拒绝明细 | R:code:src/trading/execution.py | A:attempt,checked_at,error | S:记录历史超30秒拒绝；最终报价通过不能让这些快照在后续运行中继续有效。
-quotes.csv[PD4T]: F:保存Paper模拟使用的47只QMT历史报价及时间、涨跌限、整手规则和目标权重 | R:code:src/trading/execution.py,code:src/trading/paper.py | A:symbol及price,timestamp及source,buy_min及buy_step,price_tick及价格限制,tradable及age_seconds,target_weight | S:age_seconds相对当时检查时刻，不能作为后续新鲜报价；price是模拟输入，不是券商成交价，科创板最小200股步进1股。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/qmt_simulation_20261125/===
-bridge_preflight.json[PO3T]: F:记录QMT应用层ping超时期间Valkey连通、队列数量及TTL的预检证据 | R:code:examples/intraday_execution.py | A:responsive,error,valkey_probes,server_allow_order_methods,dispatched_orders | S:Valkey可达不等于QMT应用可用；开关未知且零派单，不能视为可交易证明。
-execution.json[PO5M]: F:汇总券商提供模拟环境的47目标受理、成交、未决订单、资金冻结和持仓对账快照 | R:code:src/trading/execution.py,code:src/trading/portfolio.py | A:mode及账户,信号与原执行及实际执行日期,accepted_orders及order_statuses,fill_count及unresolved_order_count,reconciliation,dispatch_result及数量偏差 | S:47单受理只有27成交，20仍submitted且资金预留未解除；600900未归属持仓不自动接管。11月20日旧信号改至25日实验非新信号；模拟快照不是实盘投产验收，dispatch_result是较早阶段结果。
-execution_request.json[PD4T]: F:保存券商模拟执行的原目标文件指纹、账户校验后缀、预算及执行日期变更请求 | R:code:examples/intraday_factors/refresh_20261124/backtest/targets.csv | A:environment,expected_account_suffix,source及source_sha256,signal_date及original_execution_date,requested_execution_date,strategy_budget_cny | S:保留11月20日信号与原11月23日执行，仅请求改至25日；不是重拟合信号，也不证明真实派单完成。
-execution_targets.csv[PD4T]: F:保存券商模拟实验使用的47只等权目标，明确策略、信号日期与改定执行日 | R:code:examples/intraday_factors/refresh_20261124/backtest/targets.csv | A:signal_date,trade_date,symbol,target_weight,strategy_id | S:沿用11月20日旧周信号，trade_date改为25日；目标小数权重不是实际股数或已成交权重，不能当作新周信号。
-fills.csv[PD4T]: F:记录券商提供模拟环境中27笔已匹配策略的买入成交标识、股数、价格和账本费用 | R:code:src/trading/execution.py,code:src/trading/portfolio.py | A:account及trade_date,trade_id及client_id,quantity及price,fee及symbol | S:只含收到并归属的成交，不覆盖20个未决目标；fee是账本估算，不能等同券商最终结算或实盘成交验证。
-holdings.csv[PD4T]: F:保存券商模拟账本归属intraday46的27只股票数量、可卖数和含费用成本 | R:code:src/trading/portfolio.py | A:account,strategy,symbol,quantity,sellable,cost | S:仅是策略归属持仓快照，不是全账户持仓；未归属600900不在此表，未成交20目标也不补入。
-observations.json[PO4T]: F:记录模拟环境分批派单前刷新报价和随后监听时订单受理、成交及未决数量的阶段变化 | R:code:src/trading/execution.py | A:at,cycle,status,order_count,orders,unresolved | S:循环中订单数逐步14至47，监听到27成交20未决；阶段快照不证明后续终态，refresh是报价刷新而非重发未知订单。
-orders.csv[PD4T]: F:归档券商模拟47个订单的公共与券商身份、数量、限价、成交进度及账本费用 | R:code:src/trading/execution.py,code:src/trading/portfolio.py | A:client_id及batch_id,symbol及side,quantity及limit_price,trade_date,status及broker_id,filled及reported及fee | S:submitted与filled并存，受理合同号不等于成交；零filled和fee不能视为拒单或释放预留，必须按后续回报对账。
-preflight_restarted.json[PO4T]: F:保存桥接重启后的账户匹配、订单权限、初始现金持仓及策略预算对账结果 | R:code:src/trading/execution.py,code:src/trading/portfolio.py | A:checked_at及账户,server_allow_order_methods及bridge_version,cash及frozen_cash,broker_positions及broker_orders,reconciliation,resume | S:此历史时刻服务端订单开关为true，不覆盖此前false快照；600900持仓保持未归属，百万元预算不是物理账户全部资产。
-quotes_01.csv[PD3T]: F:保存券商模拟第一轮派单前47只股票的QMT报价、时间、交易单位与目标权重 | R:code:src/trading/execution.py | A:symbol及price,timestamp及source,buy_min及buy_step,价格刻度及限制,tradable及age_seconds,target_weight | S:09:57首轮历史快照，年龄相对当时取数；报价不是成交价，也不能用于当前派单。
-quotes_02.csv[PD3T]: F:保存模拟分批派单第二轮刷新后的47股报价与交易限制，供阶段输入复核 | R:code:src/trading/execution.py | A:symbol及price,timestamp及source,buy_min及buy_step,价格刻度及限制,tradable及age_seconds,target_weight | S:09:57后续刷新与第一轮并非同一报价；age_seconds不随时间更新，不是成交凭证。
-quotes_03.csv[PD3T]: F:保存券商模拟第三阶段47股的报价时间、价格限制、交易单位与目标权重 | R:code:src/trading/execution.py | A:symbol及price,timestamp及source,buy_min及buy_step,价格刻度及限制,tradable及age_seconds,target_weight | S:09:58初的报价只证明当时输入，不能与成交价或稍后刷新快照互换。
-quotes_04.csv[PD3T]: F:记录券商模拟第四轮刷新47目标报价的证券、时间、价格和交易规则快照 | R:code:src/trading/execution.py | A:symbol及price,timestamp及source,buy_min及buy_step,价格刻度及限制,tradable及age_seconds,target_weight | S:09:58后段历史报价；低age_seconds不代表现在新鲜，报价文件不能证明未决订单已成交。
 
 ===/<repository>/examples/leading_rotation/backtest_results/===
 cumulative_returns.csv[PA3L]: F:保存龙头轮动页面归档的策略、科创50ETF和等权组合的461日累计净值 | R:code:src/utils/rotation_backtest.py,code:examples/leading_rotation/backtest_results/daily_returns.csv | A:Date及三组净值 | S:区间为2025年1月至2026年11月，值是净值倍数；不能与根目录归档拼接为同次结果。
@@ -199,8 +132,6 @@ target_20261023.csv[PA4T]: F:保存双轮行业 ETF 历史周信号相对上期�
 
 ===/<repository>/examples/small_cap/===
 .gitignore[FV2T]: F:排除 Small Cap 的 v3_panel、v4_panel、v4_followup、v5_panel 和 v31_panel 生成目录 | R:code:examples/small_cap.py | A:面板与研究输出目录忽略规则 | S:-
-rebalance_history.json[PA4L]: F:保存 Small Cap 示例的 32 次历史调仓记录、候选评分、目标权重与暴露 | R:code:examples/small_cap.py | A:date,selected_names,scores,target_weights_by_name,exposure | S:日期保存为毫秒 Epoch；零权重和非零权重都是目标，不能推定成交。
-universe_snapshot.csv[PD4T]: F:保存 Small Cap 冒烟样本的四只证券、上市状态、流通股本和市值快照 | R:code:examples/small_cap.py,code:src/utils/datahub_universe.py | A:code与name、上市退市日、ST与停牌退市标记、float_shares、float_market_cap | S:这是历史单点小样本；退市标志与含可疑哨兵的日期字段必须区分。
 
 ===/<repository>/examples/trading/600900_buy100_20261120/===
 qmt_cli_attempt_1125.json[PO4T]: F:归档11月20日经bigqmt-adapter CLI提交600900买100股的返回结果及此前请求仍未知的证据 | R:code:examples/trading/600900_buy100_20261120/qmt_cli_followup_1125.json | A:command,dispatch_count,prior_order_outcome,returncode,stdout,stderr | S:返回ORDER_REJECTED与退出码1无法证明券商未受理；same_remark_deduplication_proven为false，复用备注的去重未证实。
@@ -274,7 +205,7 @@ preview_free_cash_flow_selection.py[EA7T]: F:以本地可见财报和行情生�
 qmt_parser_cli.py[ED5M]: F:为QMT本地分笔、K线、财务和目录资料提供JSON或表格命令入口 | R:code:pyproject.toml | A:main、tick、min、day、finance、datadir | S:解析命令后才加载可选库，因此可无库查看帮助；QMTPARSER_PYTHON或旧固定目录可以覆盖已安装库，失败返回JSON并退出1。
 refresh_intraday_factors.py[ED7S]: F:在独立刷新目录校验复用父因子并补算分钟及竞价日因子，写入覆盖及分层来源清单 | R:code:src/strategy/intraday_artifacts.py,code:scripts/build_local_minute_factors.py,code:src/datahub/bootstrap.py,code:src/datahub/resource_lifecycle.py | A:main,--root,--base-root,--auction-dir,factor_manifest.json,factor_coverage.csv | S:两仓库服务无远程源；部分构造失败清理已接管资源，运行时按原序全部尝试关闭。父producer与manifest相等原规则保留，不等仅双方为已核验等价refresh摘要可复用，未知仍拒绝；来源及输出哈希不放宽。新增证券留五日窗口余量，首次补算分钟十股核对快慢实现；父DuckDB硬链接不是独立备份。
 sector_rotation_dual_weekly.py[EA6S]: F:加载双轮ETF池和数据生成最近周目标，比较本地上期状态并导出权重差与费用估算 | R:code:src/atomic_file.py,code:src/strategy/sector_rotation_dual/tushare_loader.py,code:src/strategy/sector_rotation_dual/strategy.py,code:src/utils/datahub_client.py | A:main,load_state,diff_orders,--asof,--shares-lag,--commit | S:客户端由入口closing关闭，Loader借入；热度固定ths_etf且要求末日行情等于信号日。目标CSV与state.json经atomic_file暂存发布；commit只记本地状态不确认成交或派单。
-small_cap_v5_daily.py[EB7L]: F:编排 Small Cap V5 目标准备、预览、调仓、清理、对账、迁移及策略外持仓读取，并发送阶段通知 | R:code:src/utils/small_cap_live.py,code:src/trading/portfolio.py,code:src/trading/replay.py,code:src/trading/targets.py,code:deploy/systemd/small-cap-v5-resume.service | A:main,parse_args,prepare 与 signal,plan 与 execute/resume,cleanup 与 reconcile,holdings 与 status/migrate | S:写入受文件锁保护，默认校验上一交易日信号，历史钱包须先迁移。holdings 不校验交易日且禁止派单，plan 与 holdings 均输出 non_strategy_holdings。启用委托的 execute/cleanup 下单前校验并校正时差，跨日未决退出 3，对账阻断退出 4；reconcile 的 not_dispatched 仅接受已核实未派发凭证。
+small_cap_v5_daily.py[EB7L]: F:提供小市值V5的信号准备、预览、调仓、盘尾清理、盘后估值对账、身份迁移、持仓和状态命令 | R:code:src/utils/small_cap_live.py,code:src/trading/portfolio.py,code:src/trading/replay.py,code:src/trading/targets.py,code:deploy/systemd/small-cap-v5-reconcile.service | A:main,parse_args,_run_daily,_append_daily_nav_log,_import_order_evidence,_notify_stage | S:模拟盘按北京时间确定日期，常规对账持锁校验开市后同步估值，净值日志按交易日替换并原子发布，记录后仍可能因对账或未决状态返回4或3。柜台凭证走独立核验分支。执行与撤单须显式启用委托，历史策略钱包先迁移。
 validate_citic_industry_by_stock.py[EQ5T]: F:对比逐股与逐行业缓存的年末中信行业矩阵，输出上市样本覆盖与分类差异 | R:code:src/atomic_file.py,code:scripts/fetch_citic_industry_by_stock.py,code:src/utils/industry_history.py | A:main,--start,--end,--out,industry_matrix_by_stock.duckdb,year_end_coverage.csv | S:样本按上市不晚于截面且退市晚于截面筛选；只比较双方已知分类，缺失及冲突保持缺失，不借当前行业补历史。year_end_coverage.csv经atomic_file暂存发布；统计不证完整行业历史已核实。
 
 ===/<repository>/src/===
@@ -296,7 +227,7 @@ results.py[CU5S]: F:把参数扫描和日期序列投影为 ECharts 柱、折线
 stock.py[CU5S]: F:从展示用中文行情列构造联动缩放的 K 线、均线和成交量组合图 | R:code:app.py,code:src/charts/__init__.py | A:draw_pro_kline,split_data,calculate_ma | S:成交量方向是派生数据，不写回行情表。K 线值顺序为开、收、低、高，MA 预热缺值输出短横线。
 
 ===/<repository>/src/config/===
-strategy.yaml[FC6M]: F:为内建策略表单声明数值参数名、类型、扫描范围及侧栏策略展示顺序 | R:code:app.py,code:src/frames/form.py,code:src/utils/load.py,code:src/strategy_catalog.py | A:以策略页面键分组的 name、type、min、max、step 序列 | S:键序决定应用侧栏策略列表顺序（EtfMomentum 居首，Ma 与 MaCross 置底）。这里的范围服务于表单和扫描，策略运行默认值仍来自对应 Python 定义；策略键须与消费入口一致。
+strategy.yaml[FC6M]: F:为内建策略定义页面键的展示顺序及参数扫描名称、类型、上下限和步长 | R:code:app.py,code:src/frames/form.py,code:src/utils/load.py,code:src/strategy_catalog.py | A:策略键下的name、type、min、max、step | S:顶层键顺序直接决定侧栏列表，EtfMomentum居首，Ma、MaCross之后是TurtleTrading。表单扫描范围不替代各自定义回测页面的默认参数。
 
 ===/<repository>/src/datahub/===
 __init__.py[CD5T]: F:提供 DataHub 请求模型、路由、标准化、Provider、缓存和服务组装的包级导入面 | R:code:src/datahub/bootstrap.py,code:src/datahub/service.py,code:src/datahub/models.py,code:src/datahub/realtime.py,code:src/datahub/storage.py | A:DataRequest,DataResult,DataKind,MarketDataService,RealtimeDataService,create_repository_service | S:包级导入不构造服务或连接。只读 Repository 场景使用专门工厂。
@@ -344,11 +275,11 @@ backtest_result.py[CU6T]: F:统一持久化回测页面的成功返回帧会话�
 form.py[EU4T]: F:将策略整数参数配置渲染为最小值与最大值输入表单，返回提交状态和扫描网格 | R:code:src/config/strategy.yaml | A:params_selector_ui | S:网格使用range，最大值不包含在内；非整数类型参数当前被忽略。
 holding_actions.py[EU7S]: F:把持仓表点击映射到止损设置或清仓确认对话框，保存规则和操作反馈 | R:code:src/datahub/account_assets.py,code:src/datahub/holding_risk.py,code:src/trading/liquidation.py | A:select_holding_action、configure_stop、confirm_liquidation | S:止损线由最新快照事务校验且只能上移。只有获配置许可且身份匹配的测试账户可直接提交仿真卖单；其他账户仅记录手动计划，确认委托不代表已成交。
 risk.py[EU5S]: F:渲染共享风控侧栏，以预设和逐项覆盖生成RiskConfig，支持页面键前缀隔离 | R:code:src/risk/config.py | A:risk_control_ui | S:启用开关默认关闭；单标的权重上限输入0时回退预设值，其余比例0按规则关闭语义保留。
-sidebar.py[EU5T]: F:收集证券、区间、复权、Tushare连接和Backtrader资金及佣金参数，返回统一参数模型 | R:code:src/utils/schemas.py | A:market_data_source_ui、market_data_selector_ui、backtrader_selector_ui | S:Token以密码输入呈现并默认读取环境；行情日期转为年月日字符串，回测日期保留日期对象。
+sidebar.py[EU5T]: F:用中文侧栏表单收集行情源、复权、证券周期、日期及回测资金和佣金参数 | R:code:src/utils/schemas.py | A:market_data_source_ui,market_data_selector_ui,backtrader_selector_ui | S:Tushare令牌从环境变量取默认值且以密码框输入。行情日期转八位年月日字符串，回测日期仍为日期对象。
 strategy_calendar.py[CU6S]: F:展示回测日历、所选周期收益、账户市值、持仓权重和成交明细 | R:code:src/frames/strategy_template.py,code:src/utils/backtest_common.py | A:render_strategy_calendar,_choose_date,_snapshot,_table | S:只开放有净值记录的日期，月年视图使用期末及前一期末净值。目标取截至选定日最后快照，逐日实持仅匹配当日，历史缺失不借用未来数据。
 strategy_management.py[EU6M]: F:管理策略资料与每周计划日，按策略账本展示持仓估值、调仓批次及实际成交 | R:code:src/trading/strategy_management.py,code:src/datahub/bootstrap.py | A:render_strategy_management | S:计划日期只是展示，不触发交易。日线估值缓存五分钟且查询服务在缓存函数内关闭；北京时间16点前取前一自然日，历史回放不越过账本日期。
-strategy_pages.py[EU7L]: F:编排小市值、螺旋、双轮、自由现金流、微盘、量稳、46因子与指数择时的研究页 | R:code:src/frames/backtest_result.py,code:src/frames/strategy_template.py,code:src/utils/research_strategy_backtest.py,code:src/utils/mysterious_spiral_backtest.py | A:render_small_cap_page,render_mysterious_spiral_page,render_free_cash_flow_page,render_intraday_all_factor_page,render_index_timing_page | S:各页使用共同仪表盘。自由现金流约束账户按方案筛持仓，增强持仓与微盘信号只传匹配变体，指数按所选区间和主策略取仓位。会话回测帧在编辑和重跑失败时保留。
-strategy_template.py[EU7L]: F:统一渲染策略总览、标的池、多基准收益与动态回撤、持仓日历及扩展明细 | R:code:src/charts/comparison.py,code:src/frames/summary.py,code:src/frames/strategy_calendar.py,code:src/charts/results.py | A:StrategyTemplateConfig,render_strategy_dashboard,extract_hero_metrics,rebase_cumulative_returns_pct,compute_window_drawdowns_pct | S:按策略键隔离控件，基准变更后更新曲线开关。短窗口从起点重算净值和回撤，全期优先归档回撤并按日期补缺失基准。绩效表默认置首，编辑器结果返回调用页。
+strategy_pages.py[EU7L]: F:编排小市值、螺旋、双轮、自由现金流、微盘、量稳、46因子和指数择时研究页面，展示小市值模拟盘盈亏和最近归档时间 | R:code:src/frames/backtest_result.py,code:src/frames/strategy_template.py,code:src/utils/small_cap_results.py,code:src/utils/small_cap_live.py,code:src/utils/research_strategy_backtest.py | A:render_small_cap_page,_render_small_cap_profit,_render_small_cap_comparison,render_free_cash_flow_page,render_intraday_all_factor_page,render_index_timing_page | S:小市值默认V3全市场，跨版本比较只取v31_panel同批归档。V5盈亏视图打开时每60秒局部重读本地净值，手动刷新也不触发后台对账。归档时间来自最新记录，缺档和对账异常分别提示。
+strategy_template.py[EU7L]: F:渲染策略绩效总览、标的池编辑器、多基准收益与回撤、调仓日历和可定制列格式的明细表 | R:code:src/charts/comparison.py,code:src/frames/summary.py,code:src/frames/strategy_calendar.py,code:src/charts/results.py | A:StrategyTemplateConfig,render_strategy_dashboard,extract_hero_metrics,rebase_cumulative_returns_pct,compute_window_drawdowns_pct | S:按配置键隔离控件。仅全区间可指定首笔交易前净值以纳入首日费用，短窗口按首个有效值归零并重算回撤。全期优先使用归档回撤，缺失基准可从净值按日期补齐。
 summary.py[EU5S]: F:兼容多种绩效字段并渲染收益、回撤、夏普、卡玛和策略评分摘要卡片 | R:code:src/strategy_evaluation.py | A:render_performance_summary、render_summary_from_metric_row、cumulative_return_from_frame | S:兼容字段return与dd按百分数转小数；回撤统一显示负值，非有限数显示N/A。评分等级只接受统一评价模块的既定等级。
 
 ===/<repository>/src/risk/===
@@ -433,28 +364,28 @@ schemas.py[CC5T]: F:声明行情来源、单证券日期请求、Backtrader资�
 small_cap_backtest.py[AA7L]: F:编排小市值页面与多版本面板回测，汇总分期和年度收益并导出目标、冻结名单诊断与组合对照 | R:code:src/utils/small_cap_panel.py,code:src/strategy/small_cap.py,code:src/execution_targets.py,code:src/atomic_file.py | A:run_small_cap_v4_timing_research,run_small_cap_v5_shenwan_research,run_small_cap_v3_1_vol_low_research,export_small_cap_panel_targets,blend_sleeve_returns | S:V5 和 V3.1 共享选股缓存键，含放量低位开关与窗口等参数。目标优先用盘前权重，缺失时回退普通目标；主报告批次与目标导出并非同一事务。
 small_cap_execution_timing.py[AA7L]: F:对相同 V5 S1 和 S4 目标分别按竞价与首分钟价格回放，计算季调混合组合并发布对照和审计 | R:code:src/trading/replay.py,code:src/utils/small_cap_backtest.py,code:src/atomic_file.py | A:load_auction_execution_prices,load_0930_execution_prices,run_small_cap_v5_execution_timing_research | S:竞价取最后有效 open；09:30 按精确日期证券对匹配，量额均正才用均价，否则取非零收盘或开盘，再按分舍入。子回放先于汇总发布。
 small_cap_fundamentals.py[KD7M]: F:按严格公告日事件回放构建全 A 日频 PIT 财务质量与自由现金流矩阵、历史中信一级行业矩阵及红利全收益序列 | R:code:src/datahub/duckdb_frames.py,code:src/utils/industry_history.py,code:src/utils/small_cap_panel.py | A:SmallCapV5FundamentalData,build_pit_fundamental_panels,load_small_cap_v5_fundamental_data | S:每条财报可见日期取 max(ann_date, f_ann_date)，逐事件回放禁止修订报回填至初版公告日；历史中信行业仅在 in_date/out_date 变更节点调用 build_industry_matrix 后前向填充，缺史与冲突保持 NaN 不借当前行业回填；仅只读消费本地 DuckDB 缓存。
-small_cap_live.py[AB7L]: F:实现 Small Cap V5 双引擎日线续补、合并权重生成、调仓会话、盘尾清理、快照导出与历史策略 ID 迁移 | R:code:src/utils/small_cap_panel.py,code:src/utils/small_cap_backtest.py,code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/atomic_file.py | A:sync_v5_daily_data,generate_v5_blend50_daily_signal,write_v5_signal_artifacts,execute_v5_rebalance_session,cleanup_v5_unfilled_orders,prepare_v5_daily_pipeline | S:面板截至信号日，核心源滞后则阻断；S1 与 S4 在跨季首日重置 50/50。过期报价与对账阻断在会话窗口内刷新再续跑，保留原委托身份，未知或拒绝即停止。对账持续失败返回差异与重试次数。历史身份迁移幂等更新账本及已有 state.json。
+small_cap_live.py[AB7L]: F:实现小市值V5面板续补、双引擎目标生成、调仓与清理、快照、身份迁移及模拟盘盈亏读取 | R:code:src/utils/small_cap_panel.py,code:src/utils/small_cap_backtest.py,code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/atomic_file.py | A:load_v5_daily_profit,generate_v5_blend50_daily_signal,write_v5_signal_artifacts,execute_v5_rebalance_session,cleanup_v5_unfilled_orders,prepare_v5_daily_pipeline | S:盈亏只取默认模拟账户及兼容策略ID，按交易日保留最后一条，首笔对初始资金，跨期查信号日。可用的最新写入时间转上海时区存入archive_updated_at属性。面板源滞后阻断信号，重试沿用原委托身份，历史迁移幂等。
 small_cap_panel.py[KA7L]: F:加载全 A 日频、指数、微盘择时与 V5 基本面面板，预计算风控、V3.1 放量低位分与选股并执行五份错峰回测 | R:code:src/strategy/small_cap.py,code:src/strategy/micro_cap_timing_plus.py,code:src/utils/small_cap_fundamentals.py,code:src/utils/micro_cap_data.py,code:src/datahub/bootstrap.py | A:SmallCapV3MarketData,SmallCapV3PanelResult,load_small_cap_v3_market_data,compute_market_risk_table,precompute_small_cap_v3_selection,run_small_cap_v3_panel_backtest | S:选股、V3.1 放量低位分、风控、恐慌、微盘择时与红利 MA20 均严格读 T-1 收盘；precompute_small_cap_v3_selection 支持 include_next_day 且结果暴露 final_state 供次日因果信号复用；14:54 止盈在日频以 high/close 代理。
+small_cap_results.py[PD5T]: F:读取小市值V3、V4、V5和V3.1对比研究面板，统一旧策略名并组织绩效、曲线、配置和相关明细 | R:code:src/utils/small_cap_backtest.py,code:src/utils/backtest_common.py,code:src/strategy_evaluation.py | A:SmallCapPanelFrames,load_small_cap_panel_results | S:V3沿用原读取器，其他版本以对比绩效表为入口。缺净值时按每日收益复利生成，缺回撤时以1为初始峰值。回放仅作为独立明细，不与面板收益拼接。
 turnover_stability_backtest.py[AA7L]: F:共享量稳缓存装配、因子及组合研究、参数网格和结果报告发布规则 | R:code:src/atomic_file.py,code:src/datahub/config.py,code:src/strategy/turnover_stability.py,code:src/utils/free_cash_flow_data.py,code:src/utils/datahub_client.py | A:load_market_panels,load_index_weights,calculate_turnover_stability,write_turnover_stability_results,TurnoverStabilityResult.report_tables,TurnoverStabilityResult.export_metadata | S:复用free_cash_flow_data.industry_asof与load_daily_table无重复实现，指数成分取数经resolve_tushare_token解析凭证。writer经atomic_file_batch末尾提交主指标与summary.json，不删旧可选CSV，非内核事务；网格用净值比且无成本。
 turtle_backtest.py[AA6M]: F:共享海龟参数、行情准备、单标的策略回测和权益成交指标图表的导出与加载 | R:code:src/atomic_file.py,code:src/strategy/turtle_trading.py,code:src/utils/backtest_common.py,code:src/strategy_evaluation.py,code:src/utils/schemas.py | A:TurtleBacktestConfig,TurtleFrames,run_turtle_strategy,load_turtle_results,run_turtle_backtest,run_configured_turtle_backtest | S:默认允空且一股为单位，非现金多头配置。save_outputs兼容三参并经atomic_file_batch末尾提交权益与指标CSV。缺权益或成交返None，空权益抛ValueError；空或无评分指标由权益重建，兼容空成交CSV。
 
 ===/<repository>/docs/strategies/etf_momentum/===
-RESEARCH.md[SA4T]: F:解释ETF跨资产池、风险调整动量、正信号归一分配和独立回测局限 | R:code:src/strategy/etf_momentum.py,code:docs/strategies/etf_momentum/全天候动量轮动ETF策略.txt | A:资产选择、因子、权重与基准 | S:所有动量均不为正时持有现金。
+RESEARCH.md[SA4T]: F:介绍三类ETF资产池、风险调整动量、目标权重与独立回测的局限 | R:code:src/strategy/etf_momentum.py | A:资产选择、20日动量与波动率、调仓、数据与回测、风险 | S:仅正信号参与归一分配，全部非正时持现金。文中回测未单独建模滑点。
 全天候动量轮动ETF策略.txt[SA3S]: F:保存ETF动量参考文章中的跨资产、风险调整动量、正分配和回测价格近似 | R:code:docs/strategies/etf_momentum/RESEARCH.md | A:研究原文与策略设计依据 | S:原文用次日收盘近似执行价格。
 
 ===/<repository>/docs/strategies/free_cash_flow/===
-README.md[SA5S]: F:记录增强自由现金流研报本地复现的样本筛选、因子、财务假设、基准和结果局限 | R:code:src/strategy/free_cash_flow.py,code:scripts/fetch_free_cash_flow_data.py,code:examples/free_cash_flow.py,code:docs/strategies/free_cash_flow/account_experiment.md | A:运行、研报方法、复现对比和输出 | S:旧回测的首次公告日可能对应后续修订数，不能视为严格时点结果。
-account_experiment.md[SA5T]: F:记录自由现金流账户回测的整手成交、约束、行业历史覆盖、财务版本及输出对照 | R:code:examples/free_cash_flow_account.py,code:scripts/fetch_citic_industry_history.py,code:src/utils/commission.py | A:对照规则、历史行业矩阵、模拟成交产物 | S:历史行业匹配采用左闭右开区间并保留缺失；期初信号建仓文件是历史模拟。
+README.md[SA5S]: F:记录增强自由现金流研报复现的选样、三因子合成、加权和基准对比，区分账户实验各输出目录 | R:code:src/strategy/free_cash_flow.py,code:scripts/fetch_free_cash_flow_data.py,code:examples/free_cash_flow.py,code:docs/strategies/free_cash_flow/account_experiment.md | A:研报方法、实现假设、复现结果、输出文件 | S:原复现可能把后续更正数回填到首次公告日，账户截面过滤亦不能还原供应商已覆盖的历史版本。
+account_experiment.md[SA5T]: F:记录自由现金流20万元账户的整手交易模拟、行业约束、排名缓冲与回测对照 | R:code:examples/free_cash_flow_account.py,code:scripts/fetch_citic_industry_history.py | A:实验命令、整手约束、行业历史验证、整手修正后结果 | S:统一按100股整数倍先卖后买。约束容量不足保留现金，行业缺失归未知。逐股查询与逐行业结果一致仍有早年覆盖缺口。
 
 ===/<repository>/docs/strategies/index_timing_replication/===
 README.md[SA5T]: F:说明沪深300的MA与RSRS固定研报复现、发表后对照、可追溯输入、产物和自定义回测交互 | R:code:examples/index_timing_replication.py,code:src/index_timing.py,code:src/frames/strategy_pages.py,code:src/utils/research_strategy_backtest.py | A:四条规则与固定窗口、成交口径、归档产物、清除自定义结果 | S:固定MA列名与自定义列名不同但公式共用；早期缺开盘用收盘，区间首日不计前窗隔夜收益；清除不删固定档案与缓存。
 
 ===/<repository>/docs/strategies/intraday_factors/===
-README.md[SA6T]: F:索引46因子研究产物并说明研报与本地分钟、竞价数据之间的偏差 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py,code:src/datahub/local_minute_repository.py,code:docs/strategies/intraday_factors/execution_20261116.md | A:研报来源、2026-11-24归档、2026-11-10价格抽样 | S:月度权重快照加31天仅近似可见时点。分钟末标签及复权从有限样本推断，包含15:00。模型连续份额和前收折算不证明券商整手成交。
-auction_tick_data.md[SD5T]: F:规定集合竞价CSV及历史日分区缓存的字段、整理校验和来源审计口径 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:19列数据说明、日分区命名与整理命令 | S:min/max是价格上下限而非阶段极值；盘口数量存在小数不可取整；日历齐全不证明逐股完整，不以覆盖绕过来源冲突。
-execution_20261116.md[SO4T]: F:归档46因子组合的历史整数股回放、单期模拟和QMT只读联通证据 | R:code:src/trading/replay.py,code:docs/trading/README.md | A:历史模拟结果、单期模拟、重现命令、验证限制 | S:历史归档路径可能不在当前检出；只读联通和模拟成交均不证明券商实际成交。
-refresh_20261030.md[SA4S]: F:记录截止2026-10-30的46因子刷新、模拟净值与下一交易日48只目标 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py | A:数据对齐、策略规则、回测结果、最近名单、审计与复现 | S:旧因子通过硬链接复用，不是独立备份。月度权重快照延迟是近似；adjusted_shares属于模型份额。
-refresh_20261123.md[SA4T]: F:记录因子和估值输入补至11月23日后的47只历史目标及单期纸盘模拟 | R:code:scripts/refresh_intraday_factors.py,code:docs/trading/strategies.md | A:信号与执行日、回测验证、重现命令 | S:目标归属11月20日信号、11月23日执行，11月25日不能作为自动下单目标；独立建仓模拟未发送券商订单。
+README.md[SA6T]: F:索引广发高频价量46因子研究、历史刷新与价格对照样本 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py,code:src/datahub/local_minute_repository.py,code:docs/strategies/intraday_factors/execution_20261116.md | A:历史产物、刷新命令、价格口径抽样 | S:20261124链接为历史路径。月度快照滞后31天仅近似可见性，不复权抽样不证明分钟边界一致，连续股数与执行层整手持仓口径不同。
+auction_tick_data.md[SD5T]: F:说明集合竞价Tick日分区CSV的字段、历史缓存整理与日历核验 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:输入与输出、历史缓存、目录索引 | S:历史目录名保留parquet但日文件可为DuckDB。min和max是涨跌限价，部分数量有小数，不可取整或把缺失报价当零。
+execution_20261116.md[SO4T]: F:记录46因子公共持仓的历史回放、单期模拟、只读核验和重现限制 | R:code:examples/intraday_execution.py,code:docs/trading/README.md | A:历史模拟结果、单期模拟、验证、重现 | S:整手回放与连续份额研究口径不同，历史目标已经过期。只读检查未验证真实下单和撤单。
+refresh_20261130.md[SA4T]: F:记录中证500高频价量46因子截至11月30日的缓存重算、周信号、调仓回测、审计和复算命令 | R:code:examples/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:数据更新与重算、信号与时点、回测与审计、从已刷新因子复算 | S:11月27日信号按31天滞后取9月30日快照，训练末次退出为11月23日。11月30日仅在开盘模拟连续股数调仓。
 
 ===/<repository>/docs/strategies/leading_rotation/===
 RESEARCH.md[SA3M]: F:阐述龙头轮动的R研究流程、正动量筛选、风险调整加权与双基准比较 | R:code:docs/strategies/leading_rotation/README_PYTHON.md | A:N/K/L研究参数、指标解释、结果归档步骤 | S:滞后一日权重仅用于研究，不代表实盘无滑点。
@@ -476,7 +407,7 @@ data.md[SD6T]: F:列出双轮行业ETF原始数据、正反向因子、周频配
 review.md[SA6S]: F:审查双轮行业ETF报告歧义、数据代理、DTW失效、费用差异和热度研究证据 | R:code:docs/strategies/sector_rotation_dual/data.md,code:src/strategy/sector_rotation_dual/dtw.py,code:src/strategy/sector_rotation_dual/heat.py | A:取舍清单、实测差距、敏感性与后续核对项 | S:G12按公式取加号，默认DTW有效周为零；热榜短样本与静态成分不能证原报告复现，项目佣金与旧千一不可直比。
 
 ===/<repository>/docs/strategies/small_cap/===
-README.md[SB6S]: F:汇集 Small Cap 多版本研究、V5.1 执行对照及模拟盘操作，并说明策略外持仓列表口径 | R:code:examples/small_cap.py,code:scripts/small_cap_v5_daily.py,code:docs/strategies/small_cap/V5.1_EXECUTION_TIMING_RESEARCH.md | A:版本命名、面板研究、每日自动化、holdings、执行时序、冒烟回测 | S:holdings 与 plan.non_strategy_holdings 只扣除当前策略；reconciliation.unallocated_positions 扣除账户全部已知策略，两者不可混用。
+README.md[SB6S]: F:汇集小市值各版研究、模拟盘定时对账与盈亏页刷新、策略外持仓解释和执行时序对照 | R:code:examples/small_cap.py,code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5-reconcile.timer,code:docs/strategies/small_cap/V5.1_EXECUTION_TIMING_RESEARCH.md | A:版本命名、面板研究、每日自动化、持仓口径、执行时序、架构检查 | S:工作日15:10及每日16:00调用对账，同日归档更新原记录。盈亏页面只重读本地结果。策略外持仓只扣当前策略，未归属持仓扣除所有已知策略。
 RESEARCH_PLAN.md[SA6S]: F:记录 Small Cap V3 的 9 项实现落点、G0 规格分级假设、G1 数据契约、G2 与 G3 消融成本实证及 G0 至 G4 门槛审计 | R:code:docs/strategies/small_cap/V3_README.md,code:src/strategy/small_cap.py,code:src/utils/small_cap_panel.py | A:9 项实现落点表、G0 规格分级与假设清单、G1 数据契约与因果核验、消融与成本敏感性、G0 至 G4 判定与下一步 | S:本地共同有效区间为 2019-06-25 至 2026-10-23，恐慌层 6.5 年仅 1 次事件 3 个生效日且 2026 年内为负；14:54 止盈为日线代理，多道风控阈值存在拟合痕迹。
 V2_BACKUP.md[SB3T]: F:保存已弃用的 V2 小市值实现与原 V3 规格的 7 项差异对照，供历史追溯 | R:code:docs/strategies/small_cap/V3_README.md | A:账户结构、市值口径、硬性过滤、选股打分、仓位节奏、五道风控与回测能力差异 | S:仅历史对照，不代表现行实现；现行口径以 V3_README.md 为准。
 V3.1_VOL_LOW_FILTER_RESEARCH.md[SA6S]: F:对比放量低位二筛在冻结名单、面板、整手开盘回放和盘尾代理中的表现 | R:code:src/utils/small_cap_backtest.py,code:examples/small_cap.py | A:30留24、逐日衰减、三种执行口径、接入建议 | S:开盘整手对照未计印花税和滑点；现役模拟盘仍用每份30只，不启用二筛。
@@ -502,8 +433,95 @@ small-cap-v5-execute.service[OW5T]: F:定义 Small Cap V5 双引擎 09:31 自动
 small-cap-v5-execute.timer[OW5T]: F:配置工作日北京时间 09:31 触发 Small Cap V5 模拟盘开盘调仓的 systemd 定时器 | R:code:deploy/systemd/small-cap-v5-execute.service | A:OnCalendar(Mon..Fri 09:31 Asia/Shanghai) | S:Persistent 设为 false，避免错过开盘窗口后在异常时间误触发实盘下单。
 small-cap-v5-prepare.service[OW5T]: F:定义 Small Cap V5 双引擎 08:30 盘前增量数据同步与目标权重生成的 systemd 服务 | R:code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5-prepare.timer | A:ExecStart(prepare --account 99021736 --capital 1000000) | S:失败自动 3 分钟后重试，超时 20 分钟；固定 TZ=Asia/Shanghai，非交易日经交易所日历校验后优雅退出 0。
 small-cap-v5-prepare.timer[OW4T]: F:配置工作日北京时间 08:30 触发 Small Cap V5 盘前准备的 systemd 定时器 | R:code:deploy/systemd/small-cap-v5-prepare.service | A:OnCalendar(Mon..Fri 08:30 Asia/Shanghai) | S:Persistent 设为 false，避免非交易时段补跑。
-small-cap-v5-reconcile.service[OW4T]: F:定义 Small Cap V5 双引擎 15:10 盘后最终对账与每日净值归档的 systemd 服务 | R:code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5-reconcile.timer | A:ExecStart(reconcile --account 99021736 --capital 1000000) | S:不启用下单权限，固定 TZ=Asia/Shanghai，仅同步终态、估值并追加 daily_nav_log.csv。
-small-cap-v5-reconcile.timer[OW4T]: F:配置工作日北京时间 15:10 触发 Small Cap V5 盘后对账归档的 systemd 定时器 | R:code:deploy/systemd/small-cap-v5-reconcile.service | A:OnCalendar(Mon..Fri 15:10 Asia/Shanghai) | S:Persistent 设为 false。
+small-cap-v5-reconcile.service[OW4T]: F:定义小市值V5模拟盘盘后对账和净值归档的单次服务 | R:code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5-reconcile.timer | A:ExecStart,WorkingDirectory,TimeoutStartSec | S:沿用模拟账户和100万元初始资金，时区Asia/Shanghai，未启用委托且不跳过日历校验。
+small-cap-v5-reconcile.timer[OW4T]: F:按北京时间工作日15:10及每日16:00触发同一小市值V5模拟盘对账服务 | R:code:deploy/systemd/small-cap-v5-reconcile.service | A:OnCalendar,Unit,Persistent,AccuracySec | S:16:00覆盖周末，是否开市由脚本判断。Persistent为false，调度精度5秒。
 small-cap-v5-resume.service[OW4T]: F:定义 Small Cap V5 盘中推进未完成调仓的 systemd 一次性服务 | R:code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5-resume.timer | A:ExecStart(resume --enable-orders --seconds 300) | S:resume 沿用 execute 的幂等委托与 JSON 报告，固定 TZ=Asia/Shanghai 并以盘中续跑标识桌面通知。
 small-cap-v5-resume.timer[OW4T]: F:配置工作日北京时间 10:00 与 13:30 触发 Small Cap V5 盘中幂等续跑的 systemd 定时器 | R:code:deploy/systemd/small-cap-v5-resume.service | A:OnCalendar(Mon..Fri 10:00/13:30 Asia/Shanghai) | S:Persistent 设为 false。
+
+===/<repository>/output/pdf/===
+small_cap_v5_blend50_20261130_daily.csv[PA3L]: F:归档2019年6月25日至2026年11月30日小市值V5单账户、研究组合与基准的逐日回测对照 | R:- | A:单账户收益与净值、仓位和佣金、双引擎权重、基准收益、择时状态、成交偏差 | S:历史研究与成本估算数据，不能用作模拟盘收盘归档。
+
+===/<repository>/examples/intraday_factors/refresh_20261130/auction_history/===
+factor_summary.csv[PA3T]: F:汇总七个竞价因子的周数、平均秩IC、样本中位数及两端组和基准收益 | R:code:examples/auction_history_research.py | A:factor,weeks,mean_rank_ic,mean_low,mean_high,mean_benchmark | S:隔夜收益比其余因子多一个有效周。
+manifest.json[PD4L]: F:记录截至2026年11月30日的竞价研究日历、快照与数据版本、价格核验和收益定义 | R:code:examples/auction_history_research.py | A:pool_rule,factor_rule,return_rule,limitations,daily_source_versions | S:快照滞后31自然日仅近似发布时间，前收连乘估算除权，未来缺价不参与收益统计。
+universe_snapshots.csv[PD3L]: F:映射竞价研究每个交易日至所用月度成分快照和估计可见日期 | R:code:examples/auction_history_research.py | A:date,snapshot_date,available_date | S:早期没有可用快照的交易日保留空值。
+weekly_research.csv[PA3L]: F:保存竞价因子周信号的进出日期、样本数、秩IC、十分组收益与基准 | R:code:examples/auction_history_research.py | A:signal_date,entry_date,exit_date,factor,rank_ic,benchmark_return | S:信号样本量与可算收益的样本量可能不同。
+
+===/<repository>/examples/intraday_factors/refresh_20261130/===
+audit.json[PO4T]: F:保存11月30日46因子刷新覆盖、训练时点、末次选股复算、费用资金核验与重复记录处理证据 | R:code:scripts/audit_intraday_refresh.py | A:latest_signal,latest_execution,latest_used_snapshot,latest_training_last_exit,duplicate_cleanup | S:11月27日信号使用9月30日快照，训练末次退出为11月23日。
+duplicate_cleanup.csv[PD3T]: F:记录2026年9月21日至24日逐日清除的完全重复行数和规则版本 | R:code:scripts/audit_intraday_refresh.py | A:date,duplicates_removed,policy | S:精确重复行清理不等于合并冲突报价。
+factor_versions.csv[PD3L]: F:按日期和分钟或竞价类别记录每日因子文件的输出指纹、行数与生产方式 | R:code:scripts/refresh_intraday_factors.py | A:date,kind,output_sha256,rows,mode | S:复用和新计算产物均列入清单。
+
+===/<repository>/examples/intraday_factors/refresh_20261130/backtest/===
+directions.csv[PA3M]: F:记录244个周信号日各分钟和竞价因子的正负方向 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date、46个因子列 | S:方向由已结束持有期的滚动秩IC定义。
+latest_holdings.csv[PD3T]: F:保存11月30日回测期末43只证券的估值、调整份额和实际权重 | R:code:src/utils/intraday_all_factor_backtest.py | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:调整份额可为小数，不代表券商可用股数。
+latest_selection.csv[PA3T]: F:列示11月27日入选组合的排名、分数、目标权重和11月30日开盘估值 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date,trade_date,rank,score,target_weight,actual_weight | S:426个候选中入选43只，目标权重与实际权重不同。
+metrics.json[PA4L]: F:汇总截至11月30日46因子周度策略的训练规则、业绩、费用、持仓、数据版本及限制 | R:code:src/utils/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:train,limitations,total_return,final_equity,latest_signal_date,daily_source_versions | S:按最近52个已结束持有期定向，开盘连续股数估算成交，停牌沿用上次估值，未计滑点和印花税。
+nav.csv[PA3L]: F:保存2022年2月至2026年11月周度组合逐交易日资金、持仓数量、调仓标记、策略和基准净值 | R:code:src/utils/intraday_all_factor_backtest.py | A:date,equity,stale_positions,benchmark_nav,nav,relative_nav | S:首日已计费用，相对净值为策略净值除以基准净值。
+trades.csv[PD3L]: F:归档46因子周度研究回测在各交易日的买卖名义金额与佣金 | R:code:src/utils/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:date,symbol,side,notional,fee | S:连续股数回测流水，不能作为券商实成交记录。
+training_windows.csv[PA3L]: F:记录每次周信号各因子的训练窗口、已退出样本数、平均秩IC及方向 | R:code:src/utils/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:signal_date,factor,observations,first_exit,last_exit,direction | S:窗口含52个已退出观察值，退出日不晚于信号日。
+
+===/<repository>/examples/free_cash_flow/etf_overlap_159232_20261116/===
+README.md[SA4T]: F:解释159232与2026年11月2日研究持仓的数量和权重重合度、验证方法及数据来源 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/comparison.json | A:完整披露、前十大、口径与验证 | S:基金半年报全部持仓与三季报前十均为跨日比较，前十无交集不能外推全部持仓。
+comparison.json[PA3T]: F:记录基金与回测组合各自日期、股票交集、权重重合度、来源哈希及计算公式 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/README.md | A:common_stocks,jaccard_all_stocks,sum_min_weights_pct,weight_formula,caveat | S:来源为日内因子回测持仓副本，非同日比较。
+etf_full_holdings_20260630.csv[PD3S]: F:保存159232中报披露的100只指数投资和23只积极投资股票的股数、市值、净值占比 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/README.md | A:group,rank,code,shares,market_value,weight_pct | S:披露占比保留两位小数，未对股票部分重归一。
+etf_top10_20260930.csv[PD3T]: F:列示基金三季末前十大持仓、权重及是否进入回测组合 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/etf_top10_source.json | A:code,name,weight_pct,report_date,in_strategy | S:仅前十大持仓，不能替代全量披露。
+etf_top10_source.json[PD2T]: F:保留指数直通车对159232三季末重仓股查询的原始响应 | R:- | A:fundCode,holdingItems,stockCode,endDt,holdNavRat | S:-
+overlap_full_holdings.csv[PA3T]: F:列示策略与基金中报共有的三只股票及两边权重和日期 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/comparison.json | A:symbol,strategy_weight_pct,etf_weight_pct,strategy_valuation_date,etf_report_date | S:策略估值日为11月2日，基金报告日为6月30日。
+strategy_holdings_20261102.csv[PD3T]: F:保存用于与159232比较的48只回测持仓副本，含调整份额、市值与实际权重 | R:code:examples/free_cash_flow/etf_overlap_159232_20261116/comparison.json | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:实际权重为小数，比较百分比前需乘100。
+
+===/<repository>/examples/intraday_factors/refresh_20261130/factor_research/===
+factor_summary.csv[PA3T]: F:按46个因子汇总有效周数、平均秩IC、样本中位数、低高组及基准收益 | R:code:examples/local_minute_factor_research.py | A:factor,weeks,mean_rank_ic,mean_low,mean_high,mean_benchmark | S:各因子有效周数为296或297，分组收益未扣交易成本。
+manifest.json[PD3L]: F:记录46因子周度研究覆盖范围、分钟股票日数、周度记录数及逐日输入输出哈希 | R:code:examples/local_minute_factor_research.py | A:minute_stock_days,weekly_records,daily_inputs,coverage_sha256,snapshot_sha256,limitations | S:月末成分快照滞后31日仅作近似，未来缺价被排除。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/auction_history/===
+factor_summary.csv[PA3T]: F:汇总截至11月24日的七个集合竞价因子周度秩IC、样本量及高低组收益 | R:code:examples/auction_history_research.py | A:factor,weeks,mean_rank_ic,median_n,mean_low,mean_high | S:各因子有效周数为295或296。
+manifest.json[PD3L]: F:记录竞价研究1427个交易日的日历、股票池、因子和收益口径、原始数据版本及局限 | R:code:examples/auction_history_research.py | A:pool_rule,factor_rule,return_rule,daily_source_versions | S:按T+1到T+6开盘估算收益，未来缺价样本排除。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/===
+audit.json[PO4T]: F:归档11月24日46因子覆盖、信号复算、时点与费用持仓审计 | R:code:scripts/audit_intraday_refresh.py | A:latest_signal,latest_execution,latest_used_snapshot,latest_training_last_exit | S:11月20日信号取9月30日快照，训练期末次退出为11月16日。
+duplicate_cleanup.csv[PD2T]: F:存放11月24日版的重复数据清理输出 | R:- | A:- | S:本版文件只有空行。
+factor_versions.csv[PD3L]: F:记录2021年1月至2026年11月24日逐交易日分钟和竞价因子输出版本 | R:code:scripts/refresh_intraday_factors.py | A:date,kind,output_sha256,rows,mode | S:共2854条记录，其中2852条为复用。
+qmt_readonly.json[PO3T]: F:记录历史QMT只读联通确认、服务版本、持仓和订单状态概要 | R:- | A:checked_at,read_only,dispatches,positions_count,order_statuses | S:本次检查派单数为零。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/backtest/===
+latest_holdings.csv[PD3T]: F:记录11月24日47只研究持仓的调整份额、估值与权重 | R:code:src/utils/intraday_all_factor_backtest.py | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:份额允许小数，不表示整数股成交。
+latest_selection.csv[PA3T]: F:列出11月20日信号选出的47只股票及23日执行的价格和权重 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date,trade_date,rank,score,target_weight,actual_weight | S:可定价标记不保证实际成交。
+metrics.json[PA4L]: F:汇集截至11月24日的46因子回测训练参数、243次调仓绩效和输入版本 | R:code:src/utils/intraday_all_factor_backtest.py | A:train,limitations,latest_signal_date,rebalance_count,total_return,final_equity | S:以连续股数开盘价近似成交，缺价时沿用持仓上次估值，未计冲击、印花税或整手约束。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/factor_research/===
+factor_summary.csv[PA3T]: F:汇总46个日内因子按周测算的秩IC、样本中位数及两端分组与基准的平均收益 | R:code:examples/local_minute_factor_research.py | A:factor,weeks,mean_rank_ic,mean_low,mean_high,mean_benchmark | S:六项因子较其余因子少一个有效周。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/paper/===
+corporate_action_proxies.csv[PD2T]: F:预留历史模拟回放的公司行为代理记录 | R:code:src/trading/replay.py | A:id,account,strategy,day,detail | S:此期仅有表头。
+data_versions.json[PD2T]: F:记录11月23日模拟回放使用的日线来源与版本 | R:code:src/trading/replay.py | A:date,source,frequency,adjust,data_version | S:本次回放使用不复权日线。
+fills.csv[PD3T]: F:保存11月23日历史模拟的47笔成交明细与费用 | R:code:src/trading/replay.py | A:trade_date,trade_id,client_id,quantity,price,fee | S:-
+latest_holdings.csv[PD3T]: F:保存11月23日历史回放后47只股票的数量、可售数、成本、估值与权重 | R:code:src/trading/replay.py | A:symbol,quantity,sellable,cost,market_value,weight | S:当日持仓的可售数量均为零。
+metrics.json[PA3T]: F:记录11月23日一次模拟调仓的资金、收益、费用、挂单和目标版本 | R:code:src/trading/replay.py | A:mode,rebalance_count,total_commission,unresolved_orders,limitations | S:复用保存目标并假设全额成交，非重新训练。
+nav.csv[PA2T]: F:保存11月23日模拟调仓后的现金、权益、持仓数与单日净值 | R:code:src/trading/replay.py | A:date,cash,equity,positions,nav | S:仅一个估值日。
+orders.csv[PD3T]: F:记录11月23日历史回放的模拟买单及成交数量和费用 | R:code:src/trading/replay.py | A:client_id,symbol,quantity,limit_price,status,filled | S:47笔买单均标记已成交。
+rebalances.csv[PD2T]: F:记录单期历史模拟调仓完成状态、数量偏差及缺价情况 | R:code:src/trading/replay.py | A:date,batch_id,status,quantity_deviations,missing_target_prices | S:-
+
+===/<repository>/examples/intraday_factors/refresh_20261124/paper_intraday_20261125/===
+execution.json[PA3T]: F:汇总11月25日本地模拟盘的报价、下单、成交、账实核验和重复执行检查 | R:code:src/trading/paper.py | A:mode,qmt_submissions,target_count,order_statuses,unresolved_order_count | S:仅使用QMT只读行情，47笔成交均在本地模拟。
+fills.csv[PD3T]: F:记录11月25日本地模拟撮合的47笔成交价格、数量和费用 | R:code:src/trading/paper.py | A:trade_date,trade_id,client_id,symbol,price,fee | S:仅为本地模拟记录。
+holdings.csv[PD3T]: F:记录11月25日本地模拟撮合后的47只股票数量和估值 | R:code:src/trading/paper.py | A:symbol,quantity,cost,price,market_value,weight | S:可售数量均为零。
+orders.csv[PD3T]: F:归档11月25日本地模拟的47笔买入委托与成交结果 | R:code:src/trading/paper.py | A:client_id,symbol,limit_price,quantity,status,filled | S:全部模拟成交，未提交到QMT。
+quote_attempts.json[PO2T]: F:记录盘中本地模拟获取报价时的两次时效校验失败 | R:- | A:attempt,checked_at,error | S:记录的是重试前的报价异常。
+quotes.csv[PD3T]: F:列示11月25日盘中本地模拟使用的47只股票的行情时刻、价格、交易单位和目标权重 | R:code:src/trading/market.py | A:symbol,price,timestamp,source,age_seconds,target_weight | S:本批为09:45时段只读报价。
+
+===/<repository>/examples/intraday_factors/refresh_20261124/qmt_simulation_20261125/===
+bridge_preflight.json[PO2T]: F:记录11月25日模拟桥接服务响应检查与探测结果 | R:- | A:responsive,error,valkey_probes,dispatched_orders | S:应用层探测超时，未派单。
+execution.json[PA4M]: F:汇总11月25日QMT模拟盘的信号来源、调仓进度、成交、持仓匹配、未决委托和账本核验 | R:code:src/trading/execution.py | A:mode,signal_date,execution_date,order_statuses,unresolved_order_count,reconciliation | S:使用11月20日信号，原定执行日为11月23日。快照中27笔已成交、20笔已提交未结，不能作为全部完成的证明。
+execution_request.json[PD3T]: F:记录QMT模拟盘执行请求的环境、目标来源指纹、执行日和资金预算 | R:- | A:signal_date,original_execution_date,requested_execution_date,target_count,source_sha256 | S:原执行日11月23日，请求执行日11月25日。
+execution_targets.csv[PD3T]: F:保存QMT模拟盘11月25日执行的47只股票等权目标 | R:- | A:signal_date,trade_date,symbol,target_weight,strategy_id | S:目标保留11月20日信号日期。
+fills.csv[PD3T]: F:归档11月25日QMT模拟盘已收到的27笔成交数量、价格和费用 | R:- | A:symbol,trade_date,trade_id,client_id,quantity,fee | S:未包含仅提交尚未成交的委托。
+holdings.csv[PD3T]: F:保存11月25日QMT模拟策略27只股票的数量、可售份额与成本 | R:- | A:symbol,quantity,sellable,cost | S:快照中可售数量全为零。
+observations.json[PO3T]: F:按时间保存11月25日QMT模拟盘逐轮执行与监听过程中的订单变化 | R:- | A:at,cycle,status,order_count,orders | S:监听时订单总数47并不表示全部成交。
+orders.csv[PD3T]: F:记录11月25日QMT模拟盘47笔买单的数量、限价、回报和成交状态 | R:- | A:client_id,symbol,status,filled,reported,fee | S:27笔成交，20笔仍为已提交状态。
+preflight_restarted.json[PO3T]: F:记录桥接重启后模拟盘预检的资金、委托、对账与续跑状态 | R:- | A:checked_at,bridge_version,broker_positions,broker_orders,reconciliation,resume | S:此预检快照的续跑标志为假。
+quotes_01.csv[PD2T]: F:保存11月25日QMT模拟盘首轮47只目标股的报价及下单单位 | R:- | A:symbol,price,timestamp,buy_min,buy_step,age_seconds | S:09:57首轮采样，最大报价年龄约5.19秒。
+quotes_02.csv[PD2T]: F:记录11月25日QMT模拟盘第二轮47只股票的价格和交易状态 | R:- | A:symbol,price,timestamp,tradable,age_seconds,target_weight | S:09:57后续采样，最大报价年龄约6.01秒。
+quotes_03.csv[PD2T]: F:留存11月25日QMT模拟盘第三轮目标股报价、价格限制和目标权重 | R:- | A:symbol,price,timestamp,upper_limit,lower_limit,target_weight | S:09:58时段报价，最大报价年龄约6.69秒。
+quotes_04.csv[PD2T]: F:记录11月25日QMT模拟盘第四轮47只股票的价格、时间和报价有效状态 | R:- | A:symbol,price,timestamp,tradable,age_seconds,target_weight | S:09:58后续采样，最大报价年龄约7.01秒。
 

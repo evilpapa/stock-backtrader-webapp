@@ -19,7 +19,7 @@ from src.utils.research_strategy_backtest import (
     TurnoverStabilityFrames,
 )
 from src.utils.rotation_backtest import RotationFrames
-from src.utils.small_cap_backtest import SmallCapFrames
+from src.utils.small_cap_live import DEFAULT_SIM_ACCOUNT_ID, LEGACY_STRATEGY_IDS, STRATEGY_ID, load_v5_daily_profit
 from src.utils.turtle_backtest import TurtleFrames
 
 
@@ -28,7 +28,6 @@ PAGES = [
     (app, "render_rotation_page(ROTATION_SPECS['LeadingRotation'])", "rotation", RotationFrames, "LeadingRotation"),
     (app, "render_rotation_page(ROTATION_SPECS['SectorRotation'])", "rotation", RotationFrames, "SectorRotation"),
     (app, "render_turtle_page()", "turtle", TurtleFrames, "turtle"),
-    (strategy_pages, "render_small_cap_page()", "small_cap", SmallCapFrames, "small_cap"),
     (strategy_pages, "render_mysterious_spiral_page()", "mysterious_spiral", MysteriousSpiralFrames, "mysterious_spiral"),
     (strategy_pages, "render_sector_rotation_dual_page()", "sector_rotation_dual", SectorRotationDualFrames, "sector_rotation_dual"),
     (strategy_pages, "render_free_cash_flow_page()", "free_cash_flow", FreeCashFlowFrames, "free_cash_flow"),
@@ -73,6 +72,45 @@ def new_page(module, expression):
     return AppTest.from_string(f"from {module.__name__} import *\n{expression}\n")
 
 
+def test_small_cap_daily_profit_view(tmp_path, monkeypatch):
+    monkeypatch.setattr(strategy_pages, "load_v5_daily_profit", lambda: load_v5_daily_profit(tmp_path))
+    load = Mock(return_value=None)
+    monkeypatch.setattr(strategy_pages, "load_small_cap_panel_results", load)
+    page = new_page(strategy_pages, "render_small_cap_page()").run(timeout=10)
+    page.segmented_control(key="small_cap_view").set_value("V5 模拟盘盈亏").run()
+    assert not page.exception and "暂无" in page.info[0].value
+    assert any("16:00" in caption.value for caption in page.sidebar.caption)
+    rows = pd.DataFrame({
+        "trade_date": ["2026-12-09", "2026-12-07", "2026-12-10", "2026-12-10", "2026-12-11"],
+        "account_id": [DEFAULT_SIM_ACCOUNT_ID] * 4 + ["other"],
+        "strategy_id": [STRATEGY_ID, LEGACY_STRATEGY_IDS[0], STRATEGY_ID, STRATEGY_ID, STRATEGY_ID],
+        "equity": [1010000, 1001000, 1000000, 999900, 900000],
+        "reconciliation_ok": [False, True, True, True, True],
+        "unresolved_count": [0, 0, 0, 1, 0],
+    })
+    rows["nav"] = rows.equity / 1000000
+    (tmp_path / "signal_20261209.json").write_text('{"signal_date":"2026-12-08"}')
+    rows.to_csv(tmp_path / "daily_nav_log.csv", index=False, encoding="utf-8-sig")
+    page.button(key="small_cap_profit_refresh").click().run()
+    assert not page.exception
+    assert "2026-12-08" in page.info[0].value
+    assert [metric.value for metric in page.metric] == ["-10,100.00", "-1.00%", "-100.00", "999,900.00"]
+    table = page.dataframe[0].value
+    assert table["盈亏（元）"].tolist() == [-10100, 9000, 1000]
+    assert table["计算区间"].tolist() == ["单日", "自 2026-12-07 收盘", "自启动"]
+    assert table["对账状态"].tolist() == ["委托未决", "对账异常", "已对账"]
+    rows.loc[3, ["updated_at", "equity", "nav", "unresolved_count"]] = [
+        "2026-12-10T08:00:04+00:00", 1002000, 1.002, 0,
+    ]
+    rows.to_csv(tmp_path / "daily_nav_log.csv", index=False, encoding="utf-8-sig")
+    page.run()
+    assert not page.exception and not page.error
+    assert any("2026-12-10 16:00:04" in caption.value for caption in page.caption)
+    assert page.metric[0].value == "-8,000.00"
+    assert page.dataframe[0].value["交易日"].tolist() == ["2026-12-10", "2026-12-09", "2026-12-07"]
+    load.assert_called_once_with(strategy_pages.SMALL_CAP_OUTPUT_DIR / "v3_panel")
+
+
 def run_button(page):
     return next(button for button in page.button if "回测" in button.label and "运行" in button.label)
 
@@ -113,8 +151,7 @@ def page_case(request, monkeypatch):
     load = Mock(return_value=saved)
     run = Mock(return_value=successful)
     monkeypatch.setattr(module, f"load_{service}_results", load)
-    runner_name = "run_small_cap_page_backtest" if service == "small_cap" else f"run_{service}_backtest"
-    monkeypatch.setattr(module, runner_name, run)
+    monkeypatch.setattr(module, f"run_{service}_backtest", run)
     return module, expression, result_type, key, load, run
 
 
@@ -296,19 +333,10 @@ def test_date_only_curves_and_null_periods_are_valid_partial_results(monkeypatch
     assert not any(control.key == "turnover_period" for control in page.selectbox)
 
 
-def test_small_cap_snapshot_only_result_is_not_rejected(monkeypatch):
-    result = make_result(SmallCapFrames, "partial")
-    result.metrics.drop(result.metrics.index, inplace=True)
-    result.cumulative.drop(result.cumulative.index, inplace=True)
-    result.universe_snapshot["code"] = ["000001.SZ"]
-    result.universe_snapshot["detail_owner"] = ["partial"]
-    load = Mock(return_value=result)
-    monkeypatch.setattr(strategy_pages, "load_small_cap_results", load)
-    monkeypatch.setattr(strategy_pages, "run_small_cap_page_backtest", Mock(return_value=result))
+def test_small_cap_missing_panel_ignores_custom_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(strategy_pages, "SMALL_CAP_OUTPUT_DIR", tmp_path)
+    (tmp_path / "universe_snapshot.csv").write_text("code\n000001.SZ\n")
     page = new_page(strategy_pages, "render_small_cap_page()").run()
-    run_button(page).click().run()
-    load.return_value = None
-    page.run()
-    assert not page.exception
-    assert any("detail_owner" in table.value for table in page.dataframe)
-    load.assert_called_once()
+    assert not page.exception and not page.error
+    assert "v3_panel" in page.info[0].value and "--mode panel" in page.code[0].value
+    assert not page.dataframe and not page.sidebar.button and not page.sidebar.number_input

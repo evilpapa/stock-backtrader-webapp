@@ -2,10 +2,7 @@
 
 ## 输入与输出
 
-日常数据存放在 `/data3/stock_data/stk_open_auction/YYYYMM/YYYYMMDD.csv`。新增 CSV 可由
-`AuctionTickRepository` 直接读取。`scripts/refresh_intraday_factors.py` 默认从该目录计算新增日因子，
-可用 `--auction-dir` 指定替代目录。日因子仍保存为 Parquet 和元信息 JSON，记录源 CSV 的 SHA-256。
-缺少交易日、日期与文件名不一致或同一证券时间戳存在冲突报价时停止处理。
+日常数据存放在 `data/tick_auction/YYYYMM/YYYYMMDD.csv`。新增 CSV 可由 `AuctionTickRepository` 直接读取。`scripts/refresh_intraday_factors.py` 默认从该目录计算新增日因子，可用 `--auction-dir` 指定替代目录。日因子仍保存为 Parquet 和元信息 JSON，记录源 CSV 的 SHA-256。缺少交易日、日期与文件名不一致或同一证券时间戳存在冲突报价时停止处理。
 
 读取原有 19 列。`security_id` 为字符串；日期、时间和成交笔数为整数；价格、成交量、成交额和盘口数量为 float64，部分日期的数量字段确有小数。`md_time` 保留供应商的整数编码，例如 `91500000` 代表 09:15:00.000。字段 `min`、`max` 是当日价格上下限。成交量单位、价格与前收复权口径依供应商原始口径保留。
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Small Cap V5 (V5_Blend50_QE) 15:10 盘后最终对账与每日净值归档
+Description=Small Cap V5 (V5_Blend50_QE) 模拟盘盘后对账与净值归档
 After=network-online.target
 Wants=network-online.target
 

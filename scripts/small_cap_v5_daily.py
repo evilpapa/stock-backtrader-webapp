@@ -9,7 +9,7 @@
   execute    执行当日目标调仓（需显式 --enable-orders；先卖后买 + 自动报价刷新续跑）
   resume     盘中幂等续跑当日调仓（使用 execute 的执行逻辑及 JSON 格式）
   cleanup    盘尾同步并按需撤销未成交挂单（14:50，防止未决订单阻塞次日推进）
-  reconcile  收盘后估值对账（15:10），或用 --order-evidence 导入已核验的柜台凭证
+  reconcile  收盘后估值对账并更新当日净值归档，或用 --order-evidence 导入已核验的柜台凭证
   holdings   只读列出 QMT 物理账户中不属于当前 Small Cap V5 策略的持仓
   status     只读查看本地钱包、持仓、委托与最新信号状态
 

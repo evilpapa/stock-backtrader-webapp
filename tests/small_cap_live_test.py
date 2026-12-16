@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import json
 from pathlib import Path
+import shlex
 import sqlite3
 import tempfile
 from types import SimpleNamespace
@@ -48,6 +49,27 @@ def desktop_notifications(monkeypatch):
 	calls = []
 	monkeypatch.setattr(daily, "run_command", lambda command, **kwargs: calls.append(command))
 	return calls
+
+
+def test_reconcile_timer_refreshes_simulation_and_skips_closed_days(monkeypatch, tmp_path, capsys):
+	units = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+	timer = (units / "small-cap-v5-reconcile.timer").read_text().splitlines()
+	assert "OnCalendar=Mon..Fri *-*-* 15:10:00 Asia/Shanghai" in timer
+	assert "OnCalendar=*-*-* 16:00:00 Asia/Shanghai" in timer
+	assert "Unit=small-cap-v5-reconcile.service" in timer
+	service = (units / "small-cap-v5-reconcile.service").read_text().splitlines()
+	[command] = [line.removeprefix("ExecStart=") for line in service if line.startswith("ExecStart=")]
+	_, script, *argv = shlex.split(command)
+	assert Path(script).name == "small_cap_v5_daily.py"
+	args = daily.parse_args(argv)
+	assert args.command == "reconcile" and not args.enable_orders and not args.skip_calendar_check
+	assert args.account == daily.DEFAULT_SIM_ACCOUNT_ID and args.strategy == STRATEGY_ID
+	monkeypatch.setattr(daily, "_check_is_trading_day", lambda day: (False, None, day))
+	monkeypatch.setattr(daily, "create_v5_trading_context", lambda **_: pytest.fail("休市日不应连接模拟盘"))
+	assert daily.main([*argv, "--state-dir", str(tmp_path), "--ledger", str(tmp_path / "ledger.sqlite"),
+	                   "--trade-date", "2026-12-12"]) == 0
+	assert json.loads(capsys.readouterr().out)["status"] == "non_trading_day"
+	assert not (tmp_path / "daily_nav_log.csv").exists()
 
 
 @pytest.mark.parametrize(

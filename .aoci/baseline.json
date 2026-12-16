@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-14T02:16:04Z",
+  "updated_at": "2026-12-15T15:13:53Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -197,9 +197,9 @@
     },
     ".gitignore": {
       "role": "index",
-      "sha256": "933d09b74c104378ba27c69ebce700308ae7019ba0436713aca5e092b33f17cd",
-      "size": 2276,
-      "normalized_sha256": "933d09b74c104378ba27c69ebce700308ae7019ba0436713aca5e092b33f17cd"
+      "sha256": "e0141b92698d6280ccece71e9269146e3025f511a94a41ca9a0f556c97532e72",
+      "size": 2305,
+      "normalized_sha256": "e0141b92698d6280ccece71e9269146e3025f511a94a41ca9a0f556c97532e72"
     },
     ".pre-commit-config.yaml": {
       "role": "index",
@@ -250,9 +250,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "9328389fee5bb1c68960f225319a3e79417c964f0b091f2fcab4b57dd4927b09",
-      "size": 169178,
-      "normalized_sha256": "9328389fee5bb1c68960f225319a3e79417c964f0b091f2fcab4b57dd4927b09"
+      "sha256": "63db6741505c06e0ec7fbd12aaa96bb2834f1aacd90170d2d21f32441be751d5",
+      "size": 164432,
+      "normalized_sha256": "63db6741505c06e0ec7fbd12aaa96bb2834f1aacd90170d2d21f32441be751d5"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -268,9 +268,9 @@
     },
     "app.py": {
       "role": "index",
-      "sha256": "0dfe842b8549903bf273230f447f978330ac1367c4c68c623922e991f483a7cd",
-      "size": 25215,
-      "normalized_sha256": "0dfe842b8549903bf273230f447f978330ac1367c4c68c623922e991f483a7cd"
+      "sha256": "87e6094a8b308c4002d5eebfd4dd4b4270fb8663db536a69fe84e693e2770472",
+      "size": 25177,
+      "normalized_sha256": "87e6094a8b308c4002d5eebfd4dd4b4270fb8663db536a69fe84e693e2770472"
     },
     "demo.gif": {
       "role": "index",
@@ -375,15 +375,15 @@
     },
     "deploy/systemd/small-cap-v5-reconcile.service": {
       "role": "index",
-      "sha256": "98eb412eee4e6a07bc6f0c6bd6ac0c6f5aa39d99603570d7b6a5cd73ef8261da",
-      "size": 576,
-      "normalized_sha256": "98eb412eee4e6a07bc6f0c6bd6ac0c6f5aa39d99603570d7b6a5cd73ef8261da"
+      "sha256": "62cdfee76d05fc7146f848de94f13c1fe78a9a7b6df6d085e5d68f5f2a72e9fc",
+      "size": 567,
+      "normalized_sha256": "62cdfee76d05fc7146f848de94f13c1fe78a9a7b6df6d085e5d68f5f2a72e9fc"
     },
     "deploy/systemd/small-cap-v5-reconcile.timer": {
       "role": "index",
-      "sha256": "7c3189e7e20ba4a4551647c61198388bfacd885371e68cb902a74599f0da552b",
-      "size": 271,
-      "normalized_sha256": "7c3189e7e20ba4a4551647c61198388bfacd885371e68cb902a74599f0da552b"
+      "sha256": "f659259dd8414fdfab0eab80628fd6c1871653175ae4bab32c970a4722db6438",
+      "size": 310,
+      "normalized_sha256": "f659259dd8414fdfab0eab80628fd6c1871653175ae4bab32c970a4722db6438"
     },
     "deploy/systemd/small-cap-v5-resume.service": {
       "role": "index",
@@ -618,9 +618,9 @@
     },
     "docs/strategies/etf_momentum/RESEARCH.md": {
       "role": "index",
-      "sha256": "83bc9bc2be2fb56b5b65f4f23a6852a33d1e6ada35580d557920158519d1dc06",
-      "size": 2696,
-      "normalized_sha256": "83bc9bc2be2fb56b5b65f4f23a6852a33d1e6ada35580d557920158519d1dc06"
+      "sha256": "b3ba08e3e3b300178939df668b2816a9b7ec3b6958739bee743a0d52a0a8a941",
+      "size": 2496,
+      "normalized_sha256": "b3ba08e3e3b300178939df668b2816a9b7ec3b6958739bee743a0d52a0a8a941"
     },
     "docs/strategies/etf_momentum/全天候动量轮动ETF策略.txt": {
       "role": "index",
@@ -630,15 +630,15 @@
     },
     "docs/strategies/free_cash_flow/README.md": {
       "role": "index",
-      "sha256": "d7b6f0eb3b53f763360acbec8e96eaaf462613a363c466d773a648f581588c55",
-      "size": 11116,
-      "normalized_sha256": "d7b6f0eb3b53f763360acbec8e96eaaf462613a363c466d773a648f581588c55"
+      "sha256": "8a54b8407bf3535d07c7bf1c8bff06b2792c1f2258b676c6b7f9849d87fd2175",
+      "size": 10993,
+      "normalized_sha256": "8a54b8407bf3535d07c7bf1c8bff06b2792c1f2258b676c6b7f9849d87fd2175"
     },
     "docs/strategies/free_cash_flow/account_experiment.md": {
       "role": "index",
-      "sha256": "023f04c0bb0b6768bd4d0407705e3d29a5c97510c4ba9df320654531577fd7b0",
-      "size": 10357,
-      "normalized_sha256": "023f04c0bb0b6768bd4d0407705e3d29a5c97510c4ba9df320654531577fd7b0"
+      "sha256": "d1eb1fe6efa7df67d491d9a4493554f0b5fb6282decc47c933de35f6dc396633",
+      "size": 10358,
+      "normalized_sha256": "d1eb1fe6efa7df67d491d9a4493554f0b5fb6282decc47c933de35f6dc396633"
     },
     "docs/strategies/index_timing_replication/README.md": {
       "role": "index",
@@ -648,9 +648,9 @@
     },
     "docs/strategies/intraday_factors/README.md": {
       "role": "index",
-      "sha256": "a5bae1808b98f7992484dcb8a976e606184848baa9c735a27070d4e5c4e5dd97",
-      "size": 2943,
-      "normalized_sha256": "a5bae1808b98f7992484dcb8a976e606184848baa9c735a27070d4e5c4e5dd97"
+      "sha256": "740009aa50a2479898393d1001ab60665883969162deddcaaf7e816fc0f48318",
+      "size": 2904,
+      "normalized_sha256": "740009aa50a2479898393d1001ab60665883969162deddcaaf7e816fc0f48318"
     },
     "docs/strategies/intraday_factors/SESSION_HANDOFF.md": {
       "role": "index",
@@ -660,15 +660,15 @@
     },
     "docs/strategies/intraday_factors/auction_tick_data.md": {
       "role": "index",
-      "sha256": "a16ca5802c2a35c6c531f88d0923af4447bee8cb253e212b15e5a92f6967e533",
-      "size": 2901,
-      "normalized_sha256": "a16ca5802c2a35c6c531f88d0923af4447bee8cb253e212b15e5a92f6967e533"
+      "sha256": "aa41e5fcb62733d3f089d2580cfa4491fe5f246c4af9dfbcf1b43141657f32df",
+      "size": 2882,
+      "normalized_sha256": "aa41e5fcb62733d3f089d2580cfa4491fe5f246c4af9dfbcf1b43141657f32df"
     },
     "docs/strategies/intraday_factors/execution_20261116.md": {
       "role": "index",
-      "sha256": "701fed47808d09e0a1a53800b8eac73fce50a335494ac16a94ab1463d173cae2",
-      "size": 6217,
-      "normalized_sha256": "701fed47808d09e0a1a53800b8eac73fce50a335494ac16a94ab1463d173cae2"
+      "sha256": "358421007ba5f51406dc91df2cf52420d102430c99ffc9771f55872bda4b0bc8",
+      "size": 6175,
+      "normalized_sha256": "358421007ba5f51406dc91df2cf52420d102430c99ffc9771f55872bda4b0bc8"
     },
     "docs/strategies/intraday_factors/refresh_20261030.md": {
       "role": "index",
@@ -681,6 +681,12 @@
       "sha256": "e98dc151c51ce789fe1d93c57cfa4c00d4315aef891808e8d7ef0f5f14ded684",
       "size": 4655,
       "normalized_sha256": "e98dc151c51ce789fe1d93c57cfa4c00d4315aef891808e8d7ef0f5f14ded684"
+    },
+    "docs/strategies/intraday_factors/refresh_20261130.md": {
+      "role": "index",
+      "sha256": "c621c1f671908dc87a63a52c6c8e4a3c2d27159aa7d534914b016fea824d8bc4",
+      "size": 4132,
+      "normalized_sha256": "c621c1f671908dc87a63a52c6c8e4a3c2d27159aa7d534914b016fea824d8bc4"
     },
     "docs/strategies/leading_rotation/README_PYTHON.md": {
       "role": "index",
@@ -768,9 +774,9 @@
     },
     "docs/strategies/small_cap/README.md": {
       "role": "index",
-      "sha256": "87923ecb8c6a56bcd74a4efa34b3eb2fbda8764fa9f8bd41396fe8c6ccdfc844",
-      "size": 10254,
-      "normalized_sha256": "87923ecb8c6a56bcd74a4efa34b3eb2fbda8764fa9f8bd41396fe8c6ccdfc844"
+      "sha256": "49abb1479ce1b53c3bc236461e0c2d4870c8c28aae32b026ad99d6c62023ead8",
+      "size": 10774,
+      "normalized_sha256": "49abb1479ce1b53c3bc236461e0c2d4870c8c28aae32b026ad99d6c62023ead8"
     },
     "docs/strategies/small_cap/RESEARCH_PLAN.md": {
       "role": "index",
@@ -966,21 +972,21 @@
     },
     "examples/etf_momentum/cumulative_returns.csv": {
       "role": "index",
-      "sha256": "57e95d77d6d1ae07ab2695dac01cb3c484c91c2e053aec9ba9ecdb4cacf9ae5b",
-      "size": 112187,
-      "normalized_sha256": "57e95d77d6d1ae07ab2695dac01cb3c484c91c2e053aec9ba9ecdb4cacf9ae5b"
+      "sha256": "3cebba4b79a5ed7e89992933d6a4b5d8f26a506b558b0b53aace114f9fa0d7b4",
+      "size": 30718,
+      "normalized_sha256": "3cebba4b79a5ed7e89992933d6a4b5d8f26a506b558b0b53aace114f9fa0d7b4"
     },
     "examples/etf_momentum/daily_returns.csv": {
       "role": "index",
-      "sha256": "a26523f6ee16c377f56798454a5633ffb2951d8b1d5cab562c9bc758aee0640e",
-      "size": 122695,
-      "normalized_sha256": "a26523f6ee16c377f56798454a5633ffb2951d8b1d5cab562c9bc758aee0640e"
+      "sha256": "1114c8ce35783e111dd587dd27d6185e9e75a48d1608ec6c90433931f516e422",
+      "size": 33221,
+      "normalized_sha256": "1114c8ce35783e111dd587dd27d6185e9e75a48d1608ec6c90433931f516e422"
     },
     "examples/etf_momentum/daily_weights.csv": {
       "role": "index",
-      "sha256": "38ca313a89c81c9c854fd361d9d0369eb22b648b3de06bf49018d8e949f93342",
-      "size": 21459,
-      "normalized_sha256": "38ca313a89c81c9c854fd361d9d0369eb22b648b3de06bf49018d8e949f93342"
+      "sha256": "b5066da09331e242d88357b341ec0a1aad625daf3d66a4f01fc227b938945129",
+      "size": 5785,
+      "normalized_sha256": "b5066da09331e242d88357b341ec0a1aad625daf3d66a4f01fc227b938945129"
     },
     "examples/etf_momentum/daily_weights_plot.png": {
       "role": "index",
@@ -989,9 +995,9 @@
     },
     "examples/etf_momentum/drawdowns.csv": {
       "role": "index",
-      "sha256": "0eb30d99ef4c341c9e6ba26d57230158540692f679e644d9083b6d3bf9786152",
-      "size": 118808,
-      "normalized_sha256": "0eb30d99ef4c341c9e6ba26d57230158540692f679e644d9083b6d3bf9786152"
+      "sha256": "f887cc1a3f2656fbd5a6ffd4b7dae2200a89083e48eedc60efaff9ee8179fa4a",
+      "size": 31060,
+      "normalized_sha256": "f887cc1a3f2656fbd5a6ffd4b7dae2200a89083e48eedc60efaff9ee8179fa4a"
     },
     "examples/etf_momentum/momentum_vs_benchmark.png": {
       "role": "index",
@@ -1005,9 +1011,9 @@
     },
     "examples/etf_momentum/performance_metrics.csv": {
       "role": "index",
-      "sha256": "1b8e8aac092dbc02e17650689bc02c2fd5672e483facb4d664c858694c7f94a1",
-      "size": 867,
-      "normalized_sha256": "1b8e8aac092dbc02e17650689bc02c2fd5672e483facb4d664c858694c7f94a1"
+      "sha256": "ddb3958174249e43f4fd0c5a5978c31a3ca831069104098ef536d05dbd01b7f5",
+      "size": 862,
+      "normalized_sha256": "ddb3958174249e43f4fd0c5a5978c31a3ca831069104098ef536d05dbd01b7f5"
     },
     "examples/etf_momentum/risk_events.csv": {
       "role": "index",
@@ -1044,6 +1050,48 @@
       "sha256": "801ebe9398e24b81a7ca51736f462cdc379dc2f735e8cd2c467d9fac87d882e2",
       "size": 297180,
       "normalized_sha256": "801ebe9398e24b81a7ca51736f462cdc379dc2f735e8cd2c467d9fac87d882e2"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/README.md": {
+      "role": "index",
+      "sha256": "d1bde16efc9fad6fa38b6afd578f0c4cd956700bbf93631099cc3666e2feb5d8",
+      "size": 3431,
+      "normalized_sha256": "d1bde16efc9fad6fa38b6afd578f0c4cd956700bbf93631099cc3666e2feb5d8"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/comparison.json": {
+      "role": "index",
+      "sha256": "235a57fc86af10abc9ca98d51ba47df6182484a6cf1ce949e5d32b777d0062ef",
+      "size": 1585,
+      "normalized_sha256": "235a57fc86af10abc9ca98d51ba47df6182484a6cf1ce949e5d32b777d0062ef"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/etf_full_holdings_20260630.csv": {
+      "role": "index",
+      "sha256": "b0e4619c4e096d0de6c28a13b967287785104a847f5b7d2288ba02d4be8e70db",
+      "size": 7746,
+      "normalized_sha256": "21f781c85e4ddb10f58b0452ec24d40092be9b27aabd52fe9cfb424de2ca57d8"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/etf_top10_20260930.csv": {
+      "role": "index",
+      "sha256": "03c989ef6a3751c8ae798067abe0541e01e0b57e48baf3488445e0456d2766a9",
+      "size": 478,
+      "normalized_sha256": "8f3d89dc8af2b6e882c2171c2c73c7cfa58c295631728a0a8a4dd0b9b3c69da7"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/etf_top10_source.json": {
+      "role": "index",
+      "sha256": "7f6782add6ad421c282e564cf4d1b65a54ba57a5ef7efaec6a3098fc5b231c11",
+      "size": 2068,
+      "normalized_sha256": "7f6782add6ad421c282e564cf4d1b65a54ba57a5ef7efaec6a3098fc5b231c11"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/overlap_full_holdings.csv": {
+      "role": "index",
+      "sha256": "4faa652af6e262a3163f807d917c29aab9550a851bb9693bd4b8a142e52c8399",
+      "size": 296,
+      "normalized_sha256": "a283e7cfa848b5c2ef4d99c64dfa426cd8e83dac6059007775f39fe6d6940605"
+    },
+    "examples/free_cash_flow/etf_overlap_159232_20261116/strategy_holdings_20261102.csv": {
+      "role": "index",
+      "sha256": "b6272a8e9f9ba477024c9aba281a85295f49364c43b3bbae566eab35a639bb13",
+      "size": 4489,
+      "normalized_sha256": "b6272a8e9f9ba477024c9aba281a85295f49364c43b3bbae566eab35a639bb13"
     },
     "examples/free_cash_flow/group_annual_returns.csv": {
       "role": "index",
@@ -1100,9 +1148,9 @@
     },
     "examples/intraday_execution.py": {
       "role": "index",
-      "sha256": "8bd809ae496b2f50bb5f721a8be1f22e789ba97773f15ae80d63d2a02a9552a6",
-      "size": 9672,
-      "normalized_sha256": "8bd809ae496b2f50bb5f721a8be1f22e789ba97773f15ae80d63d2a02a9552a6"
+      "sha256": "08efa95960e12ce8a692a3456a431a99a296bd3f5b76bb0bc0a6a8ec701a2519",
+      "size": 9531,
+      "normalized_sha256": "08efa95960e12ce8a692a3456a431a99a296bd3f5b76bb0bc0a6a8ec701a2519"
     },
     "examples/intraday_factors.py": {
       "role": "index",
@@ -1485,6 +1533,102 @@
       "sha256": "103b13b3554c3e3bf410672b10ab55ad13ad610ed78d5b5db85b357012732713",
       "size": 5185,
       "normalized_sha256": "103b13b3554c3e3bf410672b10ab55ad13ad610ed78d5b5db85b357012732713"
+    },
+    "examples/intraday_factors/refresh_20261130/auction_history/factor_summary.csv": {
+      "role": "index",
+      "sha256": "cbe8095e6c3615c41e314784284b049a7d98e9bef90fda78aa2625d4e09f28fd",
+      "size": 851,
+      "normalized_sha256": "cbe8095e6c3615c41e314784284b049a7d98e9bef90fda78aa2625d4e09f28fd"
+    },
+    "examples/intraday_factors/refresh_20261130/auction_history/manifest.json": {
+      "role": "index",
+      "sha256": "040e937dda50633795380c8c4f4f74799dcf0c18a5bc02e1a285aafcd7bcdd72",
+      "size": 379407,
+      "normalized_sha256": "040e937dda50633795380c8c4f4f74799dcf0c18a5bc02e1a285aafcd7bcdd72"
+    },
+    "examples/intraday_factors/refresh_20261130/auction_history/universe_snapshots.csv": {
+      "role": "index",
+      "sha256": "ef0c7370a721ff2e283d24cc5814a67ac98ad11c619b55ef3c1fe7e6fad93a99",
+      "size": 46857,
+      "normalized_sha256": "ef0c7370a721ff2e283d24cc5814a67ac98ad11c619b55ef3c1fe7e6fad93a99"
+    },
+    "examples/intraday_factors/refresh_20261130/auction_history/weekly_research.csv": {
+      "role": "index",
+      "sha256": "9883d303de491eaf5631f24e932a1f05365d2a2493f5405ea5b362306f04510e",
+      "size": 699798,
+      "normalized_sha256": "9883d303de491eaf5631f24e932a1f05365d2a2493f5405ea5b362306f04510e"
+    },
+    "examples/intraday_factors/refresh_20261130/audit.json": {
+      "role": "index",
+      "sha256": "40483fced8975d3f29527b36ade3edb16f5696163dfc603f726da8404363ea20",
+      "size": 1543,
+      "normalized_sha256": "40483fced8975d3f29527b36ade3edb16f5696163dfc603f726da8404363ea20"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/directions.csv": {
+      "role": "index",
+      "sha256": "65ed67f308322ba855235d2af27399f7f22d26b86bbb23a4c928f4a63846f3ce",
+      "size": 33665,
+      "normalized_sha256": "65ed67f308322ba855235d2af27399f7f22d26b86bbb23a4c928f4a63846f3ce"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/latest_holdings.csv": {
+      "role": "index",
+      "sha256": "d82854cc65ce4e93c82537ad48055fc42ee89d0cc482152313b219c4d054b905",
+      "size": 4010,
+      "normalized_sha256": "d82854cc65ce4e93c82537ad48055fc42ee89d0cc482152313b219c4d054b905"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/latest_selection.csv": {
+      "role": "index",
+      "sha256": "3595350c670d4f6d3094f89a76b9628780fa6a5e750bfc5311c6580b9ab46146",
+      "size": 6507,
+      "normalized_sha256": "3595350c670d4f6d3094f89a76b9628780fa6a5e750bfc5311c6580b9ab46146"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/metrics.json": {
+      "role": "index",
+      "sha256": "fdcaaf6dc2287a4fee6ca30d85879f586c4f1eb258fe8540e3c161aaab99ad77",
+      "size": 180175,
+      "normalized_sha256": "fdcaaf6dc2287a4fee6ca30d85879f586c4f1eb258fe8540e3c161aaab99ad77"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/nav.csv": {
+      "role": "index",
+      "sha256": "0b357ccf4cc2e4dbf327a06a6c692f0b47732c8e4142a4fb4878805a315adf9a",
+      "size": 166496,
+      "normalized_sha256": "0b357ccf4cc2e4dbf327a06a6c692f0b47732c8e4142a4fb4878805a315adf9a"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/trades.csv": {
+      "role": "index",
+      "sha256": "7f6c1746a415e0ca8a4c1241bb749acb7e23a410b1091142e8989b50180e0fdb",
+      "size": 870712,
+      "normalized_sha256": "7f6c1746a415e0ca8a4c1241bb749acb7e23a410b1091142e8989b50180e0fdb"
+    },
+    "examples/intraday_factors/refresh_20261130/backtest/training_windows.csv": {
+      "role": "index",
+      "sha256": "afbdd3d7213c6c7d304a7a8442e69d43e9eefe0ef8568295bbc060e885d841e6",
+      "size": 826801,
+      "normalized_sha256": "afbdd3d7213c6c7d304a7a8442e69d43e9eefe0ef8568295bbc060e885d841e6"
+    },
+    "examples/intraday_factors/refresh_20261130/duplicate_cleanup.csv": {
+      "role": "index",
+      "sha256": "c8811818265a3e2351b7b9f52f1b48354017f416b764184cd2156ea843ad0bbe",
+      "size": 171,
+      "normalized_sha256": "c8811818265a3e2351b7b9f52f1b48354017f416b764184cd2156ea843ad0bbe"
+    },
+    "examples/intraday_factors/refresh_20261130/factor_research/factor_summary.csv": {
+      "role": "index",
+      "sha256": "3de3b71aeb4c9e45fd2214f00837bec3c43ffa1f0d3b8c49f0620dd76d45b108",
+      "size": 5240,
+      "normalized_sha256": "3de3b71aeb4c9e45fd2214f00837bec3c43ffa1f0d3b8c49f0620dd76d45b108"
+    },
+    "examples/intraday_factors/refresh_20261130/factor_research/manifest.json": {
+      "role": "index",
+      "sha256": "16674b7bef4be19701ef8dd5ddb6f31a56dadd257557d9a35de1b78482ea5401",
+      "size": 313995,
+      "normalized_sha256": "16674b7bef4be19701ef8dd5ddb6f31a56dadd257557d9a35de1b78482ea5401"
+    },
+    "examples/intraday_factors/refresh_20261130/factor_versions.csv": {
+      "role": "index",
+      "sha256": "4dd309805f8dc6eee728c1f9a1b74e68b3530e7cb8d20f42473d609e88b160da",
+      "size": 265509,
+      "normalized_sha256": "4dd309805f8dc6eee728c1f9a1b74e68b3530e7cb8d20f42473d609e88b160da"
     },
     "examples/leading_rotation.py": {
       "role": "index",
@@ -2080,6 +2224,12 @@
       "size": 83,
       "normalized_sha256": "5083ba55846e5d0dd4f1bad735f962480a4db453640ad5a661ea4c70f246253f"
     },
+    "output/pdf/small_cap_v5_blend50_20261130_daily.csv": {
+      "role": "index",
+      "sha256": "a6f5303b65eb7cc6bd175b90579d2080375acd5a803a9b87ec5bb2dcd1b9e1a4",
+      "size": 649311,
+      "normalized_sha256": "a6f5303b65eb7cc6bd175b90579d2080375acd5a803a9b87ec5bb2dcd1b9e1a4"
+    },
     "pyproject.toml": {
       "role": "index",
       "sha256": "f2a17cf3e7211642a9588599dd6c0cfecc2bcde028b3ac82fbf16f83ee311c83",
@@ -2310,9 +2460,9 @@
     },
     "scripts/small_cap_v5_daily.py": {
       "role": "index",
-      "sha256": "1e2cb08ddba22c4f39712b29b75dcea7b69ad393ac315224113446ec9b1e9d31",
-      "size": 24764,
-      "normalized_sha256": "1e2cb08ddba22c4f39712b29b75dcea7b69ad393ac315224113446ec9b1e9d31"
+      "sha256": "827a6b82c641a39b6dfea23413ca83d5b1a15da0c9c88e84439f28c903df8cdf",
+      "size": 24780,
+      "normalized_sha256": "827a6b82c641a39b6dfea23413ca83d5b1a15da0c9c88e84439f28c903df8cdf"
     },
     "scripts/sync_qmt_minute.py": {
       "role": "index",
@@ -2410,9 +2560,9 @@
     },
     "src/config/strategy.yaml": {
       "role": "index",
-      "sha256": "ddebf00a724cb653f004097c36f73118ad68f01ae897b26eebd05ad6e3c998e1",
+      "sha256": "ff6ef1454ecf847272472ebe142b2f4301adcde9f70779d0f7f544b185335995",
       "size": 3531,
-      "normalized_sha256": "ddebf00a724cb653f004097c36f73118ad68f01ae897b26eebd05ad6e3c998e1"
+      "normalized_sha256": "ff6ef1454ecf847272472ebe142b2f4301adcde9f70779d0f7f544b185335995"
     },
     "src/constants.py": {
       "role": "index",
@@ -2668,9 +2818,9 @@
     },
     "src/frames/sidebar.py": {
       "role": "index",
-      "sha256": "7dfeea4022da5e36280bebccc60c16ba75c6be081cc3ef570b7f5e0114965ac6",
-      "size": 2423,
-      "normalized_sha256": "7dfeea4022da5e36280bebccc60c16ba75c6be081cc3ef570b7f5e0114965ac6"
+      "sha256": "083d43171302588f00adf280d08990876b8b63170c8406fc41630ddad75f8326",
+      "size": 2429,
+      "normalized_sha256": "083d43171302588f00adf280d08990876b8b63170c8406fc41630ddad75f8326"
     },
     "src/frames/strategy_calendar.py": {
       "role": "index",
@@ -2686,15 +2836,15 @@
     },
     "src/frames/strategy_pages.py": {
       "role": "index",
-      "sha256": "f97ca97e3a61329ef10490f8742a03a6572b134779fdc5c708c49af9e690ac3b",
-      "size": 51249,
-      "normalized_sha256": "f97ca97e3a61329ef10490f8742a03a6572b134779fdc5c708c49af9e690ac3b"
+      "sha256": "67cba0550e9ca6dcba0b6cdc9eb40ed1d893a3c9be3edcc1608d15a068b5d906",
+      "size": 54279,
+      "normalized_sha256": "67cba0550e9ca6dcba0b6cdc9eb40ed1d893a3c9be3edcc1608d15a068b5d906"
     },
     "src/frames/strategy_template.py": {
       "role": "index",
-      "sha256": "629bf86d633d1d8510fb74e41bba547925d55a6a2b0e4bba440bb10b8c84f3f0",
-      "size": 29957,
-      "normalized_sha256": "629bf86d633d1d8510fb74e41bba547925d55a6a2b0e4bba440bb10b8c84f3f0"
+      "sha256": "ad24de28555e8167631f493a058763aeef165067578279b230906944f005b30c",
+      "size": 30523,
+      "normalized_sha256": "ad24de28555e8167631f493a058763aeef165067578279b230906944f005b30c"
     },
     "src/frames/summary.py": {
       "role": "index",
@@ -3172,15 +3322,21 @@
     },
     "src/utils/small_cap_live.py": {
       "role": "index",
-      "sha256": "7ace8fbd9e3608910247f23cb1414c1e1e989df2ebd079d6709544c60076d7c7",
-      "size": 38943,
-      "normalized_sha256": "7ace8fbd9e3608910247f23cb1414c1e1e989df2ebd079d6709544c60076d7c7"
+      "sha256": "2ec90c80e5c0341c1fe667202b145e9a720e1847a9b16eb080ef34ad825f09f5",
+      "size": 41468,
+      "normalized_sha256": "2ec90c80e5c0341c1fe667202b145e9a720e1847a9b16eb080ef34ad825f09f5"
     },
     "src/utils/small_cap_panel.py": {
       "role": "index",
       "sha256": "ee49eea353744b970197be3e8d737ea66f57bfcf6dea7371f086ca868db019cd",
       "size": 44104,
       "normalized_sha256": "ee49eea353744b970197be3e8d737ea66f57bfcf6dea7371f086ca868db019cd"
+    },
+    "src/utils/small_cap_results.py": {
+      "role": "index",
+      "sha256": "291bce18e1658d36cffff099a51c9bcf6cc328ab3a0f0c87bbc0acda10c74ccf",
+      "size": 4270,
+      "normalized_sha256": "291bce18e1658d36cffff099a51c9bcf6cc328ab3a0f0c87bbc0acda10c74ccf"
     },
     "src/utils/turnover_stability_backtest.py": {
       "role": "index",
@@ -3520,9 +3676,9 @@
     },
     "tests/research_result_page_state_test.py": {
       "role": "observe",
-      "sha256": "66b3e26871c5b8abb6d4e54847a442d895b57f21d74243562c56009ca32c16c2",
-      "size": 15320,
-      "normalized_sha256": "66b3e26871c5b8abb6d4e54847a442d895b57f21d74243562c56009ca32c16c2"
+      "sha256": "506a8e60f1209bbf45e6bb6871cc4e624d0815d6b989aa69790b7506850aaa63",
+      "size": 17259,
+      "normalized_sha256": "506a8e60f1209bbf45e6bb6871cc4e624d0815d6b989aa69790b7506850aaa63"
     },
     "tests/research_runner_result_ownership_test.py": {
       "role": "observe",
@@ -3586,9 +3742,15 @@
     },
     "tests/small_cap_live_test.py": {
       "role": "observe",
-      "sha256": "388cf9e4565698c3d0feb75376352cd10238ee4bedd1ee389f0ef22824aa5a58",
-      "size": 34994,
-      "normalized_sha256": "388cf9e4565698c3d0feb75376352cd10238ee4bedd1ee389f0ef22824aa5a58"
+      "sha256": "bfbedcdb8b5912a00da2aa1cc571b6aa69072938645dcb98f90920ab657eaddb",
+      "size": 36408,
+      "normalized_sha256": "bfbedcdb8b5912a00da2aa1cc571b6aa69072938645dcb98f90920ab657eaddb"
+    },
+    "tests/small_cap_results_test.py": {
+      "role": "observe",
+      "sha256": "223fbb96c83e7b5fb0102cd83c9001b722e7a850a0c6a6f45f10d91a85d002e0",
+      "size": 6185,
+      "normalized_sha256": "223fbb96c83e7b5fb0102cd83c9001b722e7a850a0c6a6f45f10d91a85d002e0"
     },
     "tests/small_cap_test.py": {
       "role": "observe",

@@ -281,6 +281,7 @@ class StrategyTemplateConfig:
 	preferred_benchmarks: tuple[str, ...] = ()
 	default_benchmark_count: int = 1
 	frequency: str = "1d"
+	initial_nav: float | None = None  # 全区间首笔交易前的净值；未指定时以首条观测归零
 
 
 def format_asset_display_code(symbol: str) -> str:
@@ -341,8 +342,10 @@ def rebase_cumulative_returns_pct(
 	df: pd.DataFrame,
 	strategy_col: str,
 	benchmark_cols: str | Sequence[str] | None = None,
+	*,
+	initial_nav: float | None = None,
 ) -> pd.DataFrame:
-	"""将净值序列按窗口起点归零并转换为累计收益率（百分数，如 114.0 表示 114.0%）。"""
+	"""用给定的期初净值或首个观测值计算窗口内的累计收益率（百分数）。"""
 	clean = df.reset_index(drop=True)
 	result = pd.DataFrame({"Date": clean["Date"]})
 	benchmarks = _normalize_benchmark_cols(benchmark_cols)
@@ -351,10 +354,10 @@ def rebase_cumulative_returns_pct(
 			continue
 		series = pd.to_numeric(clean[col], errors="coerce")
 		valid = series.dropna()
-		if valid.empty or float(valid.iloc[0]) == 0.0:
+		base = initial_nav if initial_nav is not None else (float(valid.iloc[0]) if not valid.empty else None)
+		if not base:
 			result[col] = pd.Series([float("nan")] * len(clean))
 		else:
-			base = float(valid.iloc[0])
 			result[col] = ((series / base) - 1.0) * 100.0
 	if strategy_col in result.columns:
 		for index, bench in enumerate(benchmarks):
@@ -739,7 +742,10 @@ def _render_return_curve_card(
 			active_pills = [strategy_pill]
 
 		filtered = filter_by_time_range(cumulative, range_key)
-		pct_df = rebase_cumulative_returns_pct(filtered, strategy_col, selected_benchmarks)
+		pct_df = rebase_cumulative_returns_pct(
+			filtered, strategy_col, selected_benchmarks,
+			initial_nav=config.initial_nav if range_key == "全部" else None,
+		)
 
 		series_specs: list[tuple[str, str, str]] = []
 		if strategy_pill in active_pills:
@@ -824,6 +830,7 @@ def _render_details_section(
 	detail_tabs: Sequence[tuple[str, pd.DataFrame | None]],
 	include_metrics_tab: bool,
 	metrics_tab_label: str,
+	detail_column_config: Callable[[str, pd.DataFrame], dict[str, Any]] | None,
 ) -> None:
 	"""渲染持仓权重图、扩展图表与绩效/数据明细标签页。"""
 	if weights is not None and not weights.empty and "Date" in weights.columns:
@@ -861,9 +868,10 @@ def _render_details_section(
 			unsafe_allow_html=True,
 		)
 		tabs = st.tabs([label for label, _ in tabs_data])
-		for tab, (_, frame) in zip(tabs, tabs_data):
+		for tab, (label, frame) in zip(tabs, tabs_data):
 			with tab:
-				st.dataframe(frame, width="stretch")
+				columns = detail_column_config(label, frame) if detail_column_config else None
+				st.dataframe(frame, width="stretch", column_config=columns)
 
 
 def render_strategy_dashboard(
@@ -881,6 +889,7 @@ def render_strategy_dashboard(
 	detail_tabs: Sequence[tuple[str, pd.DataFrame | None]] = (),
 	include_metrics_tab: bool = True,
 	metrics_tab_label: str = "绩效指标",
+	detail_column_config: Callable[[str, pd.DataFrame], dict[str, Any]] | None = None,
 	universe_editor: Callable[[], Any] | None = None,
 	universe_editor_label: str = "编辑标的池",
 	fallback_image: tuple[str, str] | None = None,
@@ -935,5 +944,6 @@ def render_strategy_dashboard(
 		detail_tabs=detail_tabs,
 		include_metrics_tab=include_metrics_tab,
 		metrics_tab_label=metrics_tab_label,
+		detail_column_config=detail_column_config,
 	)
 	return editor_result

@@ -83,7 +83,7 @@ uv run python scripts/small_cap_v5_daily.py holdings --account 99021736
 uv run python scripts/small_cap_v5_daily.py execute --account 99021736 --capital 1000000 --enable-orders --seconds 600 --interval 5
 uv run python scripts/small_cap_v5_daily.py resume --account 99021736 --capital 1000000 --enable-orders --seconds 300 --interval 5
 
-# 盘尾撤未成交挂单（14:50）与盘后对账归档（15:10）
+# 盘尾撤未成交挂单（14:50）与盘后对账归档（15:10 首次归档，16:00 刷新）
 uv run python scripts/small_cap_v5_daily.py cleanup --account 99021736 --capital 1000000 --cancel-unfilled --enable-orders --seconds 180
 uv run python scripts/small_cap_v5_daily.py reconcile --account 99021736 --capital 1000000
 
@@ -99,6 +99,10 @@ uv run python scripts/small_cap_v5_daily.py migrate --account 99021736
 在默认日历校验下，计划和执行使用上一交易日信号。执行、盘尾撤单和盘后对账均保留
 JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表示调仓拒绝或终态有未完成
 订单，`3` 表示仍有未决结果，`4` 表示账户对账失败。
+
+`small-cap-v5-reconcile.timer` 按北京时间在工作日 15:10 和每日 16:00 触发模拟盘对账，交易所休市日自动跳过。同一交易日再次归档时更新 `daily_nav_log.csv` 中的当日记录。此任务不启用下单或撤单，关闭浏览器后仍按计划运行。
+
+Streamlit 的「V5 模拟盘盈亏」页打开时每分钟重读本地归档，也可点击「刷新盘后归档」立即重读。页面显示的归档时间取自最新交易日的 `updated_at`。
 
 盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。
 

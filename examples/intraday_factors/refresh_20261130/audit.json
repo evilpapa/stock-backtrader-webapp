@@ -1,0 +1,51 @@
+{
+  "factor_start": "2021-01-04",
+  "factor_end": "2026-11-30",
+  "latest_signal": "2026-11-27",
+  "minute_dates": 1431,
+  "auction_dates": 1431,
+  "factors": 46,
+  "symbols_union": 968,
+  "monthly_snapshot_count": 72,
+  "latest_snapshot": "20261130",
+  "latest_used_snapshot": "2026-09-30",
+  "latest_execution": "2026-11-30",
+  "latest_candidate_count": 426,
+  "latest_targets": 43,
+  "latest_priced_targets": 43,
+  "latest_holdings": 43,
+  "ic_latest_realized_exit": "2026-11-30",
+  "latest_training_last_exit": "2026-11-23",
+  "future_ic_excluded": true,
+  "training_observations": 52,
+  "latest_scores_independently_recomputed": true,
+  "fee_reconciliation": true,
+  "cash_position_reconciliation": true,
+  "before_2026_overlap_dates": 940,
+  "before_2026_max_equity_difference": 0.0,
+  "duplicate_cleanup": [
+    {
+      "date": "20260921",
+      "duplicates_removed": 89012,
+      "policy": "dedup_exact_rows_v1"
+    },
+    {
+      "date": "20260922",
+      "duplicates_removed": 94468,
+      "policy": "dedup_exact_rows_v1"
+    },
+    {
+      "date": "20260923",
+      "duplicates_removed": 89578,
+      "policy": "dedup_exact_rows_v1"
+    },
+    {
+      "date": "20260924",
+      "duplicates_removed": 87665,
+      "policy": "dedup_exact_rows_v1"
+    }
+  ],
+  "auction_repository_sha256": "ee9e39398667600f32e1283cf2df94393383b9f99ef5275b7d2606c414d64c2a",
+  "metrics_sha256": "fdcaaf6dc2287a4fee6ca30d85879f586c4f1eb258fe8540e3c161aaab99ad77",
+  "coverage_sha256": "fc447d94b99a89e7f4f24240d905714108a1b9810a737ed4c51b9abcbec0450b"
+}

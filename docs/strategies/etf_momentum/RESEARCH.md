@@ -41,7 +41,7 @@
 
 ## 5. 数据与回测实现
 
-Python 版本通过项目内的 QMT API 客户端获取数据：
+通过 QMT 桥接客户端获取数据：
 
 ```python
 from src.utils import DataHubClient, to_upper_ohlcv
@@ -49,8 +49,6 @@ from src.utils import DataHubClient, to_upper_ohlcv
 df = to_upper_ohlcv(DataHubClient().history_ohlcv(ticker, BACKTEST_START, BACKTEST_END))
 df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
 ```
-
-运行前需要确保 QMT 策略 `QMT.py` 正在运行，且 API 能返回标的历史行情。
 
 回测部分使用 Backtrader：
 
@@ -65,5 +63,4 @@ df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
 - 动量策略在市场快速反转时可能出现回撤。
 - 高频调仓会放大交易成本影响。
 - 当前回测未单独建模滑点。
-- 数据可用性取决于 QMT 账户的行情权限与 QMT API 返回结果。
 - 参数如动量窗口、手续费、标的池需要定期复核。

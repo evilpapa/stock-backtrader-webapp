@@ -1,6 +1,11 @@
 # 20 万元账户模拟
 
-运行：先执行 `uv run python -m scripts.fetch_citic_industry_history` 按中信一级行业及 Y/N 状态分批获取成员，然后执行 `uv run python -m examples.free_cash_flow_account`。结果默认写入 `examples/free_cash_flow/account_industry/`，不会连接交易账户或发送委托；原目录 `examples/free_cash_flow/account/` 保留旧结果。
+运行
+
+- 先执行 `uv run python -m scripts.fetch_citic_industry_history` 按中信一级行业及 Y/N 状态分批获取成员
+- 然后执行 `uv run python -m examples.free_cash_flow_account`
+- 结果默认写入 `examples/free_cash_flow/account_industry/`，不会连接交易账户或发送委托；
+- 原目录 `examples/free_cash_flow/account/` 保留旧结果
 
 ## 对照与规则
 

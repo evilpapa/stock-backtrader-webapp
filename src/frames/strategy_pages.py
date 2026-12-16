@@ -53,13 +53,9 @@ from src.utils.research_strategy_backtest import (
 	run_turnover_stability_backtest,
 )
 from src.utils.rotation_backtest import normalize_assets
-from src.utils.small_cap_backtest import (
-	DEFAULT_CODES as SMALL_CAP_DEFAULT_CODES,
-	DEFAULT_OUTPUT_DIR as SMALL_CAP_OUTPUT_DIR,
-	DEFAULT_START_DATE as SMALL_CAP_START_DATE,
-	load_small_cap_results,
-	run_small_cap_page_backtest,
-)
+from src.utils.small_cap_backtest import DEFAULT_OUTPUT_DIR as SMALL_CAP_OUTPUT_DIR
+from src.utils.small_cap_live import load_v5_daily_profit
+from src.utils.small_cap_results import load_small_cap_panel_results
 
 
 def _render_nav_and_drawdown(
@@ -144,129 +140,178 @@ def _items_from_frame(
 
 
 # ---------------------------------------------------------------------------
-# 1. Small Cap V3 小市值选股策略
+# 1. Small Cap 小市值选股策略
 # ---------------------------------------------------------------------------
 
 
+_SMALL_CAP_PANELS = {
+	"V3 全市场": ("v3_panel", "panel --ablation", ()),
+	"V4 微盘择时": ("v4_panel", "v4-research", ("V4_C2_PureMicroTiming_NoMonth",)),
+	"V5 价值增强": ("v5_panel", "v5-research", ("V5_Blend50_QE(S1+S4)", "V5_Blend50_QE(D2+D3)")),
+	"跨版本对比": ("v31_panel", "v31-research", ("V5_Blend50_QE(S1+S4)", "V4_Blend50_QE(V3+C2)", "V3_Base")),
+}
+
+_SMALL_CAP_PERCENT = ("累计收益率", "年化收益率", "最大回撤", "年化波动率")
+
+
+def _small_cap_columns(tab: str, frame: pd.DataFrame) -> dict:
+	"""只格式化显示。V4 回放的 % 列已乘过 100，V5 回放和研究面板保留原始比率。"""
+	labels = {
+		"Date": "日期", "score": "评分", "score_grade": "评级", "grade": "评级", "scenario": "回放场景",
+		"total_ret": "累计收益率", "ann_ret": "年化收益率", "ann_vol": "年化波动率", "mdd": "最大回撤",
+		"sharpe": "夏普比率", "calmar": "卡尔马比率", "rep_cum%": "回放累计收益率",
+		"rep_ann%": "回放年化收益率", "rep_mdd%": "回放最大回撤", "orders": "订单数",
+		"target_exposure": "目标仓位", "actual_exposure": "实际仓位",
+	}
+	ratios = {
+		*_SMALL_CAP_PERCENT, "日均双边换手", "平均实际仓位", "小市值均仓", "红利均仓", "次日胜率", "5日胜率",
+		"target_exposure", "actual_exposure", "total_ret", "ann_ret", "ann_vol", "mdd", "est_net_ann", "est_drag", "avg_pos",
+	}
+	if tab in ("年度收益", "每日收益", "回撤明细"):
+		ratios = set(frame.columns) - {"Date", "年份"}
+	columns = {}
+	for col in frame.columns:
+		if col in ratios or col.startswith("ytd_"):
+			columns[col] = st.column_config.NumberColumn(labels.get(col), format="percent")
+		elif col.endswith("%"):
+			columns[col] = st.column_config.NumberColumn(labels.get(col, col[:-1]), format="%.2f%%")
+		elif col in labels:
+			columns[col] = labels[col]
+	return columns
+
+
+def _render_small_cap_comparison(metrics: pd.DataFrame, names: tuple[str, ...]) -> None:
+	"""仅横比同一研究批次内的版本基线，避免跨区间比较。"""
+	rows = metrics.set_index("策略", drop=False).filter(items=names, axis="index")
+	if len(rows) < 2:
+		return
+	rows = rows.filter(items=["策略", *_SMALL_CAP_PERCENT, "夏普比率", "卡尔马比率", "score", "score_grade"])
+	st.dataframe(rows, hide_index=True, width="stretch", column_config=_small_cap_columns("绩效对比", rows))
+
+
 def render_small_cap_page() -> None:
-	"""渲染 Small Cap V3 小市值五份错峰轮动策略配置、回测触发与结果展示页面。"""
-	st.sidebar.markdown("# Small Cap V3 Config")
-	data_source_params = market_data_source_ui("SmallCap")
-	start_date = st.sidebar.date_input("Small Cap V3 start date", datetime.date.fromisoformat(SMALL_CAP_START_DATE))
-	end_date = st.sidebar.date_input("Small Cap V3 end date", datetime.date.today())
-	initial_cash = st.sidebar.number_input("Small Cap V3 initial cash", min_value=10000.0, value=1_000_000.0, step=100000.0)
-	tranche_count = st.sidebar.number_input("tranche_count (错峰份数)", min_value=1, max_value=10, value=5, step=1)
-	stock_num = st.sidebar.number_input("stock_num (每份持仓数)", min_value=1, max_value=100, value=3, step=1)
-	pool_num = st.sidebar.number_input("pool_num (候选池上限)", min_value=10, max_value=500, value=100, step=10)
-	rebalance_days = st.sidebar.number_input("rebalance_days (调仓间隔)", min_value=1, max_value=60, value=1, step=1)
-	min_cap = st.sidebar.number_input("min_cap (总市值下限/亿)", min_value=0.0, value=5.0, step=1.0)
-	max_cap = st.sidebar.number_input("max_cap (总市值上限/亿)", min_value=10.0, value=5000.0, step=50.0)
-	panic_enabled = st.sidebar.checkbox("启用恐慌层（深跌大阳满仓）", value=True)
-	take_profit_enabled = st.sidebar.checkbox("启用 14:54 逐只止盈", value=True)
-	sector_name = st.sidebar.text_input("sector (全市场板块名)", value="沪深A股")
-	full_universe = st.sidebar.checkbox("使用完整沪深A股股票池（耗时较长）", value=False)
-
-	current_codes = st.session_state.get("_small_cap_codes_normalized") or list(SMALL_CAP_DEFAULT_CODES)
-
-	frames = None
-	if st.sidebar.button("重新运行 Small Cap V3 回测", type="primary", width="stretch"):
-		try:
-			with st.spinner("正在构建股票池快照并运行 Small Cap V3 回测..."):
-				frames = run_small_cap_page_backtest(
-					start_date=start_date.isoformat(),
-					end_date=end_date.isoformat(),
-					initial_cash=float(initial_cash),
-					codes=current_codes,
-					full_universe=bool(full_universe),
-					sector_name=sector_name.strip() or "沪深A股",
-					tranche_count=int(tranche_count),
-					stock_num=int(stock_num),
-					pool_num=int(pool_num),
-					rebalance_days=int(rebalance_days),
-					min_cap=float(min_cap),
-					max_cap=float(max_cap),
-					panic_enabled=bool(panic_enabled),
-					take_profit_enabled=bool(take_profit_enabled),
-					output_dir=SMALL_CAP_OUTPUT_DIR,
-					data_source_params=data_source_params,
-				)
-			st.success(f"Small Cap V3 回测结果已更新: {SMALL_CAP_OUTPUT_DIR}")
-		except Exception as exc:
-			logger.exception("Small Cap V3 backtest failed")
-			st.error(f"Small Cap V3 回测失败: {exc}")
-	frames = render_backtest_result("small_cap_result", partial(load_small_cap_results, SMALL_CAP_OUTPUT_DIR), result=frames)
-
-	if frames is None:
-		st.subheader("Small Cap V3 小市值五份错峰选股策略")
-		edited_codes = st.data_editor(
-			pd.DataFrame({"code": current_codes}),
-			num_rows="dynamic",
-			width="stretch",
-			key="small_cap_codes",
-			disabled=full_universe,
-		)
-		st.session_state["_small_cap_codes_normalized"] = [
-			str(val).strip() for val in edited_codes["code"].dropna().tolist() if str(val).strip()
-		] or list(SMALL_CAP_DEFAULT_CODES)
-		st.info(f"未找到 Small Cap V3 回测结果，请点击左侧按钮运行回测生成 {SMALL_CAP_OUTPUT_DIR} 下的结果文件。")
+	"""展示小市值各版本研究归档和 V5 模拟盘盘后盈亏。"""
+	view = st.segmented_control(
+		"小市值策略", [*_SMALL_CAP_PANELS, "V5 模拟盘盈亏"],
+		default="V3 全市场", required=True, key="small_cap_view", label_visibility="collapsed",
+	)
+	if view == "V5 模拟盘盈亏":
+		st.sidebar.button("刷新盘后归档", key="small_cap_profit_refresh")
+		st.sidebar.caption("北京时间每日 16:00 刷新盘后归档，休市日跳过。此页每分钟自动读取最新归档。")
+		_render_small_cap_profit()
 		return
 
-	summary_row, summary_name = (
-		_select_summary_row(frames.metrics, "策略", ("小市值策略(Small Cap V3)", "小市值策略(Small3)", "小市值策略(Small2)"))
-		if not frames.metrics.empty
-		else (None, "")
-	)
-	if frames.metrics.empty:
-		st.info("当前目录仅包含股票池快照与调仓历史；点击左侧「重新运行 Small Cap V3 回测」可生成完整绩效指标与净值曲线。")
+	folder, mode, preferred = _SMALL_CAP_PANELS[view]
+	directory = SMALL_CAP_OUTPUT_DIR / folder
+	key = f"small_cap_{folder}"
+	frames = render_backtest_result(f"{key}_result", partial(load_small_cap_panel_results, directory))
+	if frames is None:
+		st.info(f"暂无可展示的{view}结果。可用以下命令生成 {directory} 归档。")
+		st.code(f"uv run python examples/small_cap.py --mode {mode}", language="bash")
+		return
 
-	universe_items = _items_from_frame(frames.universe_snapshot, ("code", "symbol"), ("name",)) or [
-		{"symbol": c, "name": ""} for c in current_codes
-	]
+	metrics = frames.metrics
+	meta = frames.manifest
+	nav = frames.cumulative
+	source = [str(directory)]
+	if not nav.empty:
+		source.extend([f"{nav['Date'].iloc[0]} 至 {nav['Date'].iloc[-1]}", f"{len(nav):,} 个交易日"])
+	elif meta.get("start_date") and meta.get("end_date"):
+		source.append(f"{meta['start_date']} 至 {meta['end_date']}")
+	if isinstance(meta.get("initial_cash"), (int, float)):
+		source.append(f"初始资金 {meta['initial_cash']:,.0f} 元")
+	if meta.get("split_date"):
+		source.append(f"样本外起点 {meta['split_date']}")
+	st.caption(" · ".join(source))
+	names = metrics["策略"].tolist()
+	if folder == "v31_panel":
+		_render_small_cap_comparison(metrics, preferred[::-1])
+	if folder == "v5_panel" and preferred[0] not in names:
+		st.caption("本期 V5 绩效表未包含 S1+S4 季调组合。该组合的研究曲线请查看「跨版本对比」。")
+	version = folder.removesuffix("_panel").upper()
+	default = next((name for name in names if name.startswith(f"{version}_")), names[0])
+	main = next((name for name in preferred if name in names), default)
+	if len(names) > 1:
+		main = st.selectbox("主策略", names, index=names.index(main), key=f"{key}_primary")
+	row = metrics.loc[metrics["策略"] == main].iloc[0]
+	if main not in nav.columns:
+		st.warning(f"归档中缺少 {main} 的净值曲线，仅展示已有指标和明细。")
+		nav = pd.DataFrame()
+	description = row.get("说明")
+	if pd.isna(description):
+		description = "主板小市值五份错峰轮动，叠加常规风控、恐慌层与逐只止盈。" if folder == "v3_panel" else ""
 	config = StrategyTemplateConfig(
-		key="small_cap",
-		title="全市场小市值选股 (Small Cap V3)",
-		category="小市值",
-		version="3.0.0",
-		subtitle=(
-			f"主板小市值 {int(tranche_count)} 份错峰轮动，每份精选 {int(stock_num)} 只（总市值 {min_cap:.0f}~{max_cap:.0f} 亿），"
-			f"叠加五道风控、恐慌层与逐只止盈。"
-		),
-		description_md=(
-			f"- **错峰结构**：账户拆分为 **{int(tranche_count)}** 份错峰轮动，每份持仓 **{int(stock_num)}** 只，候选池上限 **{int(pool_num)}**。\n"
-			f"- **市值与过滤**：总市值区间 **{min_cap:.0f} ~ {max_cap:.0f} 亿元**，剔除 ST、停牌、退市及次新。\n"
-			f"- **风险与止盈**：恐慌满仓层（{'已启用' if panic_enabled else '关闭'}）、14:54 逐只止盈（{'已启用' if take_profit_enabled else '关闭'}）。"
-		),
-		universe_items=universe_items,
-		universe_note=f"当前板块范围：**{sector_name.strip() or '沪深A股'}**（{'完整全市场' if full_universe else '自定义样本池'}）。",
-		strategy_col=summary_name or None,
+		key=key, category="小市值", version="V3.1" if folder == "v31_panel" else version,
+		title=main, status="研究回测", subtitle=str(description), strategy_col=main, initial_nav=1.0,
+		preferred_benchmarks=("V4_Blend50_QE(V3+C2)", "V3_Base") if folder == "v31_panel" else ("V3_Base",),
 	)
-	edited_codes = render_strategy_dashboard(
-		config,
-		records=frames.rebalance_history.rename(columns={"调仓日期": "Date"}),
-		metrics=frames.metrics,
-		cumulative=frames.cumulative,
-		drawdown=frames.drawdown,
-		summary_row=summary_row,
+	details = frames.details
+	records = details.get("rebalances")
+	if records is not None:
+		records = records.rename(columns={"调仓日期": "Date"})
+	extra_charts = []
+	risk = details.get("risk")
+	if risk is not None and not risk.empty and {"date", "target_exposure", "actual_exposure"} <= set(risk):
+		exposure = risk[["date", "target_exposure", "actual_exposure"]].copy()
+		exposure.columns = ["Date", "目标仓位", "实际仓位"]
+		title = "目标仓位与实际仓位"
+		extra_charts.append(("风控", title, draw_multi_line(exposure), 300, title))
+	render_strategy_dashboard(
+		config, metrics=metrics, cumulative=nav, drawdown=frames.drawdown, summary_row=row,
+		records=records, extra_charts=extra_charts, metrics_tab_label="绩效对比",
+		detail_column_config=_small_cap_columns,
 		detail_tabs=[
-			("股票池快照", frames.universe_snapshot),
-			("调仓历史", frames.rebalance_history),
-			("每日收益", frames.returns),
-			("累计净值", frames.cumulative),
-			("回撤明细", frames.drawdown),
+			("年度收益", details.get("yearly")), ("样本内外", details.get("split")),
+			("消融实验", details.get("ablation")), ("风控日志", risk), ("调仓历史", details.get("rebalances")),
+			("冻结名单诊断", details.get("frozen")), ("执行回放", details.get("replay")),
+			("组合回放", details.get("blend_replay")), ("每日收益", frames.returns),
+			("累计净值", frames.cumulative), ("回撤明细", frames.drawdown),
 		],
-		universe_editor=lambda: st.data_editor(
-			pd.DataFrame({"code": current_codes}),
-			num_rows="dynamic",
-			width="stretch",
-			key="small_cap_codes",
-			disabled=full_universe,
-		),
-		universe_editor_label="编辑自定义股票代码池",
 	)
-	if edited_codes is not None:
-		st.session_state["_small_cap_codes_normalized"] = [
-			str(val).strip() for val in edited_codes["code"].dropna().tolist() if str(val).strip()
-		] or list(SMALL_CAP_DEFAULT_CODES)
+	if meta:
+		with st.expander("回测配置与数据来源"):
+			st.json(meta)
+
+
+@st.fragment(run_every="60s")
+def _render_small_cap_profit() -> None:
+	"""仅重读本地模拟盘归档，实际对账由后台定时器负责。"""
+	st.subheader("Small Cap V5 模拟盘盈亏")
+	try:
+		history = load_v5_daily_profit()
+	except (OSError, ValueError, KeyError) as exc:
+		st.error(f"无法读取模拟盘净值归档：{exc}")
+		return
+	if history.empty:
+		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏。")
+		return
+	latest = history.iloc[-1]
+	updated_at = history.attrs.pop("archive_updated_at", None)
+	archive_time = f" · 归档于 {updated_at:%Y-%m-%d %H:%M:%S}（北京时间）" if updated_at is not None else ""
+	st.caption(f"截至 {latest.trade_date:%Y-%m-%d} 收盘{archive_time} · 含持仓浮盈亏 · 金额单位为元")
+	if history["status"].ne("已对账").any():
+		st.warning("部分日期存在未决委托或对账异常，相关盈亏为暂估值。")
+	missing = "、".join(filter(None, history.pop("missing_close")))
+	if history["period"].str.endswith("收盘").any():
+		reason = f"缺少 {missing} 的收盘净值" if missing else "归档日期有间隔"
+		st.info(f"{reason}，跨期盈亏的起点见明细中的「计算区间」。")
+	profit, rate, total, equity = st.columns(4)
+	period = "当日" if latest.period == "单日" else latest.period
+	profit.metric(f"{period}盈亏", f"{latest.profit:+,.2f}")
+	rate.metric(f"{period}收益率", f"{latest.return_pct:+.2f}%" if pd.notna(latest.return_pct) else "—")
+	total.metric("累计盈亏", f"{latest.total_profit:+,.2f}")
+	equity.metric("收盘权益", f"{latest.equity:,.2f}")
+	history["trade_date"] = history["trade_date"].dt.strftime("%Y-%m-%d")
+	chart = history[["trade_date", "profit"]].copy()
+	chart.columns = ["交易日", "盈亏（元）"]
+	chart["颜色"] = history["profit"].ge(0).map({True: "#CF4242", False: "#168365"})
+	st.bar_chart(chart, x="交易日", y="盈亏（元）", color="颜色", height=240)
+	history.columns = ["交易日", "计算区间", "盈亏（元）", "收益率", "累计盈亏（元）", "收盘权益（元）", "净值", "对账状态"]
+	st.dataframe(history.iloc[::-1], hide_index=True, width="stretch", column_config={
+		"收益率": st.column_config.NumberColumn(format="%+.2f%%"),
+		"净值": st.column_config.NumberColumn(format="%.6f"),
+		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
+	})
 
 
 # ---------------------------------------------------------------------------
