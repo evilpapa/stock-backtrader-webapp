@@ -14,6 +14,7 @@ from src.frames import (
 	market_data_selector_ui,
 	market_data_source_ui,
 	params_selector_ui,
+	render_attack_husky_page,
 	render_free_cash_flow_page,
 	render_index_timing_page,
 	render_intraday_all_factor_page,
@@ -556,6 +557,7 @@ CUSTOM_STRATEGY_RENDERERS = {
 	"TurnoverStability": render_turnover_stability_page,
 	"IntradayAllFactor": render_intraday_all_factor_page,
 	"IndexTiming": render_index_timing_page,
+	"AttackHusky": render_attack_husky_page,
 }
 
 

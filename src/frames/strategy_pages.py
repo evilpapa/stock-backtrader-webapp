@@ -14,6 +14,12 @@ from src.frames.backtest_result import render_backtest_result
 from src.frames.risk import risk_control_ui
 from src.frames.sidebar import market_data_source_ui
 from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+from src.utils.attack_husky_results import (
+	ATTACK_HUSKY_VIEWS,
+	DEFAULT_OUTPUT_DIR as ATTACK_HUSKY_OUTPUT_DIR,
+	load_attack_husky_panel_results,
+	read_attack_husky_trades,
+)
 from src.utils.logs import logger
 from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_ASSETS as MYSTERIOUS_DEFAULT_ASSETS,
@@ -1137,3 +1143,186 @@ def render_index_timing_page() -> None:
 			("回撤明细", drawdown),
 		],
 	)
+
+
+# ---------------------------------------------------------------------------
+# 9. 进击的哈士奇 (AttackHusky)
+# ---------------------------------------------------------------------------
+
+
+_ATTACK_HUSKY_PERCENT = (
+	"累计收益率", "年化收益率", "最大回撤", "年化波动率", "已平仓胜率", "平均收盘仓位", "年化Alpha", "日均超额",
+)
+
+
+def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
+	"""只格式化展示，保留原始比率精度。"""
+	labels = {
+		"Date": "日期", "score": "评分", "score_grade": "评级", "variant": "方案", "scenario": "情景", "case": "情景",
+		"method": "卖法", "year": "年份", "period": "区间", "peak": "峰值日期", "trough": "谷底日期",
+		"net": "累计收益率", "annual": "年化收益率", "drawdown": "最大回撤", "sharpe": "夏普比率", "calmar": "卡尔马比率",
+		"wins": "已平仓胜率", "exposure": "平均收盘仓位", "alpha": "年化Alpha", "excess": "日均超额", "benchmark": "基准收益",
+		"filled": "成交笔数", "orders": "入选次数", "partial": "部分成交", "overdue": "延期批次", "inventory": "期末余仓",
+		"fees": "总费用", "trimmed": "去尾账面收益", "daily_diff_bp": "日均差(bp)", "mean_bp": "日均差(bp)",
+		"t_stat": "t值", "ci_lo_bp": "95% CI下界(bp)", "ci_hi_bp": "95% CI上界(bp)", "lower_bp": "95% CI下界(bp)",
+		"upper_bp": "95% CI上界(bp)", "entry": "当日新仓", "first_night": "首个隔夜", "other": "旧仓其余",
+		"dec_net": "2026-12收益", "deep_orders": "深低开订单", "hot_rate": "热榜命中率", "overnight": "隔夜均值",
+		"entry_day": "当日收益", "crash": "大亏占比", "settled": "已平仓数", "retention": "隔夜留存",
+		"retained": "隔夜留存", "night_crash": "隔夜大跌占比", "ticket_net": "单笔均收益", "exit_mean": "开盘至回款",
+		"gap": "冻结涨幅", "drift": "竞价漂移", "rebound": "开盘前修复", "still_deep": "开盘仍深低开",
+		"entry_gain": "开盘至收盘", "net_return": "单笔净收益", "pnl": "盈亏(元)", "win_rate": "胜率",
+		"mean_return": "平均净收益", "y2021": "2021", "y2022": "2022", "y2023": "2023", "y2024": "2024",
+		"y2025": "2025", "y2026": "2026",
+	}
+	ratios = {
+		*_ATTACK_HUSKY_PERCENT, "net", "annual", "drawdown", "wins", "exposure", "alpha", "excess", "benchmark",
+		"trimmed", "hot_rate", "overnight", "entry_day", "crash", "retention", "retained", "night_crash",
+		"ticket_net", "exit_mean", "dec_net", "gap", "drift", "rebound", "still_deep", "entry_gain",
+		"net_return", "win_rate", "mean_return", "entry", "first_night", "other", "growth", "worst",
+		"y2021", "y2022", "y2023", "y2024", "y2025", "y2026", "blend", "blend_dd", "random", "random_dd",
+		"daily", "daily_dd", "quotes", "quotes_dd", "depth", "depth_dd", "loss_rate", "coverage",
+	}
+	if tab in ("年度收益", "每日收益", "回撤明细"):
+		ratios = set(frame.columns) - {"Date", "年份"}
+	columns = {}
+	for col in frame.columns:
+		if col in ratios:
+			columns[col] = st.column_config.NumberColumn(labels.get(col), format="percent")
+		elif col in ("期末净值",):
+			columns[col] = st.column_config.NumberColumn(col, format="%.2fx")
+		elif col in ("夏普比率", "卡尔马比率", "sharpe", "calmar", "t_stat", "beta", "auc"):
+			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%.2f")
+		elif col in ("daily_diff_bp", "mean_bp", "ci_lo_bp", "ci_hi_bp", "lower_bp", "upper_bp"):
+			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%+.2f")
+		elif col in labels:
+			columns[col] = labels[col]
+	return columns
+
+
+def _render_attack_husky_comparison(metrics: pd.DataFrame) -> None:
+	"""在跨版本对比视图顶部展示全版本演进里程碑对比表。"""
+	if len(metrics) < 2:
+		return
+	cols = [
+		"策略", "版本", "累计收益率", "期末净值", "年化收益率", "最大回撤",
+		"年化波动率", "夏普比率", "卡尔马比率", "已平仓胜率", "score", "score_grade",
+	]
+	rows = metrics.filter(items=cols)
+	st.dataframe(rows, hide_index=True, width="stretch", column_config=_attack_husky_columns("绩效对比", rows))
+
+
+def render_attack_husky_page() -> None:
+	"""展示进击的哈士奇（Attack Husky）各研究版本的回测指标、曲线与审计明细。"""
+	view = st.segmented_control(
+		"进击的哈士奇策略版本",
+		list(ATTACK_HUSKY_VIEWS),
+		default="跨版本对比",
+		required=True,
+		key="attack_husky_view",
+		label_visibility="collapsed",
+	)
+	spec = ATTACK_HUSKY_VIEWS[view]
+	view_key = spec["key"]
+	key = f"attack_husky_{view_key}"
+	frames = render_backtest_result(
+		f"{key}_result",
+		partial(load_attack_husky_panel_results, ATTACK_HUSKY_OUTPUT_DIR, view_key),
+	)
+	if frames is None:
+		st.info(f"暂无可展示的「{view}」归档结果，请先在仓库根目录生成 {ATTACK_HUSKY_OUTPUT_DIR} 下的研究产物。")
+		st.code(spec["rerun_hint"], language="bash")
+		return
+
+	metrics = frames.metrics
+	meta = frames.metadata
+	nav = frames.cumulative
+	source = [str(meta.get("root", ATTACK_HUSKY_OUTPUT_DIR))]
+	if not nav.empty:
+		source.extend([f"{nav['Date'].iloc[0]} 至 {nav['Date'].iloc[-1]}", f"{len(nav):,} 个交易日"])
+	if isinstance(meta.get("initial_cash"), (int, float)):
+		source.append(f"初始资金 {meta['initial_cash']:,.0f} 元")
+	if meta.get("periods_per_year"):
+		source.append(f"{meta['periods_per_year']} 日年化")
+	st.caption(" · ".join(source))
+	if meta.get("note"):
+		st.caption(str(meta["note"]))
+
+	if view_key == "overview":
+		_render_attack_husky_comparison(metrics)
+
+	names = metrics["策略"].tolist()
+	preferred = spec["preferred"]
+	main = next((name for name in preferred if name in names), names[0])
+	if len(names) > 1:
+		main = st.selectbox("主策略", names, index=names.index(main), key=f"{key}_primary")
+	row = metrics.loc[metrics["策略"] == main].iloc[0]
+	if main not in nav.columns:
+		st.warning(f"归档中缺少 {main} 的净值曲线，仅展示已有指标和明细。")
+		nav = pd.DataFrame()
+	description = row.get("说明")
+	if pd.isna(description):
+		description = ""
+	config = StrategyTemplateConfig(
+		key=key,
+		category="短线竞价反抽",
+		version=str(spec["version"]),
+		title=main,
+		status="研究回测",
+		subtitle=str(description),
+		description_md=str(spec["description"]),
+		universe_title="选股范围",
+		universe_note=(
+			"- **基础范围**：沪深 A 股（00/30/60/688），剔除前日 ST、流通市值后 10%、缺换手与无成交额标的。\n"
+			"- **候选池**：U1 活跃回调池 ∪ U2 放量分歧池 ∪ U3 相对中证 500 超跌池（R2 起扩展池另并入高换手活跃回调股）。\n"
+			"- **盘前竞价资格**：取上海时间 09:24:54/57 有效 L1 虚拟报价；主池限定冻结涨跌幅 ±3%，深低开独立子池筛选跌幅超 3% 且前收 ≥ 2 元标的。"
+		),
+		strategy_col=main,
+		initial_nav=1.0,
+		preferred_benchmarks=tuple(spec["benchmarks"]),
+	)
+	details = frames.details
+	trades = read_attack_husky_trades(frames.trade_paths.get(main))
+	render_strategy_dashboard(
+		config,
+		metrics=metrics,
+		cumulative=nav,
+		drawdown=frames.drawdown,
+		summary_row=row,
+		account=frames.accounts.get(main),
+		trades=trades if not trades.empty else None,
+		metrics_tab_label="绩效对比",
+		detail_column_config=_attack_husky_columns,
+		detail_tabs=[
+			("年度收益", details.get("yearly")),
+			("压力测试", details.get("stress")),
+			("配对检验", details.get("paired")),
+			("回撤归因", details.get("drawdown_attr")),
+			("卖出消融", details.get("exit_ablation")),
+			("融合对照", details.get("r21_full")),
+			("七种卖法对照", details.get("exit_methods")),
+			("卖法回款排名", details.get("exit_ranking")),
+			("买入筛选", details.get("entry_scores")),
+			("深低开修复分解", details.get("gaps")),
+			("限价归因", details.get("limit_attr")),
+			("R10 选股对照", details.get("entry_eval")),
+			("R10 分配对照", details.get("alloc_eval")),
+			("R11 选型评分", details.get("pricing_sel")),
+			("开发阶段对照", details.get("development")),
+			("R16 报价保护", details.get("guard")),
+			("模型质量", details.get("quality")),
+			("12月留出", details.get("december") if details.get("december") is not None else details.get("holdout")),
+			("尾部敏感性", details.get("tail")),
+			("筛选评分", details.get("selection")),
+			("分年对照", details.get("yearly_grid")),
+			("R1 2025 验证", details.get("summary_2025")),
+			("R1 2026 检验", details.get("summary_2026")),
+			("R1 独立年起资", details.get("r1_reference") if details.get("r1_reference") is not None else details.get("candidate_stress")),
+			("披露案例反查", details.get("examples")),
+			("每日收益", frames.returns),
+			("累计净值", frames.cumulative),
+			("回撤明细", frames.drawdown),
+		],
+	)
+	if meta:
+		with st.expander("回测配置与数据来源"):
+			st.json(meta)

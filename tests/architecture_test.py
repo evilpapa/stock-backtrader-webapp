@@ -82,7 +82,7 @@ def test_persisted_backtest_pages_share_session_result_ownership():
         SOURCE_ROOT / "frames" / "strategy_pages.py": {
             "render_small_cap_page", "render_mysterious_spiral_page", "render_sector_rotation_dual_page",
             "render_free_cash_flow_page", "render_micro_cap_timing_page", "render_turnover_stability_page",
-            "render_intraday_all_factor_page",
+            "render_intraday_all_factor_page", "render_attack_husky_page",
         },
     }
     for path, names in consumers.items():

@@ -2,6 +2,7 @@ from .form import params_selector_ui
 from .risk import risk_control_ui
 from .sidebar import backtrader_selector_ui, market_data_selector_ui, market_data_source_ui
 from .strategy_pages import (
+	render_attack_husky_page,
 	render_free_cash_flow_page,
 	render_index_timing_page,
 	render_intraday_all_factor_page,
@@ -27,6 +28,7 @@ __all__ = [
 	"market_data_selector_ui",
 	"market_data_source_ui",
 	"params_selector_ui",
+	"render_attack_husky_page",
 	"render_free_cash_flow_page",
 	"render_index_timing_page",
 	"render_intraday_all_factor_page",

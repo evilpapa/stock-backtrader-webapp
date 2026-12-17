@@ -100,6 +100,10 @@ STRATEGY_CATALOG = {
             "index_timing", "指数择时(MA/RSRS)", "用均线和 RSRS 方法判断指数仓位信号。",
             app_key="IndexTiming",
         ),
+        StrategyDefinition(
+            "attack_husky", "进击的哈士奇", "活跃股集合竞价隔日反抽与 T+1 逐分钟卖出研究（Attack Husky）。",
+            app_key="AttackHusky", app_title="进击的哈士奇(集合竞价反抽)",
+        ),
     )
 }
 

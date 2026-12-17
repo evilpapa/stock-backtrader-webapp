@@ -1,3 +1,140 @@
+AttackHusky:
+
+- name: top_k
+  type: int
+  min: 3
+  max: 12
+  step: 1
+
+- name: limit_buffer_bps
+  type: int
+  min: 50
+  max: 300
+  step: 50
+
+- name: max_weight_pct
+  type: int
+  min: 20
+  max: 50
+  step: 2
+
+
+SmallCap:
+
+- name: stock_num
+  type: int
+  min: 1
+  max: 50
+  step: 1
+
+- name: pool_num
+  type: int
+  min: 20
+  max: 300
+  step: 10
+
+- name: rebalance_days
+  type: int
+  min: 1
+  max: 30
+  step: 1
+
+- name: min_cap
+  type: float
+  min: 1.0
+  max: 50.0
+  step: 1.0
+
+- name: max_cap
+  type: float
+  min: 20.0
+  max: 200.0
+  step: 10.0
+
+MicroCapTimingPlus:
+
+- name: size
+  type: int
+  min: 100
+  max: 600
+  step: 50
+
+- name: min_listed_days
+  type: int
+  min: 30
+  max: 365
+  step: 30
+
+- name: ma_window
+  type: int
+  min: 5
+  max: 60
+  step: 5
+
+- name: bottom_hold_days
+  type: int
+  min: 5
+  max: 40
+  step: 5
+
+- name: top_lock_days
+  type: int
+  min: 3
+  max: 30
+  step: 1
+
+FreeCashFlow:
+
+- name: size
+  type: int
+  min: 20
+  max: 200
+  step: 10
+
+- name: weight_cap
+  type: float
+  min: 0.02
+  max: 0.30
+  step: 0.01
+
+- name: liquidity_keep
+  type: float
+  min: 0.50
+  max: 1.00
+  step: 0.05
+
+- name: quality_keep
+  type: float
+  min: 0.50
+  max: 1.00
+  step: 0.05
+
+- name: ocf_years
+  type: int
+  min: 1
+  max: 8
+  step: 1
+
+IntradayAllFactor:
+
+- name: train_window
+  type: int
+  min: 12
+  max: 104
+  step: 4
+
+- name: top_fraction
+  type: float
+  min: 0.05
+  max: 0.30
+  step: 0.05
+
+- name: smooth_window
+  type: int
+  min: 1
+  max: 20
+  step: 1
+
 EtfMomentum:
 
 - name: momentum_window
@@ -51,38 +188,6 @@ SectorRotation:
   min: 1
   max: 10
   step: 1
-
-SmallCap:
-
-- name: stock_num
-  type: int
-  min: 1
-  max: 50
-  step: 1
-
-- name: pool_num
-  type: int
-  min: 20
-  max: 300
-  step: 10
-
-- name: rebalance_days
-  type: int
-  min: 1
-  max: 30
-  step: 1
-
-- name: min_cap
-  type: float
-  min: 1.0
-  max: 50.0
-  step: 1.0
-
-- name: max_cap
-  type: float
-  min: 20.0
-  max: 200.0
-  step: 10.0
 
 MysteriousSpiral:
 
@@ -148,70 +253,6 @@ SectorRotationDual:
   max: 104
   step: 4
 
-FreeCashFlow:
-
-- name: size
-  type: int
-  min: 20
-  max: 200
-  step: 10
-
-- name: weight_cap
-  type: float
-  min: 0.02
-  max: 0.30
-  step: 0.01
-
-- name: liquidity_keep
-  type: float
-  min: 0.50
-  max: 1.00
-  step: 0.05
-
-- name: quality_keep
-  type: float
-  min: 0.50
-  max: 1.00
-  step: 0.05
-
-- name: ocf_years
-  type: int
-  min: 1
-  max: 8
-  step: 1
-
-MicroCapTimingPlus:
-
-- name: size
-  type: int
-  min: 100
-  max: 600
-  step: 50
-
-- name: min_listed_days
-  type: int
-  min: 30
-  max: 365
-  step: 30
-
-- name: ma_window
-  type: int
-  min: 5
-  max: 60
-  step: 5
-
-- name: bottom_hold_days
-  type: int
-  min: 5
-  max: 40
-  step: 5
-
-- name: top_lock_days
-  type: int
-  min: 3
-  max: 30
-  step: 1
-
 TurnoverStability:
 
 - name: k_window
@@ -243,26 +284,6 @@ TurnoverStability:
   min: 0.05
   max: 0.30
   step: 0.05
-
-IntradayAllFactor:
-
-- name: train_window
-  type: int
-  min: 12
-  max: 104
-  step: 4
-
-- name: top_fraction
-  type: float
-  min: 0.05
-  max: 0.30
-  step: 0.05
-
-- name: smooth_window
-  type: int
-  min: 1
-  max: 20
-  step: 1
 
 IndexTiming:
 
