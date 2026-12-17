@@ -31,7 +31,7 @@ var/
 *.egg
 qb/
 r/
-data/
+data/*
 *.duckdb
 *.duckdb.wal
 
@@ -186,3 +186,4 @@ GOAL.txt
 
 .github/
 !/docs/strategies/small_cap/
+.stfolder/
