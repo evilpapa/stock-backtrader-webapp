@@ -25,7 +25,7 @@ def stock_lot(symbol):
     return 100, 100
 
 
-def live_quotes(service, symbols, now: datetime) -> dict[str, Quote]:
+def live_quotes(service, symbols, now: datetime, *, allow_call_auction: bool = False) -> dict[str, Quote]:
     symbols = tuple(sorted({TickerMapper.normalize(s) for s in symbols}))
     if not symbols:
         return {}
@@ -50,7 +50,14 @@ def live_quotes(service, symbols, now: datetime) -> dict[str, Quote]:
         upper = positive(detail.get("UpStopPrice", 0), "upper exchange limit")
         lower = positive(detail.get("DownStopPrice", 0), "lower exchange limit")
         tick = positive(detail.get("PriceTick", .01), "price tick")
-        price = positive(row.close, "latest price")
+        state = ticks.attrs.get("execution_state", {}).get(row.symbol, {})
+        raw_price = row.close
+        if allow_call_auction and (raw_price is None or pd.isna(raw_price) or float(raw_price) <= 0):
+            bids = state.get("bid_prices") or []
+            asks = state.get("ask_prices") or []
+            if bids and asks and bids[0] == asks[0] and float(bids[0]) > 0:
+                raw_price = float(bids[0])
+        price = positive(raw_price, "latest price")
         if not lower <= price <= upper:
             limit = lower if price < lower else upper
             if not math.isclose(price, limit, rel_tol=0, abs_tol=1e-8):
@@ -61,12 +68,12 @@ def live_quotes(service, symbols, now: datetime) -> dict[str, Quote]:
         stamp = pd.Timestamp(row.datetime)
         if stamp.tzinfo is None:
             raise ValueError("execution quote timezone missing")
-        state = ticks.attrs.get("execution_state", {}).get(row.symbol, {})
         status = state.get("security_status")
         if status is not None and not pd.isna(status):
             # Prefer the current tick's exchange phase to static contract
             # IsTrading, which Big QMT reports False even for active ETFs.
-            tradable = int(status) == 13
+            allowed_statuses = {11, 12, 13} if allow_call_auction else {13}
+            tradable = int(status) in allowed_statuses
         else:
             tradable = detail.get("IsTrading", True)
             if pd.isna(tradable):

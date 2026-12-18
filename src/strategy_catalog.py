@@ -104,6 +104,11 @@ STRATEGY_CATALOG = {
             "attack_husky", "进击的哈士奇", "活跃股集合竞价隔日反抽与 T+1 逐分钟卖出研究（Attack Husky）。",
             app_key="AttackHusky", app_title="进击的哈士奇(集合竞价反抽)",
         ),
+        StrategyDefinition(
+            "attack_husky_k5_ens20_pos345", "进击的哈士奇(K5_ens20_pos345)",
+            "Attack Husky R17-21 低回撤均衡版：双时点竞价量价与深低开确认替补（ind20/pos345），叠加 T+1 10:00 卖出模型与因果涨停锁仓。",
+            "targets",
+        ),
     )
 }
 

@@ -160,7 +160,7 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	assert not page.exception and not page.error
 
 	views = page.segmented_control(key="attack_husky_view")
-	assert views.options == list(ATTACK_HUSKY_VIEWS)
+	assert views.options == [*ATTACK_HUSKY_VIEWS, "模拟盘盈亏"]
 	assert views.value == "跨版本对比"
 	# Cross-version summary table is rendered above the hero dashboard
 	assert page.dataframe[0].value["版本"].tolist() == ["R2-3", "R2-3", "R4-7", "R8-11", "R12-16", "R17-21", "R17-21"]
@@ -203,3 +203,8 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	assert not page.exception and not page.error
 	assert not page.get("echarts_chart")
 	assert "attack_husky_r17_audit" in page.code[0].value
+
+	# 切换到模拟盘盈亏页（无归档时优雅提示）
+	monkeypatch.setattr(strategy_pages, "load_attack_husky_daily_profit", lambda: pd.DataFrame())
+	show("模拟盘盈亏")
+	assert any("暂无模拟盘净值记录" in item.value for item in page.info)

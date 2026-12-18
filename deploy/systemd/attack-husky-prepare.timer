@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 08:35 运行 Attack Husky (K5_ens20_pos345) 盘前准备
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Shanghai
+Persistent=false
+AccuracySec=5s
+Unit=attack-husky-prepare.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Attack Husky (K5_ens20_pos345) 盘前日频同步、冻结模型校验与候选池生成
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/attack_husky_daily.py prepare --account 99021736 --capital 1000000
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=3min

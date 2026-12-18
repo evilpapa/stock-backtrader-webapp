@@ -68,14 +68,16 @@ class ExecutionEngine:
                 self.ledger.update_status(row["client_id"], row["status"], detail=event.detail)
         return len(events)
 
-    def _validate_live(self, quotes, signal_date, trade_date, now):
+    def _validate_live(self, quotes, signal_date, trade_date, now, *, allow_call_auction: bool = False):
         if not self.broker.requires_fresh_quotes:
             return
         local = now.astimezone(SHANGHAI)
         if local.date().isoformat() != trade_date or signal_date is not None and not 0 < (local.date() - datetime.fromisoformat(signal_date).date()).days <= 7:
             raise ValueError("live execution requires today's date and a signal within 7 days")
-        if local.weekday() >= 5 or not (time(9, 30) <= local.time().replace(tzinfo=None) <= time(11, 30) or
-                                        time(13) <= local.time().replace(tzinfo=None) < time(14, 57)):
+        clock = local.time().replace(tzinfo=None)
+        in_continuous = time(9, 30) <= clock <= time(11, 30) or time(13) <= clock < time(14, 57)
+        in_call_auction = allow_call_auction and time(9, 15) <= clock < time(9, 25)
+        if local.weekday() >= 5 or not (in_continuous or in_call_auction):
             raise ValueError("outside continuous trading session")
         for quote in quotes.values():
             age = (local - quote.timestamp.astimezone(SHANGHAI)).total_seconds()
@@ -102,7 +104,8 @@ class ExecutionEngine:
             self.ledger.update_status(request.client_id, "unknown", detail=str(exc))
 
     def submit_order(self, *, client_id: str, symbol: str, side: str, quantity: int,
-                     limit_price: float, quote: Quote, now: datetime):
+                     limit_price: float, quote: Quote, now: datetime,
+                     allow_call_auction: bool = False, allow_concurrent_same_day: bool = False):
         """Strategy-neutral explicit limit order with a caller's durable identity.
 
         Rebalance and explicit orders share reservation, dispatch, fills and cancel.
@@ -132,10 +135,20 @@ class ExecutionEngine:
             raise ValueError("limit price outside exchange limits")
         if side == "buy" and quote.buy_quantity(quantity) != quantity:
             raise ValueError("buy quantity violates exchange lot")
-        if self.ledger.unresolved(self.account_id, self.strategy_id):
-            raise RuntimeError("strategy has unresolved orders; reconcile before another submission")
+        unresolved = self.ledger.unresolved(self.account_id, self.strategy_id)
+        if unresolved:
+            if not allow_concurrent_same_day:
+                raise RuntimeError("strategy has unresolved orders; reconcile before another submission")
+            blocking = [
+                r for r in unresolved
+                if r["trade_date"] != day
+                or r["status"] in {"sending", "unknown"}
+                or (r["symbol"] == symbol and r["side"] == side)
+            ]
+            if blocking:
+                raise RuntimeError("strategy has blocking unresolved orders; reconcile before another submission")
         self.ledger.advance_day(self.account_id, self.strategy_id, day)
-        self._validate_live({symbol: quote}, None, day, now)
+        self._validate_live({symbol: quote}, None, day, now, allow_call_auction=allow_call_auction)
         if hasattr(self.broker, "set_quotes"):
             self.broker.set_quotes({symbol: quote})
         self._dispatch(request)

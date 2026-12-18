@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 14:53 运行 Attack Husky (K5_ens20_pos345) 盘尾撤单清理
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 14:53:00 Asia/Shanghai
+Persistent=false
+AccuracySec=5s
+Unit=attack-husky-cleanup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Attack Husky (K5_ens20_pos345) 09:31-14:50 盘中 sell10 + ml_sell_t2late 因果涨停锁仓卖出（100万基准）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+ExecStart=/usr/bin/uv run --no-sync --with lightgbm==4.6.0 python /data1/stock-backtrader-webapp/scripts/attack_husky_daily.py sell --account 99021736 --capital 1000000 --enable-orders
+TimeoutStartSec=340min

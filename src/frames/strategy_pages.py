@@ -14,6 +14,7 @@ from src.frames.backtest_result import render_backtest_result
 from src.frames.risk import risk_control_ui
 from src.frames.sidebar import market_data_source_ui
 from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+from src.utils.attack_husky_live import load_attack_husky_daily_profit
 from src.utils.attack_husky_results import (
 	ATTACK_HUSKY_VIEWS,
 	DEFAULT_OUTPUT_DIR as ATTACK_HUSKY_OUTPUT_DIR,
@@ -277,6 +278,43 @@ def render_small_cap_page() -> None:
 	if meta:
 		with st.expander("回测配置与数据来源"):
 			st.json(meta)
+
+
+@st.fragment(run_every="60s")
+def _render_attack_husky_profit() -> None:
+	"""仅重读本地模拟盘归档，实际竞价下单、卖出与对账由后台定时器负责。"""
+	st.subheader("Attack Husky (K5_ens20_pos345) 模拟盘盈亏")
+	try:
+		history = load_attack_husky_daily_profit()
+	except (OSError, ValueError, KeyError) as exc:
+		st.error(f"无法读取模拟盘净值归档：{exc}")
+		return
+	if history.empty:
+		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元，运行至 2026-12-31）。")
+		return
+	latest = history.iloc[-1]
+	updated_at = history.attrs.pop("archive_updated_at", None)
+	archive_time = f" · 归档于 {updated_at:%Y-%m-%d %H:%M:%S}（北京时间）" if updated_at is not None else ""
+	st.caption(f"截至 {latest.trade_date:%Y-%m-%d} 收盘{archive_time} · 基准 1,000,000 元 · 含持仓浮盈亏 · 金额单位为元")
+	if history["status"].ne("已对账").any():
+		st.warning("部分日期存在未决委托或对账异常，相关盈亏为暂估值。")
+	profit, rate, total, equity = st.columns(4)
+	period = "当日" if latest.period == "单日" else latest.period
+	profit.metric(f"{period}盈亏", f"{latest.profit:+,.2f}")
+	rate.metric(f"{period}收益率", f"{latest.return_pct:+.2f}%" if pd.notna(latest.return_pct) else "—")
+	total.metric("累计盈亏", f"{latest.total_profit:+,.2f}")
+	equity.metric("收盘权益", f"{latest.equity:,.2f}")
+	history["trade_date"] = history["trade_date"].dt.strftime("%Y-%m-%d")
+	chart = history[["trade_date", "profit"]].copy()
+	chart.columns = ["交易日", "盈亏（元）"]
+	chart["颜色"] = history["profit"].ge(0).map({True: "#CF4242", False: "#168365"})
+	st.bar_chart(chart, x="交易日", y="盈亏（元）", color="颜色", height=240)
+	history.columns = ["交易日", "计算区间", "盈亏（元）", "收益率", "累计盈亏（元）", "收盘权益（元）", "净值", "对账状态"]
+	st.dataframe(history.iloc[::-1], hide_index=True, width="stretch", column_config={
+		"收益率": st.column_config.NumberColumn(format="%+.2f%%"),
+		"净值": st.column_config.NumberColumn(format="%.6f"),
+		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
+	})
 
 
 @st.fragment(run_every="60s")
@@ -1212,15 +1250,20 @@ def _render_attack_husky_comparison(metrics: pd.DataFrame) -> None:
 
 
 def render_attack_husky_page() -> None:
-	"""展示进击的哈士奇（Attack Husky）各研究版本的回测指标、曲线与审计明细。"""
+	"""展示进击的哈士奇（Attack Husky）各研究版本的回测指标、曲线、审计明细与模拟盘盈亏。"""
 	view = st.segmented_control(
 		"进击的哈士奇策略版本",
-		list(ATTACK_HUSKY_VIEWS),
+		[*ATTACK_HUSKY_VIEWS, "模拟盘盈亏"],
 		default="跨版本对比",
 		required=True,
 		key="attack_husky_view",
 		label_visibility="collapsed",
 	)
+	if view == "模拟盘盈亏":
+		st.sidebar.button("刷新盘后归档", key="attack_husky_profit_refresh")
+		st.sidebar.caption("北京时间工作日 15:15 对账、每日 16:05 刷新盘后归档，休市日跳过。此页每分钟自动读取最新归档。")
+		_render_attack_husky_profit()
+		return
 	spec = ATTACK_HUSKY_VIEWS[view]
 	view_key = spec["key"]
 	key = f"attack_husky_{view_key}"
@@ -1326,3 +1369,40 @@ def render_attack_husky_page() -> None:
 	if meta:
 		with st.expander("回测配置与数据来源"):
 			st.json(meta)
+
+
+@st.fragment(run_every="60s")
+def _render_attack_husky_profit() -> None:
+	"""仅重读本地模拟盘归档，实际竞价下单、卖出与对账由后台定时器负责。"""
+	st.subheader("Attack Husky (K5_ens20_pos345) 模拟盘盈亏")
+	try:
+		history = load_attack_husky_daily_profit()
+	except (OSError, ValueError, KeyError) as exc:
+		st.error(f"无法读取模拟盘净值归档：{exc}")
+		return
+	if history.empty:
+		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元，运行至 2026-12-31）。")
+		return
+	latest = history.iloc[-1]
+	updated_at = history.attrs.pop("archive_updated_at", None)
+	archive_time = f" · 归档于 {updated_at:%Y-%m-%d %H:%M:%S}（北京时间）" if updated_at is not None else ""
+	st.caption(f"截至 {latest.trade_date:%Y-%m-%d} 收盘{archive_time} · 基准 1,000,000 元 · 含持仓浮盈亏 · 金额单位为元")
+	if history["status"].ne("已对账").any():
+		st.warning("部分日期存在未决委托或对账异常，相关盈亏为暂估值。")
+	profit, rate, total, equity = st.columns(4)
+	period = "当日" if latest.period == "单日" else latest.period
+	profit.metric(f"{period}盈亏", f"{latest.profit:+,.2f}")
+	rate.metric(f"{period}收益率", f"{latest.return_pct:+.2f}%" if pd.notna(latest.return_pct) else "—")
+	total.metric("累计盈亏", f"{latest.total_profit:+,.2f}")
+	equity.metric("收盘权益", f"{latest.equity:,.2f}")
+	history["trade_date"] = history["trade_date"].dt.strftime("%Y-%m-%d")
+	chart = history[["trade_date", "profit"]].copy()
+	chart.columns = ["交易日", "盈亏（元）"]
+	chart["颜色"] = history["profit"].ge(0).map({True: "#CF4242", False: "#168365"})
+	st.bar_chart(chart, x="交易日", y="盈亏（元）", color="颜色", height=240)
+	history.columns = ["交易日", "计算区间", "盈亏（元）", "收益率", "累计盈亏（元）", "收盘权益（元）", "净值", "对账状态"]
+	st.dataframe(history.iloc[::-1], hide_index=True, width="stretch", column_config={
+		"收益率": st.column_config.NumberColumn(format="%+.2f%%"),
+		"净值": st.column_config.NumberColumn(format="%.6f"),
+		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
+	})

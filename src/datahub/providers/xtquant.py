@@ -176,6 +176,8 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             execution_state[self.ticker_mapper.normalize(symbol)] = {
                 "security_status": row.get(state_field), "status_field": state_field,
                 "bid_prices": row.get("bidPrice", []), "ask_prices": row.get("askPrice", []),
+                "bid_vols": row.get("bidVol", []), "ask_vols": row.get("askVol", []),
+                "last_price": row.get("lastPrice"), "last_close": row.get("lastClose"),
             }
         return DataResult(pd.DataFrame(rows), self.name, DataKind.REALTIME, request.request_id,
                           metadata={"execution_state": execution_state})
