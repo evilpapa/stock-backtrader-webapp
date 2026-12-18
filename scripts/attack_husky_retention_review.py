@@ -12,7 +12,7 @@ from scripts.attack_husky_volume_audit import YEARS, example_rows
 from src.atomic_file import atomic_file_batch
 
 
-def verify(folder, nav):
+def verify(folder, nav, commission_rate=None):
     orders = pd.read_csv(folder / "orders.csv", parse_dates=["date", "entry"])
     picks = pd.read_csv(folder / "picks.csv", parse_dates=["date"])
     buys = orders[orders.side.eq("buy")].merge(picks, on=KEY, validate="one_to_one")
@@ -26,7 +26,11 @@ def verify(folder, nav):
     previous = nav.shift().fillna(1e6)
     batch = np.minimum(previous.nav * 0.5, previous.cash)
     reserved = buys.wanted * buys.limit
-    reserved += (reserved * 0.00027 + 5).where(buys.wanted > 0, 0)
+    if commission_rate is None:
+        reserved += (reserved * 0.00027 + 5).where(buys.wanted > 0, 0)
+    else:
+        transfer = np.where(buys.date < "2022-04-29", 0.00002, 0.00001)
+        reserved += np.where(buys.wanted > 0, np.maximum(reserved * commission_rate, 5) + reserved * transfer, 0)
     assert (reserved <= buys.date.map(batch) * buys.budget_fraction + 1e-6).all()
     assert (reserved.groupby(buys.date).sum() - batch).dropna().max() < 1e-6
     cashflow = orders.gross.where(orders.side.ne("buy"), -orders.gross) - orders.fees

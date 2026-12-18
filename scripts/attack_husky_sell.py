@@ -59,17 +59,20 @@ def schedule(method, qty, quote, close, vwap30, star, forecast=None):
     return target
 
 
-def allocate(target, capacity, star):
+def allocate(target, capacity, star, *, holding=None):
     # Cure a backlog at most up to the volume actually available in this minute.
     used = np.cumsum(capacity)
     complete = used + np.minimum.accumulate(np.minimum(0, target - used))
     fills = np.diff(complete, prepend=0)
     if star:
         # An individual STAR child order and any remaining balance need 200 shares.
+        total = target[-1] if holding is None else holding
         sold = 0
         for i in range(len(target)):
             available = min(target[i] - sold, capacity[i])
-            if available < 200 or 0 < target[-1] - sold - available < 200:
+            if 0 < total - sold - available < 200:
+                available = total - sold - 200
+            if available < 200:
                 available = 0
             fills[i] = available
             sold += available

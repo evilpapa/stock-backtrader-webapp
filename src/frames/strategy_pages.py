@@ -13,28 +13,39 @@ from src.charts import draw_multi_line
 from src.frames.backtest_result import render_backtest_result
 from src.frames.risk import risk_control_ui
 from src.frames.sidebar import market_data_source_ui
-from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+from src.frames.strategy_template import (
+	StrategyTemplateConfig,
+	render_strategy_dashboard,
+)
 from src.utils.attack_husky_live import load_attack_husky_daily_profit
 from src.utils.attack_husky_results import (
 	ATTACK_HUSKY_VIEWS,
-	DEFAULT_OUTPUT_DIR as ATTACK_HUSKY_OUTPUT_DIR,
 	load_attack_husky_panel_results,
 	read_attack_husky_trades,
 )
+from src.utils.attack_husky_results import DEFAULT_OUTPUT_DIR as ATTACK_HUSKY_OUTPUT_DIR
 from src.utils.logs import logger
 from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_ASSETS as MYSTERIOUS_DEFAULT_ASSETS,
-	DEFAULT_END_DATE as MYSTERIOUS_END_DATE,
+)
+from src.utils.mysterious_spiral_backtest import DEFAULT_END_DATE as MYSTERIOUS_END_DATE
+from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_INITIAL_CASH as MYSTERIOUS_INITIAL_CASH,
+)
+from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_OUTPUT_DIR as MYSTERIOUS_OUTPUT_DIR,
+)
+from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_RPS_WINDOW,
-	DEFAULT_START_DATE as MYSTERIOUS_START_DATE,
 	DEFAULT_TD_BONUS,
 	DEFAULT_TD_LOOKBACK,
-	DEFAULT_TOP_N as MYSTERIOUS_TOP_N,
 	load_mysterious_spiral_results,
 	run_mysterious_spiral_backtest,
 )
+from src.utils.mysterious_spiral_backtest import (
+	DEFAULT_START_DATE as MYSTERIOUS_START_DATE,
+)
+from src.utils.mysterious_spiral_backtest import DEFAULT_TOP_N as MYSTERIOUS_TOP_N
 from src.utils.research_strategy_backtest import (
 	DEFAULT_FREE_CASH_FLOW_DIR,
 	DEFAULT_INDEX_TIMING_DIR,
@@ -278,43 +289,6 @@ def render_small_cap_page() -> None:
 	if meta:
 		with st.expander("回测配置与数据来源"):
 			st.json(meta)
-
-
-@st.fragment(run_every="60s")
-def _render_attack_husky_profit() -> None:
-	"""仅重读本地模拟盘归档，实际竞价下单、卖出与对账由后台定时器负责。"""
-	st.subheader("Attack Husky (K5_ens20_pos345) 模拟盘盈亏")
-	try:
-		history = load_attack_husky_daily_profit()
-	except (OSError, ValueError, KeyError) as exc:
-		st.error(f"无法读取模拟盘净值归档：{exc}")
-		return
-	if history.empty:
-		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元，运行至 2026-12-31）。")
-		return
-	latest = history.iloc[-1]
-	updated_at = history.attrs.pop("archive_updated_at", None)
-	archive_time = f" · 归档于 {updated_at:%Y-%m-%d %H:%M:%S}（北京时间）" if updated_at is not None else ""
-	st.caption(f"截至 {latest.trade_date:%Y-%m-%d} 收盘{archive_time} · 基准 1,000,000 元 · 含持仓浮盈亏 · 金额单位为元")
-	if history["status"].ne("已对账").any():
-		st.warning("部分日期存在未决委托或对账异常，相关盈亏为暂估值。")
-	profit, rate, total, equity = st.columns(4)
-	period = "当日" if latest.period == "单日" else latest.period
-	profit.metric(f"{period}盈亏", f"{latest.profit:+,.2f}")
-	rate.metric(f"{period}收益率", f"{latest.return_pct:+.2f}%" if pd.notna(latest.return_pct) else "—")
-	total.metric("累计盈亏", f"{latest.total_profit:+,.2f}")
-	equity.metric("收盘权益", f"{latest.equity:,.2f}")
-	history["trade_date"] = history["trade_date"].dt.strftime("%Y-%m-%d")
-	chart = history[["trade_date", "profit"]].copy()
-	chart.columns = ["交易日", "盈亏（元）"]
-	chart["颜色"] = history["profit"].ge(0).map({True: "#CF4242", False: "#168365"})
-	st.bar_chart(chart, x="交易日", y="盈亏（元）", color="颜色", height=240)
-	history.columns = ["交易日", "计算区间", "盈亏（元）", "收益率", "累计盈亏（元）", "收盘权益（元）", "净值", "对账状态"]
-	st.dataframe(history.iloc[::-1], hide_index=True, width="stretch", column_config={
-		"收益率": st.column_config.NumberColumn(format="%+.2f%%"),
-		"净值": st.column_config.NumberColumn(format="%.6f"),
-		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
-	})
 
 
 @st.fragment(run_every="60s")
@@ -1211,6 +1185,18 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 		"entry_gain": "开盘至收盘", "net_return": "单笔净收益", "pnl": "盈亏(元)", "win_rate": "胜率",
 		"mean_return": "平均净收益", "y2021": "2021", "y2022": "2022", "y2023": "2023", "y2024": "2024",
 		"y2025": "2025", "y2026": "2026",
+		"name": "方案", "reference": "对照基准", "batch": "分片步长", "weight": "权重", "risk": "仓位风控",
+		"flow": "分片节奏", "timing": "盘中择时", "deep": "深低开", "sell_slices": "卖出分片",
+		"sell_fee_bp": "卖费(bp)", "slices_per_fill": "均分片数", "entry_bp": "入场日(bp)",
+		"first_night_bp": "首夜(bp)", "later_bp": "后续夜(bp)", "all_bp": "全部隔夜(bp)",
+		"all_nights_bp": "全部隔夜(bp)", "other_bp": "其余(bp)", "worst_bp": "最差夜(bp)",
+		"es5_bp": "最差5%隔夜(bp)", "all_es5_bp": "全隔夜ES5(bp)", "carry_weight": "后续夜仓位",
+		"fee_saving": "节约卖费(元)", "saving": "节约卖费(元)", "gross_delta": "毛回款变化(元)",
+		"proceeds_delta": "毛回款变化(元)", "net_delta": "净变化(元)", "residual_delta": "库存变化(元)",
+		"deep_fills": "深低开成交", "deep_net": "深低开均收益", "deep_pnl": "深低开净利(元)",
+		"ic": "秩相关IC", "model": "模型", "cutoff": "时点", "last_train_exit": "训练末次退出",
+		"delta": "相对第五名差", "per_order": "单笔委托收益", "control_per_order": "第五名收益",
+		"control_net_return": "第五名净收益",
 	}
 	ratios = {
 		*_ATTACK_HUSKY_PERCENT, "net", "annual", "drawdown", "wins", "exposure", "alpha", "excess", "benchmark",
@@ -1219,18 +1205,26 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 		"net_return", "win_rate", "mean_return", "entry", "first_night", "other", "growth", "worst",
 		"y2021", "y2022", "y2023", "y2024", "y2025", "y2026", "blend", "blend_dd", "random", "random_dd",
 		"daily", "daily_dd", "quotes", "quotes_dd", "depth", "depth_dd", "loss_rate", "coverage",
+		"carry_weight", "deep_net", "per_order", "control_per_order", "control_net_return", "delta",
 	}
 	if tab in ("年度收益", "每日收益", "回撤明细"):
 		ratios = set(frame.columns) - {"Date", "年份"}
+	bp_cols = {
+		"daily_diff_bp", "mean_bp", "ci_lo_bp", "ci_hi_bp", "lower_bp", "upper_bp",
+		"entry_bp", "first_night_bp", "later_bp", "all_bp", "all_nights_bp", "other_bp",
+		"worst_bp", "es5_bp", "all_es5_bp", "sell_fee_bp",
+	}
 	columns = {}
 	for col in frame.columns:
 		if col in ratios:
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="percent")
 		elif col in ("期末净值",):
 			columns[col] = st.column_config.NumberColumn(col, format="%.2fx")
-		elif col in ("夏普比率", "卡尔马比率", "sharpe", "calmar", "t_stat", "beta", "auc"):
+		elif col in ("夏普比率", "卡尔马比率", "sharpe", "calmar", "t_stat", "beta", "auc", "slices_per_fill"):
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%.2f")
-		elif col in ("daily_diff_bp", "mean_bp", "ci_lo_bp", "ci_hi_bp", "lower_bp", "upper_bp"):
+		elif col in ("ic",):
+			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%.3f")
+		elif col in bp_cols:
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%+.2f")
 		elif col in labels:
 			columns[col] = labels[col]
@@ -1340,6 +1334,10 @@ def render_attack_husky_page() -> None:
 			("压力测试", details.get("stress")),
 			("配对检验", details.get("paired")),
 			("回撤归因", details.get("drawdown_attr")),
+			("固定买单归因", details.get("fixed")),
+			("隔夜损益分解", details.get("nights")),
+			("第五名配对", details.get("pairs")),
+			("期末余仓追踪", details.get("runoff")),
 			("卖出消融", details.get("exit_ablation")),
 			("融合对照", details.get("r21_full")),
 			("七种卖法对照", details.get("exit_methods")),
@@ -1373,7 +1371,7 @@ def render_attack_husky_page() -> None:
 
 @st.fragment(run_every="60s")
 def _render_attack_husky_profit() -> None:
-	"""仅重读本地模拟盘归档，实际竞价下单、卖出与对账由后台定时器负责。"""
+	"""仅重读本地模拟盘归档，后台定时器负责竞价与卖出试算及对账。"""
 	st.subheader("Attack Husky (K5_ens20_pos345) 模拟盘盈亏")
 	try:
 		history = load_attack_husky_daily_profit()
@@ -1381,7 +1379,7 @@ def _render_attack_husky_profit() -> None:
 		st.error(f"无法读取模拟盘净值归档：{exc}")
 		return
 	if history.empty:
-		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元，运行至 2026-12-31）。")
+		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元）。")
 		return
 	latest = history.iloc[-1]
 	updated_at = history.attrs.pop("archive_updated_at", None)

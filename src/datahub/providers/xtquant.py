@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -173,6 +173,9 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             # cash securities use openInt (13 = continuous trading). Preserve
             # this separately because the canonical OHLCV columns omit it.
             state_field = "openInt" if "openInt" in row else "stockStatus"
+            for field_name in ("bidPrice", "askPrice", "bidVol", "askVol"):
+                if isinstance(row.get(field_name), np.ndarray):
+                    row[field_name] = row[field_name].tolist()
             execution_state[self.ticker_mapper.normalize(symbol)] = {
                 "security_status": row.get(state_field), "status_field": state_field,
                 "bid_prices": row.get("bidPrice", []), "ask_prices": row.get("askPrice", []),
@@ -426,10 +429,10 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         for stock in stocks:
             for timestamp in times:
                 row: dict[str, Any] = {"symbol": stock, "time": timestamp}
-                for field, value in payload.items():
+                for field_name, value in payload.items():
                     if not isinstance(value, pd.DataFrame) or stock not in value.index or timestamp not in value.columns:
                         continue
-                    row[field] = value.loc[stock, timestamp]
+                    row[field_name] = value.loc[stock, timestamp]
                 rows.append(row)
         return pd.DataFrame(rows)
 

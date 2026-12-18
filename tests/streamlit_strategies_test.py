@@ -603,6 +603,9 @@ def test_etf_momentum_template_renders_hero_universe_and_curves():
 	markdown_blob = "\n".join(item.value for item in rendered.markdown)
 	assert "ETF动量轮动" in markdown_blob
 	assert "ACTIVE" in markdown_blob
+	assert "stpl-rating-card stpl-grade-b" in markdown_blob
+	assert "stpl-badge-score" not in markdown_blob
+	assert "78.5" in markdown_blob
 	assert "18.00%" in markdown_blob
 	assert "42.00%" in markdown_blob
 	assert "-9.00%" in markdown_blob

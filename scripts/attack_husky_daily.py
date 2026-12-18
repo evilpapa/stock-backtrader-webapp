@@ -1,11 +1,11 @@
-"""Attack Husky R17-21 低回撤均衡版 (K5_ens20_pos345) 每日自动化模拟执行与对账 CLI。
+"""Attack Husky R22 低回撤均衡版 (K5_ens20_pos345) 每日自动化模拟执行与对账 CLI。
 
 支持命令：
   prepare    盘前校验日历、增量同步全市场日频至 T-1 收盘、校验 17 个冻结 2026 模型并生成当日候选池（08:35）
-  auction    09:20–09:24:57 采集集合竞价路径与 54s/57s 快照，09:24:57 评分并按半仓上限并发下竞价买单，
+  auction    09:20–09:24:57 采集集合竞价路径与 54s/57s 快照，09:24:57 评分并按半仓上限逐笔限时申报，
              09:25 后与 09:30:05 两次同步并撤销全部未成交买单，持久化成交批次到 lots.json（09:19:30）
   sell       09:31–10:00 采集分钟路径，10:00 运行 sell10_2026.txt，按 ml_sell_t2late 因果涨停锁仓/炸板即卖
-             状态机在 10:01–14:50 逐分钟分批提交卖单（09:30:30）
+             状态机自开盘逐分钟处理炸板和计划卖出（09:30:30）
   cleanup    14:53 盘尾同步并按需撤销未成交挂单
   reconcile  盘后估值对账、更新当日净值归档 daily_nav_log.csv，或导入已核验柜台凭证（15:15 / 16:05）
   plan       只读预览当日盘前/竞价候选与账户状态（绝不下单）
@@ -22,18 +22,20 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing, contextmanager
-from datetime import datetime, time as dt_time
 import fcntl
 import hashlib
 import json
-from pathlib import Path
-from subprocess import CalledProcessError, SubprocessError, run as run_command
 import sys
 import time as time_mod
-from typing import Any, Iterator
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import datetime
+from datetime import time as dt_time
+from pathlib import Path
+from subprocess import CalledProcessError, SubprocessError
+from subprocess import run as run_command
+from typing import Any
 
-import numpy as np
 import pandas as pd
 
 if __package__ in (None, ""):
@@ -42,6 +44,7 @@ if __package__ in (None, ""):
 from src.atomic_file import atomic_file
 from src.broker_contracts import BrokerEvent
 from src.datahub.config import resolve_tushare_token
+from src.datahub.duckdb_frames import read_frame
 from src.datahub.models import DataRequest
 from src.datahub.resource_lifecycle import close_resources
 from src.datahub.ticker import TickerMapper
@@ -49,8 +52,6 @@ from src.execution_targets import iso_day
 from src.trading.market import live_quotes
 from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.utils.attack_husky_live import (
-	AuctionCollector,
-	CausalLockStateMachine,
 	DEFAULT_CACHE_DIR,
 	DEFAULT_LEDGER_PATH,
 	DEFAULT_MAX_BUY_DATE,
@@ -60,10 +61,12 @@ from src.utils.attack_husky_live import (
 	DEFAULT_SIM_CAPITAL,
 	DEFAULT_STATE_DIR,
 	DEFAULT_TRADING_CONFIG,
-	MinuteBarCollector,
 	SHANGHAI,
 	STRATEGY_ID,
 	VARIANT_NAME,
+	AuctionCollector,
+	CausalLockStateMachine,
+	MinuteBarCollector,
 	build_sell10_features,
 	cleanup_v5_unfilled_orders,
 	compute_sell_limit_price,
@@ -130,14 +133,19 @@ def _notify_stage(phase: str, trade_day: str, outcome: str, exit_code: int) -> N
 
 
 @contextmanager
-def _exclusive_lock(lock_path: Path) -> Iterator[None]:
+def _exclusive_lock(lock_path: Path, wait_seconds: float = 0) -> Iterator[None]:
 	lock_path.parent.mkdir(parents=True, exist_ok=True)
 	handle = lock_path.open("a+", encoding="utf-8")
-	try:
-		fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-	except BlockingIOError as exc:
-		handle.close()
-		raise RuntimeError(f"已有另一个 attack_husky_daily 进程正在运行（锁文件: {lock_path}）") from exc
+	deadline = time_mod.monotonic() + wait_seconds
+	while True:
+		try:
+			fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+			break
+		except BlockingIOError as exc:
+			if time_mod.monotonic() >= deadline:
+				handle.close()
+				raise RuntimeError(f"已有另一个 attack_husky_daily 进程正在运行（锁文件: {lock_path}）") from exc
+			time_mod.sleep(0.2)
 	try:
 		yield
 	finally:
@@ -158,8 +166,9 @@ def _check_is_trading_day(target_day: str) -> tuple[bool, str | None, str]:
 def _append_daily_nav_log(state_dir: Path, row: dict[str, Any]) -> Path:
 	log_path = state_dir / "daily_nav_log.csv"
 	if log_path.exists():
-		existing = pd.read_csv(log_path, dtype={"trade_date": str})
-		existing = existing[existing["trade_date"] != str(row["trade_date"])]
+		existing = pd.read_csv(log_path, dtype={"trade_date": str, "account_id": str})
+		identical = existing.trade_date.eq(row["trade_date"]) & existing.account_id.eq(row["account_id"]) & existing.strategy_id.eq(row["strategy_id"])
+		existing = existing.loc[~identical]
 		merged = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
 	else:
 		merged = pd.DataFrame([row])
@@ -290,6 +299,15 @@ def _extract_bid1_map(service: Any, symbols: list[str]) -> dict[str, float]:
 	return out
 
 
+def _accepted(result: dict) -> bool:
+	return bool(result.get("accepted")) and result.get("status") not in {"unknown", "rejected"}
+
+
+def _confirmed_count(engine, events):
+	# A synchronous acknowledgement can still become an asynchronous rejection.
+	return sum(_accepted(event) and _accepted(engine.order_status(event["client_id"])) for event in events)
+
+
 def _run_auction(
 	args: argparse.Namespace,
 	target_day: str,
@@ -298,6 +316,7 @@ def _run_auction(
 	broker: Any,
 	service: Any,
 	engine: Any,
+	signal_day: str | None = None,
 ) -> tuple[int, str]:
 	max_buy = (args.max_buy_date or "").strip()
 	if max_buy and max_buy.lower() not in {"none", "off", "unlimited"} and target_day > iso_day(max_buy):
@@ -313,13 +332,15 @@ def _run_auction(
 
 	day_tag = target_day.replace("-", "")
 	premarket_path = args.state_dir / f"premarket_{day_tag}.duckdb"
-	if not premarket_path.exists():
+	meta_path = premarket_path.with_suffix(".json")
+	metadata = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+	if not premarket_path.exists() or metadata.get("snapshot_version") != 22 or metadata.get("signal_date") != signal_day:
 		prep = prepare_attack_husky_daily_pipeline(
 			trade_date=target_day,
 			state_dir=args.state_dir,
 			raw_data_dir=args.raw_data_dir,
 			cache_dir=args.cache_dir,
-			skip_sync=bool(args.skip_calendar_check),
+			skip_sync=bool(args.skip_calendar_check or metadata.get("signal_date") == signal_day),
 			model_year=args.model_year,
 		)
 		if prep.get("status") == "non_trading_day":
@@ -334,6 +355,10 @@ def _run_auction(
 	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
 	models = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=ENTRY_MODEL_KEYS)
 	symbols = sorted({TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()})
+	# Keep a market-wide history even as names rotate into the premarket pool.
+	if signal_day:
+		daily = read_frame(args.raw_data_dir / "raw" / "daily" / f"{signal_day.replace('-', '')}.duckdb", columns=["ts_code"])
+		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | set(symbols))
 
 	if args.enable_orders:
 		ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -344,6 +369,10 @@ def _run_auction(
 			_dump(report)
 			return 3, "历史委托未结，竞价买入已阻断"
 
+	prev_nav = load_prev_nav(
+		args.state_dir, args.capital, account=args.account, strategy=args.strategy, signal_day=signal_day,
+		require_history=args.enable_orders and bool(ledger.orders(broker.account_id, args.strategy) or ledger.positions(broker.account_id, args.strategy)),
+	)
 	collector = AuctionCollector(target_day)
 	polls = 0
 	if args.single_pass:
@@ -369,11 +398,9 @@ def _run_auction(
 
 	frozen, path_df = collector.build_snapshots()
 	picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models)
-	saved = save_auction_outputs(
-		args.state_dir, target_day, frozen=frozen, path_df=path_df, picks=picks, shortlist=shortlist,
-	)
+	def save_outputs():
+		return save_auction_outputs(args.state_dir, target_day, frozen=frozen, path_df=path_df, picks=picks, shortlist=shortlist)
 
-	prev_nav = load_prev_nav(args.state_dir, default_capital=args.capital)
 	if args.enable_orders:
 		avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
 	else:
@@ -391,6 +418,7 @@ def _run_auction(
 	)
 
 	if not args.enable_orders:
+		saved = save_outputs()
 		preview = {
 			"command": "auction",
 			"mode": "dry_run_no_dispatch",
@@ -419,6 +447,7 @@ def _run_auction(
 		return 0, f"竞价试算完成（规划 {len(planned)} 笔，未派单）"
 
 	if not planned:
+		saved = save_outputs()
 		_dump({
 			"command": "auction", "status": "no_planned_orders", "trade_date": target_day,
 			"polls": polls, "picks_count": len(picks), "artifacts": saved,
@@ -426,6 +455,9 @@ def _run_auction(
 		return 0, "当日无合格竞价买单"
 
 	now_submit = datetime.now(SHANGHAI)
+	if now_submit.date().isoformat() != target_day or not dt_time(9, 24, 57) <= now_submit.time() < dt_time(9, 25):
+		save_outputs()
+		return 5, "已错过集合竞价申报窗口"
 	pick_symbols = {p.symbol for p in planned}
 	quotes = live_quotes(service, pick_symbols, now=now_submit, allow_call_auction=True)
 	submitted = execute_auction_buy_orders(engine, planned, quotes, now=now_submit, allow_call_auction=True)
@@ -439,6 +471,8 @@ def _run_auction(
 	clean_930 = cleanup_v5_unfilled_orders(engine, cancel_unfilled=True, seconds=15.0, interval=2.0)
 
 	lots = sync_filled_lots(engine, planned, trade_date=target_day, state_dir=args.state_dir)
+	saved = save_outputs()
+	accepted = _confirmed_count(engine, submitted)
 	summary = export_v5_run_snapshot(
 		run_dir,
 		engine,
@@ -459,7 +493,7 @@ def _run_auction(
 		"command": "auction",
 		"trade_date": target_day,
 		"planned_count": len(planned),
-		"submitted_count": len(submitted),
+		"submitted_count": accepted,
 		"cleanup_0930": clean_930,
 		"account_summary": summary,
 	})
@@ -467,7 +501,83 @@ def _run_auction(
 		return 4, "竞价买入后账户对账失败"
 	if summary["unresolved_count"]:
 		return 3, f"竞价后仍有 {summary['unresolved_count']} 笔未决买单"
-	return 0, f"竞价买入完成（提交 {len(submitted)} 笔，已撤残单）"
+	if accepted != len(planned) or clean_925["cancel_errors"] or clean_930["cancel_errors"]:
+		return 5, f"竞价执行异常（受理 {accepted}/{len(planned)} 笔）"
+	return 0, f"竞价买入完成（受理 {accepted} 笔）"
+
+
+def _opening_batches(positions, lots, orders, target_day):
+	"""Recover the opening quantity once. T0 buys stay frozen even on a restart."""
+	batches = {}
+	for sym, pos in positions.items():
+		if pos["sellable"] <= 0:
+			continue
+		sold = sum(row["filled"] for row in orders if row["symbol"] == sym)
+		remaining = pos["sellable"] + sold
+		items = []
+		for lot in sorted(lots, key=lambda x: x["entry_date"], reverse=True):
+			if lot["ts_code"] != sym or lot["entry_date"] >= target_day or not remaining:
+				continue
+			qty = min(remaining, lot["qty"])
+			items.append(dict(lot, qty=qty))
+			remaining -= qty
+		if remaining:
+			items.append({"ts_code": sym, "qty": remaining, "hold_days": 1})
+		batches[sym] = items
+	return batches
+
+
+def _sell_targets(collector, batches, forecasts, minute):
+	"""Replay completed bars per entry, including early breaks before the 10:00 prediction."""
+	targets = {}
+	for sym, items in batches.items():
+		history = collector.history(sym)
+		if sym not in collector.daily_ref or minute not in history:
+			continue
+		opening, prior = collector.daily_ref[sym]
+		morning = [row for i, row in history.items() if i < 30]
+		volume = sum(row[1] for row in morning)
+		vwap = sum(row[2] for row in morning) / volume if volume else opening
+		last = history.get(29, (opening,))[0]
+		targets[sym] = 0
+		for lot in items:
+			hold = max(1, lot["hold_days"])
+			base = ml_sell_t2late_base_target(
+				lot["qty"], symbol=sym, hold_day=hold, open_price=opening, pre_close=prior,
+				price_1000=last, vwap30=vwap, forecast=forecasts.get(sym),
+			)
+			machine = CausalLockStateMachine(sym, lot["qty"], hold, prior, base)
+			for i, (price, _, _) in sorted(history.items()):
+				if i <= minute:
+					machine.step(i, price, next_bar=True)
+			targets[sym] += machine.current_target
+	return targets
+
+
+def _sell_slice(engine, symbol, target, sellable, orders, quote, bid, volume, now):
+	rows = [o for o in orders if o["symbol"] == symbol]
+	open_rows = [o for o in rows if o["status"] in {"submitted", "partial"}]
+	if open_rows:
+		# Wait for a confirmed cancellation and fresh balances before replacing a stale slice.
+		for row in open_rows:
+			engine.cancel(row["client_id"])
+		return None
+	if any(o["status"] in {"cancel_pending", "sending", "unknown"} for o in rows):
+		return None
+	filled = sum(o["filled"] for o in rows)
+	qty = plan_sell_slice_quantity(target, filled, sellable, symbol=symbol, last_volume=volume)
+	if not qty:
+		return None
+	day = now.date().isoformat()
+	used = {o["client_id"] for o in rows}
+	seq = len(rows) + 1
+	while sell_slice_client_id(day, seq, symbol) in used:
+		seq += 1
+	return engine.submit_order(
+		client_id=sell_slice_client_id(day, seq, symbol), symbol=symbol, side="sell", quantity=qty,
+		limit_price=compute_sell_limit_price(quote, bid1=bid), quote=quote, now=now,
+		allow_concurrent_same_day=True, deadline=now.replace(hour=14, minute=50, second=0, microsecond=0),
+	)
 
 
 def _run_sell(
@@ -494,220 +604,119 @@ def _run_sell(
 		_dump({"command": "sell", "status": "no_sellable_positions", "trade_date": target_day})
 		return 0, "当前无可卖持仓，已跳过"
 
+	def day_orders():
+		return [row for row in ledger.orders(broker.account_id, args.strategy)
+				if row["trade_date"] == target_day and row["side"] == "sell"]
+
+	orders = day_orders()
+	# Retain opening lots until the end of the session. Repeated starts reuse the ledger's fills.
+	opening = {sym: dict(pos) for sym, pos in positions.items()}
+	for row in orders:
+		if row["symbol"] in opening:
+			opening[row["symbol"]]["quantity"] += row["filled"]
 	eff_signal = signal_day or target_day
 	lots = enrich_lots_for_sell_day(
-		load_lots_state(args.state_dir),
-		trade_date=target_day,
-		signal_date=eff_signal,
-		ledger_positions=positions,
-		raw_data_dir=args.raw_data_dir,
+		load_lots_state(args.state_dir), trade_date=target_day, signal_date=eff_signal,
+		ledger_positions=opening, raw_data_dir=args.raw_data_dir,
 	)
-	lot_by_sym: dict[str, dict[str, Any]] = {}
-	for lot in lots:
-		sym = TickerMapper.normalize(str(lot.get("ts_code") or lot.get("symbol")))
-		prev = lot_by_sym.get(sym)
-		# 同股多批取最早入场批次（最大 hold_days）以保证 T+3 强制出清
-		if prev is None or int(lot.get("hold_days", 1)) > int(prev.get("hold_days", 1)):
-			lot_by_sym[sym] = lot
-	for sym in sellable_syms:
-		if sym not in lot_by_sym:
-			lot_by_sym[sym] = {"ts_code": sym, "entry_date": eff_signal, "hold_days": 1}
-	save_lots_state(lots, state_dir=args.state_dir)
-
-	sell_models = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=("sell10",))
-	sell10_booster = sell_models["sell10"]
-	shortlist_syms = load_t0_shortlist_symbols(args.state_dir, eff_signal)
-	watch_syms = sorted(set(sellable_syms) | set(shortlist_syms))
-
-	# 阶段 1：09:31–10:00 采集 30 根分钟 bar（供 sell10 特征与市场宽度计算）
-	bar_collector = MinuteBarCollector()
-	if args.single_pass:
-		ticks = service.get_realtime(DataRequest(symbols=tuple(watch_syms), frequency="tick", adjust="none"), use_cache=False)
-		for m in range(30):
-			bar_collector.ingest_realtime(m, ticks)
-	else:
-		last_min = -1
-		while True:
-			now_sh = datetime.now(SHANGHAI)
-			m_idx = minute_index_from_clock(now_sh)
-			if now_sh.time() >= dt_time(10, 0, 5):
-				if last_min < 29:
-					ticks = service.get_realtime(DataRequest(symbols=tuple(watch_syms), frequency="tick", adjust="none"), use_cache=False)
-					bar_collector.ingest_realtime(29, ticks)
-				break
-			if m_idx is not None and 0 <= m_idx < 30 and m_idx != last_min:
-				ticks = service.get_realtime(DataRequest(symbols=tuple(watch_syms), frequency="tick", adjust="none"), use_cache=False)
-				bar_collector.ingest_realtime(m_idx, ticks)
-				last_min = m_idx
-			time_mod.sleep(2.0)
-
-	bars_30m = bar_collector.build_30m_frames()
-	feat_df = build_sell10_features(
-		bars_30m,
-		bar_collector.daily_ref,
-		lot_by_sym,
-		target_symbols=sellable_syms,
-	)
-	forecasts: dict[str, float] = {}
-	if not feat_df.empty:
-		cols = list(sell10_booster.feature_name()) if hasattr(sell10_booster, "feature_name") else list(feat_df.columns)
-		preds = np.asarray(sell10_booster.predict(feat_df.reindex(columns=cols)), dtype=float)
-		forecasts = {sym: float(val) for sym, val in zip(feat_df.index, preds, strict=True)}
-
-	# 阶段 2：为每只可卖标的初始化 ml_sell_t2late 因果涨停锁仓/炸板即卖状态机
-	machines: dict[str, CausalLockStateMachine] = {}
-	for sym in sellable_syms:
-		qty = int(positions[sym]["sellable"])
-		hold_day = max(1, int(lot_by_sym[sym].get("hold_days", 1)))
-		open_px, pre_close = bar_collector.daily_ref.get(sym, (0.0, 0.0))
-		df30 = bars_30m.get(sym)
-		if df30 is not None and not df30.empty:
-			p1000 = float(df30["close"].iloc[-1])
-			v_sum = float(df30["vol"].sum())
-			a_sum = float(df30["amount"].sum())
-			vwap30 = a_sum / v_sum if v_sum > 0 else p1000
-		else:
-			p1000, vwap30 = open_px, open_px
-		if pre_close <= 0:
-			q_init = run_v5_live_quotes(service, {sym}, datetime.now(SHANGHAI)).get(sym)
-			if q_init is not None:
-				pre_close = float(q_init.price)
-				open_px = open_px or pre_close
-				p1000 = p1000 or pre_close
-				vwap30 = vwap30 or pre_close
-		base_target = ml_sell_t2late_base_target(
-			qty,
-			symbol=sym,
-			hold_day=hold_day,
-			open_price=open_px,
-			pre_close=pre_close,
-			price_1000=p1000,
-			vwap30=vwap30,
-			forecast=forecasts.get(sym),
-		)
-		machine = CausalLockStateMachine(
-			symbol=sym,
-			qty=qty,
-			hold_day=hold_day,
-			pre_close=pre_close,
-			base_target=base_target,
-		)
-		# 先补齐 09:31..10:00 的状态机状态（检测早盘是否触板或炸板）
-		if df30 is not None and not df30.empty:
-			for m_i, px in enumerate(df30["close"].iloc[:30].to_numpy(dtype=float)):
-				machine.step(m_i, float(px))
-		machines[sym] = machine
+	batches = _opening_batches(positions, lots, orders, target_day)
+	model = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=("sell10",))["sell10"]
+	shortlist = load_t0_shortlist_symbols(args.state_dir, eff_signal)
+	watch = sorted(set(sellable_syms) | set(shortlist))
+	collector = MinuteBarCollector()
+	run_dir.mkdir(parents=True, exist_ok=True)
+	checkpoint = run_dir / "sell_bars.json"
+	if args.enable_orders:
+		collector.restore(checkpoint)
+	forecasts = {}
+	scored = False
+	submitted_events = []
+	last_quotes = {}
+	latest_targets = {}
+	last_step = None
+	while True:
+		now = datetime.now(SHANGHAI)
+		if not args.single_pass and now.time() >= dt_time(14, 50):
+			break
+		minute = 29 if args.single_pass else minute_index_from_clock(now)
+		# The first PM slice executes during 13:00–13:01 against the last completed AM bar.
+		if now.hour == 13 and now.minute == 0 and not args.single_pass:
+			minute = 118
+		if minute is None or (now.hour, minute) == last_step:
+			time_mod.sleep(0.5)
+			continue
+		last_step = (now.hour, minute)
+		symbols = watch if minute < 30 else sellable_syms
+		ticks = service.get_realtime(DataRequest(symbols=tuple(symbols), frequency="tick", adjust="none"), use_cache=False)
+		if args.single_pass:
+			for i in range(30):
+				collector.ingest_realtime(i, ticks)
+		elif not (minute == 118 and now.hour == 13):
+			collector.ingest_realtime(minute, ticks, now=now)
+		if args.enable_orders:
+			collector.save(checkpoint)
+		if minute == 118 and now.hour == 11:
+			continue
+		if minute >= 29 and not scored:
+			frames = {sym: frame for sym, frame in collector.build_30m_frames().items()
+					if all(i in collector.history(sym) for i in range(30))}
+			meta = {sym: items[0] for sym, items in batches.items()}
+			features = build_sell10_features(
+				frames, collector.daily_ref, meta, target_symbols=sellable_syms, breadth_symbols=shortlist,
+			)
+			if not features.empty:
+				values = model.predict(features.reindex(columns=model.feature_name()), num_threads=4)
+				forecasts = dict(zip(features.index, map(float, values), strict=True))
+			scored = True
+		targets = _sell_targets(collector, batches, forecasts, minute)
+		latest_targets.update(targets)
+		if not args.enable_orders:
+			if minute < 29:
+				continue
+			preview = {"command": "sell", "mode": "dry_run_no_dispatch", "trade_date": target_day,
+					"sellable_symbols": sellable_syms, "forecasts": forecasts, "targets": targets}
+			with atomic_file(run_dir / "sell_preview.json") as staged:
+				staged.write_text(json.dumps(preview, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+			_dump(preview)
+			return 0, f"卖出计划试算完成（{len(targets)} 只持仓）"
+		engine.sync()
+		current = ledger.positions(broker.account_id, args.strategy)
+		orders = day_orders()
+		remaining = {sym for sym in batches if current.get(sym, {}).get("sellable", 0) > 0}
+		if not remaining:
+			break
+		active = [sym for sym in sorted(remaining) if targets.get(sym, 0)]
+		if not active:
+			continue
+		quotes = live_quotes(service, set(active), now=now)
+		last_quotes.update(quotes)
+		bid1 = _extract_bid1_map(service, active)
+		for sym in active:
+			quote = quotes.get(sym)
+			if not quote or not quote.tradable:
+				continue
+			try:
+				result = _sell_slice(engine, sym, targets[sym], current[sym]["sellable"], orders,
+					quote, bid1.get(sym), collector.history(sym)[minute][1], datetime.now(SHANGHAI))
+				if result is not None:
+					submitted_events.append(result)
+			except Exception as exc:  # noqa: BLE001 - retain other symbols and report each failed slice
+				submitted_events.append({"minute": minute, "symbol": sym, "status": "error", "detail": str(exc)})
 
 	if not args.enable_orders:
-		preview = {
-			"command": "sell",
-			"mode": "dry_run_no_dispatch",
-			"trade_date": target_day,
-			"sellable_symbols": sellable_syms,
-			"forecasts": forecasts,
-			"schedules": {
-				sym: {
-					"qty": m.qty,
-					"hold_day": m.hold_day,
-					"am_target": int(m.base_target[118]),
-					"pm_end_target": int(m.base_target[-1]),
-					"touched_lu_1000": m.touched_lu,
-					"broken_1000": m.broken,
-				}
-				for sym, m in machines.items()
-			},
-		}
-		run_dir.mkdir(parents=True, exist_ok=True)
-		with atomic_file(run_dir / "sell_preview.json") as staged:
-			staged.write_text(json.dumps(preview, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
-		_dump(preview)
-		return 0, f"卖出计划试算完成（{len(machines)} 只持仓，未派单）"
-
-	# 阶段 3：10:01–14:50 逐分钟推进状态机并分片下单
-	slice_seq: dict[str, int] = {sym: 0 for sym in sellable_syms}
-	submitted_events: list[dict[str, Any]] = []
-	last_quotes: dict[str, Any] = {}
-	last_step_min = -1
-
-	while True:
-		now_sh = datetime.now(SHANGHAI)
-		engine.sync()
-		cur_positions = ledger.positions(broker.account_id, args.strategy)
-		remaining_syms = [
-			sym for sym in sellable_syms if int(cur_positions.get(sym, {}).get("sellable", 0)) > 0
-		]
-		if not remaining_syms:
-			break
-		if not args.single_pass and now_sh.time() >= dt_time(14, 50, 0):
-			break
-		m_idx = 228 if args.single_pass else minute_index_from_clock(now_sh)
-		if m_idx is None or m_idx < 30 or m_idx == last_step_min:
-			if args.single_pass:
-				break
-			time_mod.sleep(2.0)
-			continue
-		last_step_min = m_idx
-
-		quotes = live_quotes(service, set(remaining_syms), now=now_sh, allow_call_auction=False)
-		last_quotes.update(quotes)
-		bid1_map = _extract_bid1_map(service, remaining_syms)
-		day_orders = [
-			o for o in ledger.orders(broker.account_id, args.strategy)
-			if o.get("trade_date") == target_day and o.get("side") == "sell"
-		]
-
-		for sym in remaining_syms:
-			quote = quotes.get(sym)
-			if quote is None or not quote.tradable:
-				continue
-			machine = machines[sym]
-			target_cum = machine.step(m_idx, float(quote.price))
-
-			sym_orders = [o for o in day_orders if o.get("symbol") == sym]
-			open_orders = [o for o in sym_orders if o.get("status") in {"submitted", "partial"}]
-			filled_today = sum(int(o.get("filled", 0)) for o in sym_orders)
-			open_qty = sum(max(0, int(o.get("quantity", 0)) - int(o.get("filled", 0))) for o in open_orders)
-			rem_sellable = int(cur_positions.get(sym, {}).get("sellable", 0))
-
-			# 若前一片卖单滞留未成交且目标继续增加或进入炸板急卖，则先撤旧单再重发
-			if open_orders and target_cum > filled_today + open_qty:
-				for oo in open_orders:
-					try:
-						engine.cancel(oo["client_id"], now=now_sh)
-					except Exception as exc:
-						submitted_events.append({"symbol": sym, "action": "cancel_error", "detail": str(exc)})
-				continue
-			if open_orders:
-				continue
-
-			slice_qty = plan_sell_slice_quantity(target_cum, filled_today, rem_sellable)
-			if slice_qty <= 0:
-				continue
-			slice_seq[sym] += 1
-			cid = sell_slice_client_id(target_day, slice_seq[sym], sym)
-			lim_px = compute_sell_limit_price(quote, bid1=bid1_map.get(sym))
-			try:
-				res = engine.submit_order(
-					client_id=cid,
-					symbol=sym,
-					side="sell",
-					quantity=slice_qty,
-					limit_price=lim_px,
-					quote=quote,
-					now=now_sh,
-					allow_concurrent_same_day=True,
-				)
-				submitted_events.append({"minute": m_idx, "symbol": sym, "qty": slice_qty, "limit": lim_px, "order": res})
-			except Exception as exc:
-				submitted_events.append({"minute": m_idx, "symbol": sym, "qty": slice_qty, "status": "error", "detail": str(exc)})
-
-		if args.single_pass:
-			break
-		time_mod.sleep(2.0)
-
+		return 5, "已过卖出试算窗口"
 	# 14:50 撤未成残单并更新 lots.json
 	clean_res = cleanup_v5_unfilled_orders(engine, cancel_unfilled=True, seconds=20.0, interval=2.0)
+	accepted = _confirmed_count(engine, submitted_events)
 	final_positions = ledger.positions(broker.account_id, args.strategy)
+	final_orders = day_orders()
+	missed = {}
+	for sym in sellable_syms:
+		if not final_positions.get(sym, {}).get("sellable", 0):
+			continue
+		sold = sum(row["filled"] for row in final_orders if row["symbol"] == sym)
+		if sym not in latest_targets or latest_targets[sym] > sold:
+			missed[sym] = {"target": latest_targets.get(sym), "sold": sold}
 	pruned_lots = enrich_lots_for_sell_day(
 		load_lots_state(args.state_dir),
 		trade_date=target_day,
@@ -725,16 +734,17 @@ def _run_sell(
 			"phase": "sell",
 			"trade_date": target_day,
 			"forecasts": forecasts,
-			"submitted_slices_count": len(submitted_events),
+			"submitted_slices_count": accepted,
 			"submitted_slices": submitted_events,
 			"cleanup": clean_res,
 			"remaining_lots": len(pruned_lots),
+			"missed_targets": missed,
 		},
 	)
 	_dump({
 		"command": "sell",
 		"trade_date": target_day,
-		"submitted_slices_count": len(submitted_events),
+		"submitted_slices_count": accepted,
 		"cleanup": clean_res,
 		"account_summary": summary,
 	})
@@ -742,7 +752,9 @@ def _run_sell(
 		return 4, "卖出后账户对账失败"
 	if summary["unresolved_count"]:
 		return 3, f"卖出后仍有 {summary['unresolved_count']} 笔未决委托"
-	return 0, f"盘中卖出完成（分片 {len(submitted_events)} 笔）"
+	if missed or accepted != len(submitted_events) or clean_res["cancel_errors"]:
+		return 5, f"卖出执行异常（受理 {accepted}/{len(submitted_events)} 笔，未达目标 {len(missed)} 只）"
+	return 0, f"盘中卖出完成（受理 {accepted} 笔）"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -835,7 +847,9 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 	if args.command == "cleanup" and args.cancel_unfilled and not args.enable_orders:
 		raise SystemExit("拒绝撤单：cleanup --cancel-unfilled 必须显式传入 --enable-orders")
 
-	with _exclusive_lock(args.state_dir / ".lock"):
+	if args.enable_orders and (args.single_pass or args.skip_calendar_check or target_day != datetime.now(SHANGHAI).date().isoformat()):
+		raise SystemExit("委托模式仅支持当日完整交易流程")
+	with _exclusive_lock(args.state_dir / ".lock", wait_seconds=30 if args.command == "sell" else 0):
 		if args.order_evidence:
 			_dump(_import_order_evidence(args))
 			return 0, "柜台凭证已导入"
@@ -876,7 +890,7 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 			picks_df = pd.read_csv(picks_path) if picks_path.is_file() and picks_path.stat().st_size > 0 else pd.DataFrame()
 			premarket_path = args.state_dir / f"premarket_{day_tag}.json"
 			premarket_meta = json.loads(premarket_path.read_text(encoding="utf-8")) if premarket_path.is_file() else None
-			prev_nav = load_prev_nav(args.state_dir, default_capital=args.capital)
+			prev_nav = load_prev_nav(args.state_dir, args.capital, account=args.account, strategy=args.strategy)
 			planned = plan_auction_buy_orders(
 				picks_df,
 				trade_date=target_day,
@@ -930,7 +944,7 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 					clock_check(correct=True)
 
 			if args.command == "auction":
-				return _run_auction(args, target_day, run_dir, ledger, broker, service, engine)
+				return _run_auction(args, target_day, run_dir, ledger, broker, service, engine, expected_signal_day)
 
 			if args.command == "sell":
 				return _run_sell(args, target_day, expected_signal_day, run_dir, ledger, broker, service, engine)

@@ -36,7 +36,7 @@ dependencies = [
     "tables>=3.10.2",
     "tabulate>=0.10.0",
     "tushare>=1.4.19",
-    "bigqmt-adapter[valkey]",
+    "bigqmt-adapter",
 ]
 
 [tool.setuptools]

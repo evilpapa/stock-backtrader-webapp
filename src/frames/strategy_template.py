@@ -43,6 +43,17 @@ STRATEGY_TEMPLATE_CSS = """
 	box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
 	margin-bottom: 18px;
 }
+.stpl-hero-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 20px;
+	margin-bottom: 20px;
+}
+.stpl-hero-main {
+	min-width: 0;
+	flex: 1 1 auto;
+}
 .stpl-eyebrow {
 	color: #64748b;
 	font-size: 0.82rem;
@@ -85,17 +96,145 @@ STRATEGY_TEMPLATE_CSS = """
 	font-weight: 600;
 	letter-spacing: 0.04em;
 }
-.stpl-badge-score {
-	background: #eff6ff;
-	border: 1px solid #bfdbfe;
-	color: #1d4ed8;
-	font-weight: 600;
-}
 .stpl-subtitle {
 	color: #64748b;
 	font-size: 0.94rem;
 	line-height: 1.6;
-	margin-bottom: 20px;
+	margin: 0;
+}
+.stpl-rating-card {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 6px;
+	padding: 12px 18px 11px 18px;
+	border-radius: 14px;
+	border: 1px solid var(--stpl-rate-border, #fecaca);
+	background: var(--stpl-rate-bg, linear-gradient(135deg, #fff5f5 0%, #fef2f2 100%));
+	box-shadow: 0 6px 18px var(--stpl-rate-shadow, rgba(220, 38, 38, 0.12));
+	min-width: 158px;
+	cursor: default;
+}
+.stpl-rating-top {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.stpl-rating-num-wrap {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	line-height: 1;
+}
+.stpl-rating-label {
+	color: var(--stpl-rate-muted, #991b1b);
+	font-size: 0.7rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	opacity: 0.78;
+	margin-bottom: 5px;
+}
+.stpl-rating-score-line {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 3px;
+}
+.stpl-rating-score {
+	color: var(--stpl-rate-accent, #dc2626);
+	font-size: 2.15rem;
+	font-weight: 850;
+	line-height: 1;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+	text-shadow: 0 2px 10px var(--stpl-rate-shadow, rgba(220, 38, 38, 0.16));
+}
+.stpl-rating-denom {
+	color: var(--stpl-rate-muted, #991b1b);
+	font-size: 0.74rem;
+	font-weight: 600;
+	opacity: 0.55;
+}
+.stpl-rating-grade {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 12px;
+	background: var(--stpl-rate-badge, linear-gradient(135deg, #ef4444 0%, #dc2626 100%));
+	color: #ffffff;
+	font-size: 1.55rem;
+	font-weight: 900;
+	line-height: 1;
+	letter-spacing: -0.02em;
+	box-shadow: 0 4px 12px var(--stpl-rate-badge-shadow, rgba(220, 38, 38, 0.30));
+}
+.stpl-rating-bar {
+	width: 100%;
+	height: 4px;
+	border-radius: 999px;
+	background: rgba(15, 23, 42, 0.08);
+	overflow: hidden;
+}
+.stpl-rating-bar-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--stpl-rate-badge, linear-gradient(90deg, #ef4444 0%, #dc2626 100%));
+}
+.stpl-grade-a {
+	--stpl-rate-accent: #dc2626;
+	--stpl-rate-muted: #991b1b;
+	--stpl-rate-border: #fecaca;
+	--stpl-rate-bg: linear-gradient(135deg, #fff5f5 0%, #ffe4e6 100%);
+	--stpl-rate-shadow: rgba(220, 38, 38, 0.14);
+	--stpl-rate-badge: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+	--stpl-rate-badge-shadow: rgba(220, 38, 38, 0.32);
+}
+.stpl-grade-b {
+	--stpl-rate-accent: #ea580c;
+	--stpl-rate-muted: #9a3412;
+	--stpl-rate-border: #fed7aa;
+	--stpl-rate-bg: linear-gradient(135deg, #fffbeb 0%, #ffedd5 100%);
+	--stpl-rate-shadow: rgba(234, 88, 12, 0.14);
+	--stpl-rate-badge: linear-gradient(135deg, #f97316 0%, #dc2626 100%);
+	--stpl-rate-badge-shadow: rgba(234, 88, 12, 0.30);
+}
+.stpl-grade-c {
+	--stpl-rate-accent: #2563eb;
+	--stpl-rate-muted: #1e40af;
+	--stpl-rate-border: #bfdbfe;
+	--stpl-rate-bg: linear-gradient(135deg, #f0f9ff 0%, #dbeafe 100%);
+	--stpl-rate-shadow: rgba(37, 99, 235, 0.13);
+	--stpl-rate-badge: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+	--stpl-rate-badge-shadow: rgba(37, 99, 235, 0.28);
+}
+.stpl-grade-d {
+	--stpl-rate-accent: #475569;
+	--stpl-rate-muted: #334155;
+	--stpl-rate-border: #cbd5e1;
+	--stpl-rate-bg: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+	--stpl-rate-shadow: rgba(71, 85, 105, 0.12);
+	--stpl-rate-badge: linear-gradient(135deg, #64748b 0%, #475569 100%);
+	--stpl-rate-badge-shadow: rgba(71, 85, 105, 0.24);
+}
+.stpl-grade-e {
+	--stpl-rate-accent: #15803d;
+	--stpl-rate-muted: #166534;
+	--stpl-rate-border: #bbf7d0;
+	--stpl-rate-bg: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+	--stpl-rate-shadow: rgba(21, 128, 61, 0.12);
+	--stpl-rate-badge: linear-gradient(135deg, #22c55e 0%, #15803d 100%);
+	--stpl-rate-badge-shadow: rgba(21, 128, 61, 0.26);
+}
+@media (max-width: 720px) {
+	.stpl-hero-head {
+		flex-direction: column;
+		gap: 14px;
+	}
+	.stpl-rating-card {
+		align-items: flex-start;
+	}
 }
 .stpl-kpi-grid {
 	display: grid;
@@ -448,6 +587,9 @@ def extract_hero_metrics(
 	score = _number_or_none(row.get("score")) if isinstance(row, (pd.Series, dict)) else None
 	raw_grade = row.get("score_grade") if isinstance(row, (pd.Series, dict)) else None
 	grade = next((g for _, g in GRADE_THRESHOLDS if g == raw_grade), None)
+	return_points = _number_or_none(row.get("return_points")) if isinstance(row, (pd.Series, dict)) else None
+	drawdown_points = _number_or_none(row.get("drawdown_points")) if isinstance(row, (pd.Series, dict)) else None
+	sharpe_points = _number_or_none(row.get("sharpe_points")) if isinstance(row, (pd.Series, dict)) else None
 
 	running_days: int | None = None
 	latest_date: str | None = None
@@ -469,6 +611,9 @@ def extract_hero_metrics(
 		"calmar": calmar,
 		"score": score,
 		"score_grade": grade,
+		"return_points": return_points,
+		"drawdown_points": drawdown_points,
+		"sharpe_points": sharpe_points,
 		"running_days": running_days,
 		"latest_date": latest_date,
 	}
@@ -527,6 +672,37 @@ def _resolve_strategy_and_benchmarks(
 	return primary, [*ordered_preferred, *remaining]
 
 
+def _render_hero_rating_html(info: dict[str, Any]) -> str:
+	"""构建浮动在顶部卡片右侧的醒目评分与评级铭牌。"""
+	score = info.get("score")
+	if score is None or not math.isfinite(score):
+		return ""
+	grade = info.get("score_grade")
+	grade_class = f"stpl-grade-{grade.lower()}" if grade in {"A", "B", "C", "D", "E"} else "stpl-grade-c"
+	pct = max(0.0, min(100.0, float(score)))
+	parts = []
+	for label, key in (("收益分", "return_points"), ("回撤分", "drawdown_points"), ("夏普分", "sharpe_points")):
+		val = info.get(key)
+		if val is not None and math.isfinite(val):
+			parts.append(f"{label} {val:.1f}")
+	tooltip = " · ".join(parts) if parts else "按收益、回撤与夏普比率计算的百分制综合评分"
+	grade_html = f'<div class="stpl-rating-grade">{html.escape(grade)}</div>' if grade else ""
+	return (
+		f'<div class="stpl-rating-card {grade_class}" title="{html.escape(tooltip)}">'
+		f'<div class="stpl-rating-top">'
+		f'<div class="stpl-rating-num-wrap">'
+		f'<div class="stpl-rating-label">综合评级</div>'
+		f'<div class="stpl-rating-score-line">'
+		f'<span class="stpl-rating-score">{score:.1f}</span>'
+		f'<span class="stpl-rating-denom">/100</span>'
+		f"</div></div>"
+		f"{grade_html}"
+		f"</div>"
+		f'<div class="stpl-rating-bar"><div class="stpl-rating-bar-fill" style="width:{pct:.1f}%"></div></div>'
+		f"</div>"
+	)
+
+
 def _render_hero_card(config: StrategyTemplateConfig, info: dict[str, Any]) -> None:
 	"""渲染顶部策略总览与 6 指标 KPI 卡片。"""
 	badges_html = ""
@@ -534,11 +710,7 @@ def _render_hero_card(config: StrategyTemplateConfig, info: dict[str, Any]) -> N
 		badges_html += f'<span class="stpl-badge stpl-badge-days">运行 {info["running_days"]} 天</span>'
 	if config.status:
 		badges_html += f'<span class="stpl-badge stpl-badge-active">{html.escape(config.status)}</span>'
-	if info["score"] is not None:
-		grade_part = f" · {html.escape(info['score_grade'])}" if info["score_grade"] else ""
-		badges_html += (
-			f'<span class="stpl-badge stpl-badge-score">评分 {info["score"]:.1f}{grade_part}</span>'
-		)
+	rating_html = _render_hero_rating_html(info)
 
 	cum_desc = f"更新至 {info['latest_date']}" if info["latest_date"] else "回测区间累计收益率"
 	kpis = [
@@ -603,12 +775,17 @@ def _render_hero_card(config: StrategyTemplateConfig, info: dict[str, Any]) -> N
 	st.markdown(
 		f"""
 		<div class="stpl-hero-card">
-			<div class="stpl-eyebrow">{html.escape(config.category)} &bull; VERSION {html.escape(config.version)}</div>
-			<div class="stpl-title-row">
-				<div class="stpl-title">{html.escape(config.title)}</div>
-				{badges_html}
+			<div class="stpl-hero-head">
+				<div class="stpl-hero-main">
+					<div class="stpl-eyebrow">{html.escape(config.category)} &bull; VERSION {html.escape(config.version)}</div>
+					<div class="stpl-title-row">
+						<div class="stpl-title">{html.escape(config.title)}</div>
+						{badges_html}
+					</div>
+					{subtitle_html}
+				</div>
+				{rating_html}
 			</div>
-			{subtitle_html}
 			<div class="stpl-kpi-grid">{kpi_cards_html}</div>
 		</div>
 		""",

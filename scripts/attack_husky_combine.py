@@ -1,25 +1,21 @@
 """R19–21. Combine standalone deep-low-open models, audited T+1/T+2 exits, and portfolio sizing."""
 
 import argparse
-import json
-from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_budget import DEV, allocate, attribution
+from scripts.attack_husky_budget import DEV, allocate
 from scripts.attack_husky_deep import DEEP_DIR
 from scripts.attack_husky_exit import (
+    AUDIT_DIR,
     EXIT_DIR,
     ExtendedMinuteBook,
     block_bootstrap_diff,
-    evaluate_exit,
     load_sell_signals,
 )
-from scripts.attack_husky_panel import CACHE, KEY
+from scripts.attack_husky_panel import KEY
 from scripts.attack_husky_path import DEST as PATH_DEST
-from scripts.attack_husky_path_review import attribution as dd_attribution, drawdown as dd_decompose
 from scripts.attack_husky_retention import limit_orders
 from scripts.attack_husky_sell import market
 from scripts.attack_husky_volume_audit import YEARS, comparison, reconcile
@@ -50,6 +46,9 @@ class FullMinuteBook(ExtendedMinuteBook):
             (PATH_DEST, "bars"),
             (EXIT_DIR, "bars_ext"),
             (DEEP_DIR, "bars_deep"),
+            (AUDIT_DIR, "carry"),
+            (AUDIT_DIR, "extended"),
+            (AUDIT_DIR, "overflow"),
         ]:
             for year in years:
                 path = directory / f"{prefix}{year}.duckdb"
@@ -68,7 +67,11 @@ class FullMinuteBook(ExtendedMinuteBook):
                 volume = matrix("vol")[:, :30].sum(axis=1)
                 amount = matrix("amount")[:, :30].sum(axis=1)
                 avg = np.divide(amount, volume, out=np.full(len(volume), np.nan), where=volume > 0)
-                paths = zip(matrix("close"), np.nan_to_num(matrix("vwap")), matrix("cap"), avg, strict=True)
+                # Submit at most 1% of the last completed bar. Actual fills also face current volume/limits.
+                prior_cap = np.zeros_like(matrix("cap"))
+                prior_cap[:, 1:] = (matrix("vol")[:, :-1] // 10000) * 100
+                capacity = np.minimum(prior_cap, matrix("cap"))
+                paths = zip(matrix("close"), np.nan_to_num(matrix("vwap")), capacity, avg, strict=True)
                 for key, item in zip(first[KEY].itertuples(index=False, name=None), paths, strict=True):
                     self.paths.setdefault(key, item)
 
@@ -206,8 +209,10 @@ def build_portfolio(
     return sized.reset_index(drop=True)
 
 
-def run_variant(picks, exit_method, book, exits, index, forecasts=None, early_forecasts=None, count=5, **options):
-    plan = book.plan(exit_method, picks, index, forecasts=forecasts, early_forecasts=early_forecasts)
+def run_variant(picks, exit_method, book, exits, index, forecasts=None, early_forecasts=None, count=5,
+                *, adjust_target=None, **options):
+    plan = book.plan(exit_method, picks, index, forecasts=forecasts, early_forecasts=early_forecasts,
+                     strict=True, adjust_target=adjust_target)
     stats, nav, orders, trades = report(
         picks, exits, index, sell_plan=plan, stale_days=20, count=count, weighted=True, **options
     )
@@ -227,6 +232,8 @@ def run_variant(picks, exit_method, book, exits, index, forecasts=None, early_fo
     stats.update({f"y{y}": v for y, v in returns.items()})
     stats["score"] = stats["annual"] + stats["drawdown"] + 0.5 * returns.min()
     stats["calmar"] = stats["annual"] / abs(stats["drawdown"]) if stats["drawdown"] < 0 else np.nan
+    stats["sell_slices"] = orders.attrs["sell_slices"]
+    stats["missing_path_days"] = len(plan.missing_keys)
     stats["deep_orders"] = int(picks.slot.lt(0).sum())
     return stats, nav, orders, trades
 
@@ -236,7 +243,7 @@ def compare_deep_dev(exit_method="take"):
     exits, index = market(DEV)
     book = FullMinuteBook(YEARS)
     pool = read_deep_pool(DEV, 57)
-    fc, efc = load_sell_signals(EXIT_DIR)
+    fc, efc = load_sell_signals()
 
     configs = [
         ("base", dict(k=5, deep_mode="none", deep_limit="pred15", sizing="inverse_vol")),
@@ -282,7 +289,7 @@ def compare_r21_dev(best_exit="ml_sell_t2late", best_deep="conf_ens", best_lim="
     exits, index = market(DEV)
     book = FullMinuteBook(YEARS)
     pool = read_deep_pool(DEV, 57)
-    fc, efc = load_sell_signals(EXIT_DIR)
+    fc, efc = load_sell_signals()
 
     configs = [
         ("E0_base_take", "take", dict(k=5, deep_mode="none", deep_limit="pred15", sizing="inverse_vol")),
@@ -331,7 +338,7 @@ def evaluate_r21_full():
     book = FullMinuteBook(YEARS)
     pool = read_deep_pool(YEARS, 57)
     pool_dec = read_deep_pool(["2026dec"], 57)
-    fc, efc = load_sell_signals(EXIT_DIR)
+    fc, efc = load_sell_signals()
 
     configs = [
         ("E0_base_take", "take", dict(k=5, deep_mode="none", deep_limit="pred15", sizing="inverse_vol")),

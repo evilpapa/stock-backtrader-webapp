@@ -19,28 +19,48 @@ R1_BENCHMARK_NAME = "半仓中证500"
 ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 	"跨版本对比": {
 		"key": "overview",
-		"version": "R1–R21",
-		"preferred": ("R17-21 纯卖出模型基准 (K5_ml_exit)",),
-		"benchmarks": ("R8-11 修正前五·逆波动", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND17_RESULTS.md",
-		"description": (
-			"- **策略定位**：沪深 A 股活跃股集合竞价隔日反抽与 T+1 逐分钟卖出研究，统一 2021-01-04 至 2026-11-30（1,431 个交易日）100 万元跨年连续复投，按 242 日复利年化。\n"
-			"- **版本演进**：从 R2-3 量价混合（47.70% 年化）→ R4-7 逐分钟规则止盈（67.54%）→ R8-11 竞价漂移预测限价与逆波动配权（81.38%）→ R12-16 路径与深低开严格替补（85.51%）→ R17-21 因果卖出模型与深低开甜区融合（92.31%–94.91%）。\n"
-			"- **当前正式研究基准**：`K5_ml_exit`（固定原前五买单，仅替换卖出侧为严格因果 10:00 扩张 LightGBM 卖出模型 + 涨停锁仓/连板续持），在正常、提前 3 秒、四项联合压力与去尾重放四套情景下配对检验均显著（`t > 2.3`）。\n"
-			"- **重要风险披露**：2021–2026 历史区间已历经多轮探索；全部 R17-21 新方案在独立 2026 年（1–11 月）跑输上轮基准（+52.80%）；当前处于研究/影子验证阶段，尚未实盘。"
+		"version": "跨版本",
+		"preferred": (
+			"R23-25 锁定方案 (selected)",
+			"R26-28 严格修复 (repair)",
+			"R22 分层限价 (K5_ens20_pos345)",
+			"R17-21 纯卖出模型基准 (K5_ml_exit)",
 		),
+		"benchmarks": ("R22 原卖法 (E0_base_take)", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND26_RESULTS.md",
+		"description": "沪深 A 股集合竞价反抽，100 万元连续复投，242 日复利年化。各轮成本与成交假设不同，请在同一轮内比较。历史区间已用于多轮研究。",
+	},
+	"R26-28 动态修复": {
+		"key": "r26",
+		"version": "R26–R28",
+		"preferred": ("repair", "selected", "night", "inverse", "defensive", "base"),
+		"benchmarks": ("base", BENCHMARK_NAME),
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_dynamic_report",
+		"description": "检验容量反向步长、盘中提前卖出、隔夜跳空尾部模型与深低开严格修复（量比≥2倍、买压不平衡≥3%）。本轮未通过升级门槛，保留 R23 作为研究基准。",
+	},
+	"R23-25 佣金分批": {
+		"key": "r23",
+		"version": "R23–R25",
+		"preferred": ("selected", "night", "pos345_batch", "return", "pay20"),
+		"benchmarks": ("pay20", BENCHMARK_NAME),
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_batch_report",
+		"description": "按最低佣金门槛（约 58,548 元）合并卖出分片，并检验隔夜倾斜加权与仓位风控。锁定方案 selected（pay20 + 佣金门槛分批）为当前研究基准。",
+	},
+	"R22 分片复核": {
+		"key": "r22",
+		"version": "R22",
+		"preferred": ("K5_deep_pay20", "K5_ens20_pos345", "K5_ml_exit", "K5_deep_sw20"),
+		"benchmarks": ("E0_base_take", BENCHMARK_NAME),
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_r17_audit",
+		"description": "修正前一根已完成分钟封板、炸板两分钟后卖出、分片按单计费（最低 5 元）、卖出滑点 15 bp、参与率上限 1% 及深低开预测全覆盖后的同口径复核。",
 	},
 	"R17-21 卖出融合": {
 		"key": "r17_combine",
 		"version": "R17–R21",
 		"preferred": ("K5_ml_exit", "K5_deep_sw20", "K5_deep_pay20"),
 		"benchmarks": ("E0_base_take", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_r17_audit",
-		"description": (
-			"- **R17–R18 卖出升级**：修正 10:00 分流符号，引入因果 T+1 涨停锁仓/炸板即卖、T+2 连板续锁至 T+3，并以 10:00 扩张 LightGBM 连续预测午后相对上午卖价差（`ml_sell_t2late`），全段 5 年样本外秩 IC 均为正（均值 +0.0795）。\n"
-			"- **R19–R20 深低开独立模型与甜区限价**：取消训练截断，在 `gap < -3%` 独立子池训练 7 头 LightGBM 模型，配 `ind20`（`indicative × 1.020`）限价自动拒接跳涨透支单。\n"
-			"- **R21 锁定六方案**：`K5_ml_exit` 为新研究基准（92.31% / -23.83% / 47.79x）；`K5_deep_sw20` 收益最高（94.91% / 51.75x）；`K5_ens20_pos345` 回撤最低（-16.74% / 卡玛 5.36），但对提前 3 秒更敏感。"
-		),
+		"rerun_hint": "# 旧版归档见 ROUND17_RESULTS.md。按修正口径重放 R22\nuv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_r17_audit",
+		"description": "历史归档。该轮使用同分钟收盘价判断封板，按上午和下午合并计费。R22 已修正时序、分片佣金和深低开预测覆盖。",
 	},
 	"R12-16 路径替补": {
 		"key": "r12_path",
@@ -48,11 +68,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"preferred": ("strict", "base", "strict_q80"),
 		"benchmarks": ("base", BENCHMARK_NAME),
 		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_path_review",
-		"description": (
-			"- **R12 竞价路径特征**：聚合 09:20:00–09:24:51 有效快照构造 16 项路径特征（总计 97 项），滚动训练相对次日回款、隔夜跌幅 >2% 风险分类与深低开漂移 80% 分位模型。\n"
-			"- **R13 深低开替补**：严格替补要求买压为正、尾段回升且预测回款领先原第五名超 0.5pp，全段年化 85.51%（开发段 99.19%），但配对日收益差未通过 `t > 2` 门槛。\n"
-			"- **R14–R16 隔夜防守与回撤归因**：隔夜风险过滤与弱市减半未能改善收益回撤比，最终保留原前五逆波动（`base`）为基准。"
-		),
+		"description": "使用 09:20 至 09:24:51 的竞价路径，检验深低开替补、隔夜风险过滤与弱市减仓。",
 	},
 	"R8-11 漂移限价": {
 		"key": "r8_retention",
@@ -60,11 +76,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"preferred": ("adjusted_fixed_vol", "adjusted_three", "price15"),
 		"benchmarks": ("anchor", BENCHMARK_NAME),
 		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_retention_review",
-		"description": (
-			"- **R8 竞价成交价预测**：81 项特征 5 年滚动训练 5 个 LightGBM 模型，预测 09:25 竞价漂移、流动性、当日收盘、次日开盘与隔夜下行。\n"
-			"- **R9–R11 限价与逆波动配权**：以预测价 +1.5% 为限价自动过滤跳涨负 EV 单；主排序融合 75% 双快照量价分与 25% 日间扣漂移分，按 20 日波动率倒数分配前五预算（单票上限 34%），全段年化 81.38%、回撤 -26.01%、夏普 2.29。\n"
-			"- **高收益对照**：修正前三等权（`adjusted_three`）开发段年化 103.77%，全段 87.70% / 回撤 -31.77%。"
-		),
+		"description": "用 81 项特征估计竞价漂移、流动性、当日收盘、次日开盘和隔夜下行。对照预测价限价和逆波动预算分配。",
 	},
 	"R4-7 修复卖出": {
 		"key": "r4_repair",
@@ -72,11 +84,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"preferred": ("blend5_take", "blend5_buffer", "blend5_learned"),
 		"benchmarks": ("blend5_old", BENCHMARK_NAME),
 		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_repair_review",
-		"description": (
-			"- **R4 末三秒轨迹**：在原 67 特征基础上新增 14 项 54s→57s 修复特征，证实深低开在 09:24:57 至 09:25 开盘前已消耗约一半反弹空间。\n"
-			"- **R5–R6 逐分钟容量模拟**：引入 229 分钟/日真实分钟网格与单分钟 1% 成交量约束，检验 7 种次日卖法；10:00 规则分流 + 9%/18% 止盈在混合前五上取得 67.54% 年化（回撤 -43.16%）。\n"
-			"- **R7 10 点卖出模型**：用前半小时 22 项量价特征训练 LightGBM 预测午后相对上午价差，混合前五年化 63.87%，与规则分流相比日收益差不显著。"
-		),
+		"description": "用 54 秒和 57 秒的报价变化估计修复幅度，在 229 根分钟线上对照次日规则退出与模型卖出。",
 	},
 	"R2-3 量价混合": {
 		"key": "r2_volume",
@@ -84,11 +92,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"preferred": ("consensus_blend", "volume_annual"),
 		"benchmarks": ("volume_annual", BENCHMARK_NAME),
 		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_review",
-		"description": (
-			"- **R2 扩展池与量价排序**：补入高换手活跃回调池，67 项量价/资金流特征按截面超额净收益 5 年滚动训练（年更 `volume_annual` 年化 48.04%，期末 10.18x）。\n"
-			"- **R3 双快照混合**：要求 09:24:54 与 09:24:57 双时点均有效且 57 秒涨跌幅在 ±3% 内，融合模型均分与规则量价分（`consensus_blend` 年化 47.70%，夏普 1.47，期末 10.04x）。\n"
-			"- **12 月留出**：2026-12-01 至 12-16 独立起资 100 万，两版均跑输中证 500，详见明细中的 12 月留出表。"
-		),
+		"description": "在活跃回调池对比 67 项量价和资金流特征，检验 09:24:54 和 09:24:57 双快照排序。",
 	},
 	"R1 首轮复现": {
 		"key": "r1_baseline",
@@ -96,16 +100,13 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"preferred": ("union_fast", "union_depth", "union_daily"),
 		"benchmarks": ("union_daily", R1_BENCHMARK_NAME),
 		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.research_attack_husky audit",
-		"description": (
-			"- **口径说明**：R1 首轮复现为**每年独立 100 万元空仓起资**（非跨年连续复投），主图展示 2026-01-05 至 2026-11-30 检验期（219 交易日）；2025 验证期与 2021–2026 逐年压力复核请查看下方明细标签页。\n"
-			"- **核心结论**：按 2025 年验证结果正式预选的日线模型 `union_daily` 在 2026 年亏 8.64%（最大回撤 -24.11%）；加入盘口资金流与动态退出的事后候选 `union_fast` 同期收益 +7.96%（回撤 -7.27%）。"
-		),
+		"description": "每年独立以 100 万元空仓起步，逐年核对日线模型、盘口资金流和动态退出。",
 	},
 }
 
 _R17_SPECS = (
-	("K5_ml_exit", "r17_combine/K5_ml_exit/base_nav.csv", "r17_combine/K5_ml_exit/trades.csv", "新正式研究基准：原前五买单 + 10:00 扩张 LightGBM 卖出与涨停锁仓连板续持"),
-	("K5_deep_sw20", "r17_combine/K5_deep_sw20/base_nav.csv", "r17_combine/K5_deep_sw20/trades.csv", "全段收益最高：独立深低开甜区集成 + ind20 限价 + ml_sell_t2late"),
+	("K5_ml_exit", "r17_combine/K5_ml_exit/base_nav.csv", "r17_combine/K5_ml_exit/trades.csv", "原前五买单 + 10:00 扩张 LightGBM 卖出与涨停锁仓连板续持"),
+	("K5_deep_sw20", "r17_combine/K5_deep_sw20/base_nav.csv", "r17_combine/K5_deep_sw20/trades.csv", "独立深低开甜区集成 + ind20 限价 + ml_sell_t2late"),
 	("K5_deep_pay20", "r17_combine/K5_deep_pay20/base_nav.csv", "r17_combine/K5_deep_pay20/trades.csv", "DEV 胜出：确认深低开 + ind20 限价 + ml_sell_t2late"),
 	("K5_deep_ens20", "r17_combine/K5_deep_ens20/base_nav.csv", "r17_combine/K5_deep_ens20/trades.csv", "低回撤独立深低开集成 + ind20 限价 + ml_sell_t2late"),
 	("K5_ens20_pos345", "r17_combine/K5_ens20_pos345/base_nav.csv", "r17_combine/K5_ens20_pos345/trades.csv", "低回撤均衡版：3–5 位收紧 +1.0% 限价 + 深低开集成"),
@@ -164,11 +165,57 @@ _MILESTONE_SPECS = (
 	("R2-3 双快照混合", "R2-3", "volume/consensus/ledger.csv", "volume/consensus/trades.csv", "volume/consensus/stress.csv", ("year_variant_scenario", ("continuous", "blend", "main")), "双时点（54s/57s）有效混合前十，原三池 ±3%"),
 	("R4-7 混合前五·规则止盈", "R4-7", "repair/ten/continuous/blend5/take_nav.csv", "repair/ten/continuous/blend5/take_trades.csv", "repair/ten/continuous/blend5/stress.csv", ("case", "take"), "双快照混合前五 + 逐分钟 1% 容量模拟 + 10 点规则分流止盈"),
 	("R8-11 修正前五·逆波动", "R8-11", "retention/pricing/adjusted_fixed_vol/base_nav.csv", "retention/pricing/adjusted_fixed_vol/trades.csv", "retention/pricing/adjusted_fixed_vol/results.csv", ("scenario", "base"), "竞价漂移预测 + 预测价+1.5% 限价 + 逆波动预算分配（上轮基准 E0）"),
-	("R8-11 修正前三·等权", "R8-11", "retention/pricing/adjusted_three/base_nav.csv", "retention/pricing/adjusted_three/trades.csv", "retention/pricing/adjusted_three/results.csv", ("scenario", "base"), "修正排序前三等权集中版（开发段年化 103.77%）"),
+	("R8-11 修正前三·等权", "R8-11", "retention/pricing/adjusted_three/base_nav.csv", "retention/pricing/adjusted_three/trades.csv", "retention/pricing/adjusted_three/results.csv", ("scenario", "base"), "修正排序前三等权集中版"),
 	("R12-16 严格深低开替补", "R12-16", "path/strict/base_nav.csv", "path/strict/trades.csv", "path/strict/results.csv", ("scenario", "base"), "97 特征竞价路径模型，严格深低开替补第五名"),
-	("R17-21 纯卖出模型基准 (K5_ml_exit)", "R17-21", "r17_combine/K5_ml_exit/base_nav.csv", "r17_combine/K5_ml_exit/trades.csv", "r17_combine/K5_ml_exit/results.csv", ("scenario", "base"), "新正式研究基准：原前五买单 + 10:00 扩张 LightGBM 卖出与涨停锁仓连板续持"),
-	("R17-21 深低开甜区融合 (K5_deep_sw20)", "R17-21", "r17_combine/K5_deep_sw20/base_nav.csv", "r17_combine/K5_deep_sw20/trades.csv", "r17_combine/K5_deep_sw20/results.csv", ("scenario", "base"), "全段年化最高：独立深低开甜区集成 + ind20 限价 + 因果卖出模型"),
-	("R17-21 低回撤均衡 (K5_ens20_pos345)", "R17-21", "r17_combine/K5_ens20_pos345/base_nav.csv", "r17_combine/K5_ens20_pos345/trades.csv", "r17_combine/K5_ens20_pos345/results.csv", ("scenario", "base"), "低回撤均衡版：3–5 位收紧 +1.0% 限价，全段最大回撤压至 -16.74%"),
+	("R17-21 纯卖出模型基准 (K5_ml_exit)", "R17-21", "r17_combine/K5_ml_exit/base_nav.csv", "r17_combine/K5_ml_exit/trades.csv", "r17_combine/K5_ml_exit/results.csv", ("scenario", "base"), "原前五买单 + 10:00 扩张 LightGBM 卖出与涨停锁仓连板续持"),
+	("R17-21 深低开甜区融合 (K5_deep_sw20)", "R17-21", "r17_combine/K5_deep_sw20/base_nav.csv", "r17_combine/K5_deep_sw20/trades.csv", "r17_combine/K5_deep_sw20/results.csv", ("scenario", "base"), "独立深低开甜区集成 + ind20 限价 + 因果卖出模型"),
+	("R17-21 低回撤均衡 (K5_ens20_pos345)", "R17-21", "r17_combine/K5_ens20_pos345/base_nav.csv", "r17_combine/K5_ens20_pos345/trades.csv", "r17_combine/K5_ens20_pos345/results.csv", ("scenario", "base"), "低回撤均衡版：3–5 位收紧 +1.0% 限价"),
+)
+
+R22_VIEW = ATTACK_HUSKY_VIEWS["R22 分片复核"]
+
+_R22_MILESTONES = (
+	("E0_base_take", "原卖法", "R22 同口径原卖法：R11 修正前五逆波动 + 旧 10 点规则分流止盈"),
+	("K5_deep_pay20", "预期收益替补", "R22 收益最高：确认深低开按预期收益替补 + ind20 限价 + 因果次日模型"),
+	("K5_ens20_pos345", "分层限价", "R22 低回撤均衡：3–5 位收紧 +1.0% 限价 + 深低开集成"),
+)
+
+_R23_SPECS = (
+	("selected", "锁定方案：pay20 买单 + 逆波动仓位 + 5.85 万最低佣金门槛分批卖出（研究基准）"),
+	("night", "隔夜倾斜对照：在逆波动权重上叠加隔夜预测指数倾斜 + 佣金门槛分批"),
+	("return", "大步长对照：12 万元分片步长 + pay20 买单 + 逆波动仓位"),
+	("pos345_batch", "分层限价对照：pos345 主池 3–5 位收紧 + 佣金门槛分批（最低回撤）"),
+	("drawdown", "回撤降仓对照：影子净值回撤超 10% 后七折仓位"),
+	("night10", "首夜风控对照：近 10 日首夜均值亏超 35 bp 后七折仓位"),
+	("vol25", "波动目标 25%：按 T-1 影子净值 20 日波动率缩放至 25%"),
+	("defensive", "波动目标 20%：按 T-1 影子净值 20 日波动率缩放至 20%"),
+	("pay20", "R22 基线对照：pay20 逐分钟分片卖出（未合批）"),
+	("pos345", "R22 基线对照：pos345 逐分钟分片卖出（未合批）"),
+)
+
+_R23_MILESTONES = (
+	("selected", "锁定方案", "pay20 买单 + 逆波动仓位 + 按最低佣金门槛（约 5.85 万）分批卖出"),
+	("night", "隔夜倾斜", "pay20 买单 + 隔夜预测倾斜权重 + 佣金门槛分批卖出"),
+	("pos345_batch", "分层限价", "pos345 分层限价买单 + 佣金门槛分批卖出（全段低回撤）"),
+)
+
+_R26_SPECS = (
+	("repair", "严格修复对照：深低开额外要求量比 ≥2x 且不平衡 ≥3% + 盘中提前卖出"),
+	("selected", "开发锁定方案：佣金门槛分批 + 盘中预测低于 -15 bp 提前全仓卖出"),
+	("night", "温和隔夜倾斜：旧相对隔夜预测倾斜权重 + 提前卖出"),
+	("inverse", "容量反向步长：按近 5 分钟成交容量反向缩放步长（0.5–3 倍）"),
+	("base", "R23 基准对照：pay20 买单 + 固定佣金门槛分批卖出"),
+	("return", "双向盘中择时：预测低于 -15 bp 提前卖、高于 +15 bp 暂缓新增卖量"),
+	("penalty", "跳涨惩罚对照：深低开替补加入跳涨未成交机会成本惩罚"),
+	("no_deep", "取消深低开对照：仅保留主池前五 + 提前卖出"),
+	("defensive", "分层限价对照：pos345 主池 3–5 位收紧 + 提前卖出（全段最低回撤）"),
+	("joint_gap", "跳空与尾部联合：新隔夜缺口与 -2% 尾部概率联合权重 + 提前卖出"),
+)
+
+_R26_MILESTONES = (
+	("selected", "提前卖出", "开发锁定：佣金门槛分批 + 盘中预测低于 -15 bp 提前全仓卖出"),
+	("repair", "严格修复", "深低开严格修复（量比 ≥2x、不平衡 ≥3%）+ 盘中提前卖出"),
+	("defensive", "分层限价", "pos345 分层限价 + 盘中提前卖出（全段最低回撤）"),
 )
 
 _SCENARIO_LABELS = {
@@ -251,6 +298,9 @@ def _match_stat_row(frame: pd.DataFrame, matcher: tuple[str, Any]) -> dict[str, 
 	elif kind == "variant_scenario" and {"variant", "scenario"} <= set(frame):
 		v, s = target
 		matched = frame.loc[(frame["variant"].astype(str) == str(v)) & (frame["scenario"].astype(str) == str(s))]
+	elif kind == "name_scenario" and {"name", "scenario"} <= set(frame):
+		n, s = target
+		matched = frame.loc[(frame["name"].astype(str) == str(n)) & (frame["scenario"].astype(str) == str(s))]
 	elif kind == "period_scenario" and {"period", "scenario"} <= set(frame):
 		p, s = target
 		matched = frame.loc[(frame["period"].astype(str) == str(p)) & (frame["scenario"].astype(str) == str(s))]
@@ -411,7 +461,29 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 	entries = []
 	benchmark_series = None
 	stress_rows = []
-	for name, stage, nav_rel, trade_rel, stat_rel, matcher, desc in _MILESTONE_SPECS:
+	milestones = list(_MILESTONE_SPECS)
+	if (root / "r22/comparison.csv").is_file():
+		for variant, label, desc in _R22_MILESTONES:
+			folder = f"r22/{variant}"
+			milestones.append((
+				f"R22 {label} ({variant})", "R22", f"{folder}/base_nav.csv", f"{folder}/trades.csv",
+				f"{folder}/results.csv", ("scenario", "base"), desc,
+			))
+	if (root / "r23/comparison.csv").is_file():
+		for variant, label, desc in _R23_MILESTONES:
+			folder = f"r23/{variant}"
+			milestones.append((
+				f"R23-25 {label} ({variant})", "R23-25", f"{folder}/base_nav.csv", f"{folder}/trades.csv",
+				"r23/comparison.csv", ("name_scenario", (variant, "base")), desc,
+			))
+	if (root / "r26/comparison.csv").is_file():
+		for variant, label, desc in _R26_MILESTONES:
+			folder = f"r26/{variant}"
+			milestones.append((
+				f"R26-28 {label} ({variant})", "R26-28", f"{folder}/base_nav.csv", f"{folder}/trades.csv",
+				"r26/comparison.csv", ("name_scenario", (variant, "base")), desc,
+			))
+	for name, stage, nav_rel, trade_rel, stat_rel, matcher, desc in milestones:
 		nav_path = root / nav_rel
 		if not nav_path.is_file():
 			continue
@@ -424,6 +496,8 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 		entries.append((name, stage, nav, stat, desc, account, trade_path))
 		if not stat_df.empty:
 			sub = stat_df.copy()
+			if matcher[0] == "name_scenario" and "name" in sub:
+				sub = sub.loc[sub["name"].astype(str) == str(matcher[1][0])]
 			if "period" in sub:
 				sub = sub.loc[sub["period"].astype(str) == "continuous"]
 			if "year" in sub:
@@ -444,10 +518,14 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 	r1_stress = _read_csv(root / "candidate" / "stress.csv")
 	if not r1_stress.empty and "scenario" in r1_stress:
 		details["r1_reference"] = r1_stress.loc[r1_stress["scenario"].astype(str) == "base"].copy()
-	details["paired"] = _read_csv(root / "r17_combine" / "paired.csv")
-	details["drawdown_attr"] = _read_csv(root / "r17_combine" / "drawdowns.csv")
+	latest = next(
+		(folder for folder in ("r26", "r23", "r22", "r17_combine") if (root / folder / "comparison.csv").is_file()),
+		"r17_combine",
+	)
+	details["paired"] = _read_csv(root / latest / "paired.csv")
+	details["drawdown_attr"] = _read_csv(root / latest / "drawdowns.csv")
 	return _assemble_continuous_frames(
-		"R1–R21",
+		"跨版本",
 		entries,
 		benchmark_series,
 		BENCHMARK_NAME,
@@ -456,17 +534,58 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 			"root": str(root),
 			"initial_cash": INITIAL_CAPITAL,
 			"periods_per_year": PERIODS_PER_YEAR,
-			"note": "同时间轴连续复投里程碑横比（2021–2026-11）；R1 为每年独立起资，单列于 R1 独立年起资明细。",
+			"note": "同时间轴连续复投里程碑横比（2021–2026-11，覆盖 R2 至 R28）；R1 为每年独立起资，单列于 R1 独立年起资明细。",
 		},
 	)
 
 
-def _load_r17_combine(root: Path) -> AttackHuskyPanelFrames | None:
-	comp = _read_csv(root / "r17_combine" / "comparison.csv")
+def _load_r23_or_r26(
+	root: Path,
+	folder: str,
+	version_label: str,
+	specs: tuple[tuple[str, str], ...],
+) -> AttackHuskyPanelFrames | None:
+	comp = _read_csv(root / folder / "comparison.csv")
 	entries = []
 	benchmark_series = None
-	for name, nav_rel, trade_rel, desc in _R17_SPECS:
-		nav_path = root / nav_rel
+	for name, desc in specs:
+		nav_path = root / folder / name / "base_nav.csv"
+		if not nav_path.is_file():
+			continue
+		nav, bench, account = _read_ledger_nav(nav_path)
+		if benchmark_series is None and bench is not None:
+			benchmark_series = bench
+		stat = _match_stat_row(comp, ("name_scenario", (name, "base")))
+		entries.append((name, version_label, nav, stat, desc, account, nav_path.parent / "trades.csv"))
+
+	details = {
+		"stress": _format_stress_table(comp),
+		"paired": _read_csv(root / folder / "paired.csv"),
+		"drawdown_attr": _read_csv(root / folder / "drawdowns.csv"),
+		"development": _read_csv(root / folder / "development.csv"),
+		"fixed": _read_csv(root / folder / "fixed.csv"),
+		"nights": _read_csv(root / folder / "nights.csv"),
+		"pairs": _read_csv(root / folder / "pairs.csv"),
+		"quality": _read_csv(root / folder / "quality.csv"),
+		"runoff": _read_csv(root / folder / "runoff.csv"),
+	}
+	return _assemble_continuous_frames(
+		version_label,
+		entries,
+		benchmark_series,
+		BENCHMARK_NAME,
+		details,
+		{"root": str(root / folder), "initial_cash": INITIAL_CAPITAL, "periods_per_year": PERIODS_PER_YEAR},
+	)
+
+
+def _load_r17_combine(root: Path, folder: str = "r17_combine") -> AttackHuskyPanelFrames | None:
+	comp = _read_csv(root / folder / "comparison.csv")
+	entries = []
+	benchmark_series = None
+	version = "R22" if folder == "r22" else "R17-21"
+	for name, _, _, desc in _R17_SPECS:
+		nav_path = root / folder / name / "base_nav.csv"
 		if not nav_path.is_file():
 			continue
 		nav, bench, account = _read_ledger_nav(nav_path)
@@ -475,7 +594,7 @@ def _load_r17_combine(root: Path) -> AttackHuskyPanelFrames | None:
 		stat = _match_stat_row(comp, ("variant_scenario", (name, "base")))
 		if not stat:
 			stat = _match_stat_row(_read_csv(nav_path.parent / "results.csv"), ("scenario", "base"))
-		entries.append((name, "R17-21", nav, stat, desc, account, root / trade_rel))
+		entries.append((name, version, nav, stat, desc, account, nav_path.parent / "trades.csv"))
 
 	examples_frames = [
 		df for df in (_read_csv(root / "deep" / "examples_2026.csv"), _read_csv(root / "deep" / "examples_2026dec.csv"))
@@ -483,19 +602,19 @@ def _load_r17_combine(root: Path) -> AttackHuskyPanelFrames | None:
 	]
 	details = {
 		"stress": _format_stress_table(comp),
-		"paired": _read_csv(root / "r17_combine" / "paired.csv"),
-		"drawdown_attr": _read_csv(root / "r17_combine" / "drawdowns.csv"),
-		"exit_ablation": _read_csv(root / "exit" / "full_exits.csv"),
-		"r21_full": _read_csv(root / "r17_combine" / "r21_full.csv"),
+		"paired": _read_csv(root / folder / "paired.csv"),
+		"drawdown_attr": _read_csv(root / folder / "drawdowns.csv"),
+		"exit_ablation": _read_csv(root / "exit" / "full_exits.csv") if folder != "r22" else pd.DataFrame(),
+		"r21_full": _read_csv(root / folder / "r21_full.csv"),
 		"examples": pd.concat(examples_frames, ignore_index=True) if examples_frames else pd.DataFrame(),
 	}
 	return _assemble_continuous_frames(
-		"R17–R21",
+		version,
 		entries,
 		benchmark_series,
 		BENCHMARK_NAME,
 		details,
-		{"root": str(root / "r17_combine"), "initial_cash": INITIAL_CAPITAL, "periods_per_year": PERIODS_PER_YEAR},
+		{"root": str(root / folder), "initial_cash": INITIAL_CAPITAL, "periods_per_year": PERIODS_PER_YEAR},
 	)
 
 
@@ -718,6 +837,9 @@ def _load_r1_baseline(root: Path) -> AttackHuskyPanelFrames | None:
 
 _LOADERS = {
 	"overview": _load_overview,
+	"r26": lambda root: _load_r23_or_r26(root, "r26", "R26–R28", _R26_SPECS),
+	"r23": lambda root: _load_r23_or_r26(root, "r23", "R23–R25", _R23_SPECS),
+	"r22": lambda root: _load_r17_combine(root, "r22"),
 	"r17_combine": _load_r17_combine,
 	"r12_path": _load_r12_path,
 	"r8_retention": _load_r8_retention,

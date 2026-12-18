@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# fin-kb wrapper: safety checks + status + context max-chars guard.
+# Usage: kb search|context|stats|index|serve|status [args...]
+set -u
+ROOT=/data3/smb/fin-quant-reports
+KB="$ROOT/.fin-kb/kb.py"
+DB="$ROOT/.fin-kb/knowledge.sqlite3"
+MIN_CTX=3000
+
+if [ ! -f "$KB" ]; then
+  echo "fin-kb 不可用：找不到 $KB（检查 /data3 是否挂载、目录是否改名）" >&2
+  exit 2
+fi
+if [ ! -f "$DB" ]; then
+  echo "索引数据库不存在：$DB" >&2
+  echo "先建索引：$KB index" >&2
+  exit 2
+fi
+if ! command -v pdftotext >/dev/null 2>&1 && [ "${1:-}" = "index" ]; then
+  echo "警告：缺少 pdftotext（安装 poppler），PDF 将全部抽取失败" >&2
+fi
+
+cmd="${1:-}"
+shift 2>/dev/null || true
+
+case "$cmd" in
+  status)
+    python3 "$KB" stats
+    stale=$(find "$ROOT" -path "$ROOT/.fin-kb" -prune -o -type f \
+      \( -iname '*.pdf' -o -iname '*.md' -o -iname '*.txt' \) \
+      -newer "$DB" -print 2>/dev/null | wc -l)
+    echo "未索引的新/改文件: $stale"
+    [ "$stale" -gt 0 ] && echo "→ 运行: $KB index  （增量，通常数秒）"
+    exit 0
+    ;;
+  context)
+    # argparse 取最后一次出现的 --max-chars；小于 MIN_CTX 会输出 0 字节，这里兜底。
+    seen=0; maxc=""
+    args=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --max-chars)    seen=1; maxc="${2:-}" ;;
+        --max-chars=*)  seen=1; maxc="${1#*=}" ;;
+      esac
+      args+=("$1"); shift
+    done
+    if [ "$seen" -eq 0 ]; then
+      exec python3 "$KB" context "${args[@]}" --max-chars 8000
+    fi
+    if ! [[ "$maxc" =~ ^[0-9]+$ ]] || [ "$maxc" -lt "$MIN_CTX" ]; then
+      echo "提示：--max-chars=$maxc 太小，单个 chunk 约 2200 字符，会输出空结果；已提升到 $MIN_CTX" >&2
+      exec python3 "$KB" context "${args[@]}" --max-chars "$MIN_CTX"
+    fi
+    exec python3 "$KB" context "${args[@]}"
+    ;;
+  "")
+    exec python3 "$KB" --help
+    ;;
+  *)
+    exec python3 "$KB" "$cmd" "$@"
+    ;;
+esac

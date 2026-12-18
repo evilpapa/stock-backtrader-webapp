@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from .exceptions import DataValidationError
-from .models import BAR_DATA_KINDS, Adjust, BarTimestamp, DataKind, DataRequest, DataResult
+from .models import BAR_DATA_KINDS, Adjust, DataKind, DataRequest, DataResult
 from .ticker import TickerMapper
 
 
@@ -132,6 +132,15 @@ class Normalizer:
         keys = ["symbol", "datetime"]
         frame = frame.drop_duplicates(subset=keys, keep="last")
         frame = frame.sort_values(["symbol", "datetime"]).reset_index(drop=True)
+        if result.data_kind == DataKind.REALTIME and result.source == "xtquant":
+            # Before the opening match QMT publishes the book with zero placeholders
+            # for the unformed daily range. Keep the indicative book in execution_state.
+            local = frame["datetime"].dt.tz_convert("Asia/Shanghai")
+            auction = local.dt.hour.eq(9) & local.dt.minute.between(15, 24)
+            unformed = auction & frame[["open", "high", "low"]].eq(0).all(axis=1) & frame["close"].ge(0)
+            if unformed.any():
+                frame.loc[unformed, ["open", "high", "low"]] = np.nan
+                frame.loc[unformed & frame["close"].eq(0), "close"] = np.nan
         self._validate_ohlc(frame, result.source)
         return frame[columns]
 

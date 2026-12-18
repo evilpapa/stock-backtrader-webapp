@@ -108,6 +108,54 @@ def _build_mock_archive(root: Path) -> Path:
 		encoding="utf-8",
 	)
 
+	# R22
+	_write_ledger(root / "r22/K5_deep_pay20/base_nav.csv", [1_055_000.0, 1_045_000.0, 1_550_000.0])
+	_write_ledger(root / "r22/K5_ens20_pos345/base_nav.csv", [1_045_000.0, 1_040_000.0, 1_450_000.0])
+	_write_ledger(root / "r22/E0_base_take/base_nav.csv", [1_025_000.0, 1_015_000.0, 1_250_000.0])
+	_write_trades(root / "r22/K5_deep_pay20/trades.csv")
+	pd.DataFrame([
+		{"variant": "K5_deep_pay20", "scenario": "base", "net": 0.55, "annual": 0.69, "drawdown": -0.01, "sharpe": 1.94, "calmar": 2.30, "wins": 0.47, "exposure": 0.40, "alpha": 0.55, "excess": 0.0022, "filled": 84, "orders": 100},
+		{"variant": "K5_ens20_pos345", "scenario": "base", "net": 0.45, "annual": 0.65, "drawdown": -0.01, "sharpe": 1.98, "calmar": 2.65, "wins": 0.47, "exposure": 0.39, "alpha": 0.52, "excess": 0.0021, "filled": 82, "orders": 100},
+		{"variant": "E0_base_take", "scenario": "base", "net": 0.25, "annual": 0.48, "drawdown": -0.01, "sharpe": 1.50, "calmar": 1.35, "wins": 0.46, "exposure": 0.40, "alpha": 0.40, "excess": 0.0017, "filled": 85, "orders": 100},
+	]).to_csv(root / "r22/comparison.csv", index=False)
+	pd.DataFrame([{"variant": "K5_deep_pay20", "scenario": "base", "daily_diff_bp": 5.28, "t_stat": 3.80, "ci_lo_bp": 2.53, "ci_hi_bp": 7.89}]).to_csv(root / "r22/paired.csv", index=False)
+	pd.DataFrame([{"variant": "K5_deep_pay20", "peak": "2024-01-02", "trough": "2024-01-03", "drawdown": -0.01, "entry": 0.01, "first_night": -0.01, "other": -0.01}]).to_csv(root / "r22/drawdowns.csv", index=False)
+	for v, n in (("K5_deep_pay20", 0.55), ("K5_ens20_pos345", 0.45), ("E0_base_take", 0.25)):
+		pd.DataFrame([{"variant": v, "scenario": "base", "net": n, "annual": 0.65, "drawdown": -0.01, "sharpe": 1.95, "wins": 0.47, "exposure": 0.40, "filled": 84, "orders": 100}]).to_csv(root / f"r22/{v}/results.csv", index=False)
+
+	# R23-25
+	_write_ledger(root / "r23/selected/base_nav.csv", [1_070_000.0, 1_060_000.0, 1_700_000.0])
+	_write_ledger(root / "r23/pos345_batch/base_nav.csv", [1_065_000.0, 1_060_000.0, 1_650_000.0])
+	_write_ledger(root / "r23/pay20/base_nav.csv", [1_055_000.0, 1_045_000.0, 1_550_000.0])
+	_write_trades(root / "r23/selected/trades.csv")
+	pd.DataFrame([
+		{"name": "selected", "scenario": "base", "entry": "pay20", "batch": "fee", "weight": "vol", "risk": "full", "net": 0.70, "annual": 0.87, "drawdown": -0.01, "sharpe": 2.36, "calmar": 3.63, "wins": 0.48, "exposure": 0.41, "alpha": 0.65, "excess": 0.0026, "filled": 84, "orders": 100, "sell_fee_bp": 10.49},
+		{"name": "pos345_batch", "scenario": "base", "entry": "pos345", "batch": "fee", "weight": "vol", "risk": "full", "net": 0.65, "annual": 0.81, "drawdown": -0.01, "sharpe": 2.35, "calmar": 4.67, "wins": 0.48, "exposure": 0.40, "alpha": 0.62, "excess": 0.0025, "filled": 82, "orders": 100, "sell_fee_bp": 10.60},
+		{"name": "pay20", "scenario": "base", "entry": "pay20", "batch": "minute", "weight": "vol", "risk": "full", "net": 0.55, "annual": 0.69, "drawdown": -0.01, "sharpe": 1.94, "calmar": 2.30, "wins": 0.47, "exposure": 0.40, "alpha": 0.55, "excess": 0.0022, "filled": 84, "orders": 100, "sell_fee_bp": 15.91},
+	]).to_csv(root / "r23/comparison.csv", index=False)
+	pd.DataFrame([{"name": "selected", "reference": "pay20", "scenario": "base", "daily_diff_bp": 4.24, "t_stat": 5.50, "ci_lo_bp": 2.67, "ci_hi_bp": 5.65}]).to_csv(root / "r23/paired.csv", index=False)
+	pd.DataFrame([{"name": "selected", "peak": "2024-01-02", "trough": "2024-01-03", "drawdown": -0.01, "entry": 0.01, "first_night": -0.01, "other": -0.01}]).to_csv(root / "r23/drawdowns.csv", index=False)
+	pd.DataFrame([{"entry": "pay20", "batch": "fee", "fixed_fills": 5901, "slices": 394485, "saving": 1562156.0, "proceeds_delta": 191682.0, "net_delta": 1753838.0}]).to_csv(root / "r23/fixed.csv", index=False)
+	pd.DataFrame([{"name": "selected", "first_bp": -21.36, "later_bp": 3.20, "all_bp": -18.15, "carry_weight": 0.0688, "missing": 15, "worst_bp": -149.90}]).to_csv(root / "r23/nights.csv", index=False)
+	pd.DataFrame([{"date": "2024-01-04", "name": "selected", "nav": 1_700_000.0, "cash": 1_700_000.0, "lots": 0}]).to_csv(root / "r23/runoff.csv", index=False)
+
+	# R26-28
+	_write_ledger(root / "r26/repair/base_nav.csv", [1_080_000.0, 1_070_000.0, 1_800_000.0])
+	_write_ledger(root / "r26/selected/base_nav.csv", [1_068_000.0, 1_058_000.0, 1_680_000.0])
+	_write_ledger(root / "r26/base/base_nav.csv", [1_070_000.0, 1_060_000.0, 1_700_000.0])
+	_write_trades(root / "r26/repair/trades.csv")
+	pd.DataFrame([
+		{"name": "repair", "scenario": "base", "flow": "fee", "timing": "exit_15", "weight": "vol", "deep": "repair", "net": 0.80, "annual": 0.88, "drawdown": -0.01, "sharpe": 2.42, "calmar": 4.12, "wins": 0.49, "exposure": 0.41, "alpha": 0.65, "excess": 0.00265, "filled": 84, "orders": 100},
+		{"name": "selected", "scenario": "base", "flow": "fee", "timing": "exit_15", "weight": "vol", "deep": "pay20", "net": 0.68, "annual": 0.87, "drawdown": -0.01, "sharpe": 2.39, "calmar": 3.85, "wins": 0.49, "exposure": 0.41, "alpha": 0.64, "excess": 0.00260, "filled": 84, "orders": 100},
+		{"name": "base", "scenario": "base", "flow": "fee", "timing": "off", "weight": "vol", "deep": "pay20", "net": 0.70, "annual": 0.87, "drawdown": -0.01, "sharpe": 2.36, "calmar": 3.63, "wins": 0.48, "exposure": 0.41, "alpha": 0.65, "excess": 0.00264, "filled": 84, "orders": 100},
+	]).to_csv(root / "r26/comparison.csv", index=False)
+	pd.DataFrame([{"name": "repair", "scenario": "base", "daily_diff_bp": 0.15, "t_stat": 0.20, "ci_lo_bp": -1.32, "ci_hi_bp": 1.58}]).to_csv(root / "r26/paired.csv", index=False)
+	pd.DataFrame([{"name": "repair", "peak": "2024-01-02", "trough": "2024-01-03", "drawdown": -0.01, "entry": 0.01, "first_night": -0.01, "other": -0.01}]).to_csv(root / "r26/drawdowns.csv", index=False)
+	pd.DataFrame([{"name": "repair", "filled": 5901, "slices": 533077, "fee_saving": 93300.0, "gross_delta": -1855600.0, "net_delta": -1762300.0}]).to_csv(root / "r26/fixed.csv", index=False)
+	pd.DataFrame([{"date": "2024-01-02", "name": "repair", "ts_code": "300001.SZ", "per_order": 0.019, "control_per_order": -0.003, "delta": 0.022}]).to_csv(root / "r26/pairs.csv", index=False)
+	pd.DataFrame([{"year": 2026, "cutoff": 57, "model": "opening", "rows": 1000, "labels": 1000, "ic": 0.216, "last_train_exit": "2025-12-31"}]).to_csv(root / "r26/quality.csv", index=False)
+	pd.DataFrame([{"date": "2024-01-04", "name": "repair", "nav": 1_800_000.0, "cash": 1_800_000.0, "lots": 0}]).to_csv(root / "r26/runoff.csv", index=False)
+
 	# R1
 	(root / "2026").mkdir(parents=True, exist_ok=True)
 	pd.DataFrame({
@@ -163,7 +211,10 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	assert views.options == [*ATTACK_HUSKY_VIEWS, "模拟盘盈亏"]
 	assert views.value == "跨版本对比"
 	# Cross-version summary table is rendered above the hero dashboard
-	assert page.dataframe[0].value["版本"].tolist() == ["R2-3", "R2-3", "R4-7", "R8-11", "R12-16", "R17-21", "R17-21"]
+	assert page.dataframe[0].value["版本"].tolist() == [
+		"R2-3", "R2-3", "R4-7", "R8-11", "R12-16", "R17-21", "R17-21",
+		"R22", "R22", "R22", "R23-25", "R23-25", "R26-28", "R26-28",
+	]
 
 	def chart_end() -> float:
 		return json.loads(page.get("echarts_chart")[0].proto.spec)["series"][0]["data"][-1][-1]
@@ -173,13 +224,28 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 		assert not page.exception and not page.error
 		return [tab.label for tab in page.tabs]
 
-	# Default primary in overview is K5_ml_exit (1.50 -> +50%)
-	assert chart_end() == pytest.approx(50.0)
+	# Default primary in overview is R23-25 锁定方案 (selected) (1.70 -> +70%)
+	assert chart_end() == pytest.approx(70.0)
 	# Switch primary strategy in overview
-	page.selectbox(key="attack_husky_overview_primary").set_value("R17-21 深低开甜区融合 (K5_deep_sw20)").run()
-	assert chart_end() == pytest.approx(60.0)
+	page.selectbox(key="attack_husky_overview_primary").set_value("R26-28 严格修复 (repair)").run()
+	assert chart_end() == pytest.approx(80.0)
 
-	# Switch through individual version views
+	# Switch through R26-28, R23-25, R22 and earlier version views
+	r26_tabs = show("R26-28 动态修复")
+	assert {"绩效对比", "年度收益", "压力测试", "配对检验", "回撤归因", "固定买单归因", "第五名配对", "期末余仓追踪", "模型质量"} <= set(r26_tabs)
+	assert page.selectbox(key="attack_husky_r26_primary").value == "repair"
+	assert chart_end() == pytest.approx(80.0)
+
+	r23_tabs = show("R23-25 佣金分批")
+	assert {"绩效对比", "年度收益", "压力测试", "配对检验", "回撤归因", "固定买单归因", "隔夜损益分解", "期末余仓追踪"} <= set(r23_tabs)
+	assert page.selectbox(key="attack_husky_r23_primary").value == "selected"
+	assert chart_end() == pytest.approx(70.0)
+
+	r22_tabs = show("R22 分片复核")
+	assert {"绩效对比", "年度收益", "压力测试", "配对检验", "回撤归因", "累计净值"} <= set(r22_tabs)
+	assert page.selectbox(key="attack_husky_r22_primary").value == "K5_deep_pay20"
+	assert chart_end() == pytest.approx(55.0)
+
 	r17_tabs = show("R17-21 卖出融合")
 	assert {"绩效对比", "年度收益", "压力测试", "配对检验", "回撤归因", "累计净值"} <= set(r17_tabs)
 	assert page.selectbox(key="attack_husky_r17_combine_primary").value == "K5_ml_exit"

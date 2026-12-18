@@ -10,14 +10,16 @@ from scripts.attack_husky_panel import CACHE, KEY, index_prices
 from src.datahub.duckdb_frames import read_frame
 
 
-def fees(gross, date, sell=False):
+def fees(gross, date, sell=False, commission_rate=0.00025):
     transfer = np.where(date < pd.Timestamp("2022-04-29"), 0.00002, 0.00001)
     stamp = np.where(date < pd.Timestamp("2023-08-28"), 0.001, 0.0005) if sell else 0
-    return np.where(gross > 0, np.maximum(5.0, gross * 0.00025) + gross * (transfer + stamp), 0.0)
+    return np.where(gross > 0, np.maximum(5.0, gross * commission_rate) + gross * (transfer + stamp), 0.0)
 
 
-def order_size(limit, budget, star):
-    shares = np.maximum(0, np.floor((budget - 5) / (1.00027 * limit) / 100)) * 100
+def order_size(limit, budget, star, commission_rate=0.00025):
+    # Reserve the minimum fee and a conservative transfer buffer before rounding.
+    rate = 1.0 + commission_rate + 0.00002
+    shares = np.maximum(0, np.floor((budget - 5) / (rate * limit) / 100)) * 100
     return np.where(star & (shares < 200), 0, shares)
 
 
@@ -96,10 +98,12 @@ def simulate(
     stale_days=None,
     sell_plan=None,
     weighted=False,
+    commission_rate=0.00025,
 ):
     cash = nav = capital
     holdings = []
     activity, curve = [], []
+    sell_slices = 0
     by_date = {date: list(group.itertuples()) for date, group in picks.groupby("date")}
     if count <= 0 or any(len(rows) > count for rows in by_date.values()) or picks.duplicated(KEY).any():
         raise ValueError("Expected at most one buy per symbol and at most count buys per day")
@@ -126,7 +130,7 @@ def simulate(
                 continue
             ticket = min(batch * row.budget_fraction, row.budget_cap) if weighted else batch / count
             budget = ticket / (1 + buy_impact / 10000)
-            order = int(order_size(row.limit, budget, row.star))
+            order = int(order_size(row.limit, budget, row.star, commission_rate))
             qty = int(quantities(order, row.auction, row.limit, row.lots, participation, row.star))
             gross = qty * row.auction if qty else 0.0
             if residual and qty < order and row.early_low < row.limit and row.early_volume > 0:
@@ -134,7 +138,7 @@ def simulate(
                 if qty + extra >= (200 if row.star else 100):
                     qty += extra
                     gross += extra * row.limit
-            fee = float(fees(gross, date)) + gross * buy_impact / 10000
+            fee = float(fees(gross, date, commission_rate=commission_rate)) + gross * buy_impact / 10000
             cash -= gross + fee
             if cash < -1e-6:
                 raise ArithmeticError("Budget exceeded")
@@ -164,7 +168,7 @@ def simulate(
                     ("am", morning, quote.am_cap, quote.am),
                     ("pm", None, quote.pm_cap, quote.pm),
                 ]
-            for side, target, capacity, vwap in windows:
+            for side, target, capacity, vwap, *per_minute in windows:
                 if not lot.qty:
                     break
                 wanted = lot.qty if target is None else target
@@ -174,7 +178,15 @@ def simulate(
                 if star and (qty < 200 or 0 < lot.qty - qty < 200):
                     qty = 0
                 gross = qty * lot.scale * vwap * (1 - slip / 10000) if qty else 0.0
-                fee = float(fees(gross, date, True))
+                if per_minute:
+                    minute_fills, minute_prices = per_minute[0]
+                    if int(minute_fills.sum()) != qty:
+                        raise ArithmeticError("Minute and window fills do not reconcile")
+                    sell_slices += np.count_nonzero(minute_fills)
+                    minute_gross = minute_fills * (lot.scale * (1 - slip / 10000)) * minute_prices
+                    fee = float(fees(minute_gross, date, True, commission_rate).sum())
+                else:
+                    fee = float(fees(gross, date, True, commission_rate))
                 lot.qty -= qty
                 consumed[key] = used + qty
                 cash += gross - fee
@@ -189,4 +201,5 @@ def simulate(
         activity, columns=["date", "ts_code", "entry", "side", "wanted", "shares", "gross", "fees", "cash"]
     )
     equity = pd.DataFrame(curve, columns=["date", "cash", "nav", "lots", "overdue"]).set_index("date")
+    log.attrs["sell_slices"] = sell_slices
     return equity, log

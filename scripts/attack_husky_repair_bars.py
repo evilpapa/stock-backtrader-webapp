@@ -26,6 +26,15 @@ def prepare(year, directory=OUT):
     picks["date"] = picks.date.map(dict(pairwise(benchmark().index)))
     if picks.date.isna().any():
         raise ValueError("Missing scheduled exit day")
+    data = minute_paths(year, picks)
+    count = data.groupby(KEY).size()
+    write_frame(
+        directory / f"bars{year}.duckdb", data[KEY + ["minute", "close", "vwap", "cap", "vol", "amount"]]
+    )
+    print(year, len(picks), len(count), len(data), int(count.eq(229).sum()), flush=True)
+
+
+def minute_paths(year, picks):
     data = execution_bars(Path("data/tick_1m_parquet"), year, picks)
     ticks = [CACHE / f"auction{year}.duckdb"]
     if year == 2026:
@@ -49,11 +58,7 @@ def prepare(year, directory=OUT):
     data["minute"] = data.clock.map(
         dict(zip(times.strftime("%H:%M"), range(len(times)), strict=True))
     ).astype("int16")
-    count = data.groupby(KEY).size()
-    write_frame(
-        directory / f"bars{year}.duckdb", data[KEY + ["minute", "close", "vwap", "cap", "vol", "amount"]]
-    )
-    print(year, len(picks), len(count), len(data), int(count.eq(229).sum()), flush=True)
+    return data[KEY + ["minute", "close", "vwap", "cap", "vol", "amount"]]
 
 
 if __name__ == "__main__":

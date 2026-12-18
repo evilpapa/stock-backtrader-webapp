@@ -9,9 +9,15 @@ from queue import Empty, SimpleQueue
 from time import monotonic
 from zoneinfo import ZoneInfo
 
-from src.broker_contracts import Broker, BrokerEvent, OrderDisabled, OrderRequest, TERMINAL
+from src.broker_contracts import (
+    TERMINAL,
+    Broker,
+    OrderDisabled,
+    OrderRequest,
+)
 from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
+
 from .models import Quote, positive
 from .portfolio import PortfolioLedger
 
@@ -89,11 +95,13 @@ class ExecutionEngine:
         if not reconciliation["ok"]:
             raise AccountReconciliationBlocked(reconciliation)
 
-    def _dispatch(self, request):
+    def _dispatch(self, request, *, deadline=None):
         """Reserve once, commit locally, then dispatch once; never retry a write."""
         if not self.ledger.reserve(request):
             return
         try:
+            if deadline is not None and datetime.now(SHANGHAI) >= deadline:
+                raise OrderDisabled("order dispatch deadline expired")
             broker_id = self.broker.submit(request)
             if not broker_id or str(broker_id) in {"-1", "0"}:
                 raise RuntimeError("broker returned no confirmed order identity")
@@ -105,7 +113,8 @@ class ExecutionEngine:
 
     def submit_order(self, *, client_id: str, symbol: str, side: str, quantity: int,
                      limit_price: float, quote: Quote, now: datetime,
-                     allow_call_auction: bool = False, allow_concurrent_same_day: bool = False):
+                     allow_call_auction: bool = False, allow_concurrent_same_day: bool = False,
+                     deadline: datetime | None = None):
         """Strategy-neutral explicit limit order with a caller's durable identity.
 
         Rebalance and explicit orders share reservation, dispatch, fills and cancel.
@@ -151,7 +160,7 @@ class ExecutionEngine:
         self._validate_live({symbol: quote}, None, day, now, allow_call_auction=allow_call_auction)
         if hasattr(self.broker, "set_quotes"):
             self.broker.set_quotes({symbol: quote})
-        self._dispatch(request)
+        self._dispatch(request, deadline=deadline)
         return self.order_status(client_id)
 
     def order_status(self, client_id: str, *, refresh=False):

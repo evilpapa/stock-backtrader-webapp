@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
@@ -9,12 +10,13 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_budget import DEV, evaluate
+from scripts.attack_husky_budget import DEV
 from scripts.attack_husky_defense import instructions, read_pool
-from scripts.attack_husky_execution import fees, simulate, split
+from scripts.attack_husky_execution import split
 from scripts.attack_husky_panel import CACHE, KEY
 from scripts.attack_husky_path import DEST as PATH_DEST
-from scripts.attack_husky_sell import AM_END, MINUTES, allocate, market, schedule as legacy_schedule
+from scripts.attack_husky_sell import AM_END, MINUTES, allocate, market
+from scripts.attack_husky_sell import schedule as legacy_schedule
 from scripts.attack_husky_ten import features as base_ten_features
 from scripts.attack_husky_volume_audit import YEARS, comparison, reconcile
 from scripts.attack_husky_volume_data import ROOT, benchmark
@@ -24,6 +26,7 @@ from src.datahub.duckdb_frames import read_frame, write_frame
 from src.datahub.intraday_windows import execution_bars
 
 EXIT_DIR = ROOT.parent / "exit"
+AUDIT_DIR = ROOT.parent / "r22"
 
 SELL_METHODS = (
     "take",
@@ -53,7 +56,7 @@ def _calendar_shifts():
 
 def prepare_extended_bars(years=YEARS, pick_dir=PATH_DEST, dest=EXIT_DIR):
     """Extract T+2 and T+3 minute bars for all candidate stocks so carried lots obey 1% minute caps."""
-    t1_map, t2_map, t3_map = _calendar_shifts()
+    _, t2_map, t3_map = _calendar_shifts()
     periods = list(years) + (["2026dec"] if 2026 in years else [])
     picks = pd.concat(
         [
@@ -227,7 +230,11 @@ def causal_schedule(method, qty, quote, close, vwap30, star, *, hold_day=1, fore
 
 
 def _apply_causal_lock(base_target, qty, quote, close, lim_up, take_thr, *, trail=False):
-    """Online minute-by-minute state machine: freeze while sealed at LU, clear at t+2 on break."""
+    """Online minute-by-minute state machine: freeze while sealed at LU, clear at t+2 on break.
+
+    Causal fix (R22): minute t's lock decision uses the previous minute's close
+    (minute 0 uses the open), never minute t's own close. Break timing stays t+2.
+    """
     out = np.zeros(MINUTES, dtype=np.int64)
     touched_lu = False
     broken = False
@@ -236,8 +243,8 @@ def _apply_causal_lock(base_target, qty, quote, close, lim_up, take_thr, *, trai
     surge_thr = quote.pre_close * (1.10 if quote.board20 else 1.055)
     for t in range(MINUTES):
         c = close[t]
-        if c > peak:
-            peak = c
+        previous_price = close[t - 1] if t else quote.open
+        peak = max(peak, c)
         if c >= lim_up:
             touched_lu = True
         if touched_lu and c < take_thr and not broken:
@@ -249,7 +256,7 @@ def _apply_causal_lock(base_target, qty, quote, close, lim_up, take_thr, *, trai
         prev = out[t - 1] if t > 0 else 0
         if t >= break_min:
             out[t] = qty
-        elif c >= lim_up:
+        elif previous_price >= lim_up:
             # Sealed at limit-up: do not add new sell target
             out[t] = prev
         else:
@@ -290,7 +297,7 @@ class ExtendedMinuteBook:
                 for key, item in zip(first[KEY].itertuples(index=False, name=None), paths, strict=True):
                     self.paths.setdefault(key, item)
 
-    def plan(self, method, picks, index, forecasts=None, early_forecasts=None):
+    def plan(self, method, picks, index, forecasts=None, early_forecasts=None, strict=False, *, adjust_target=None):
         days = list(index.index)
         day_pos = {d: i for i, d in enumerate(days)}
         t1_map = dict(pairwise(days))
@@ -299,16 +306,24 @@ class ExtendedMinuteBook:
         if missing:
             raise ValueError(f"Missing {len(missing)} scheduled T+1 paths")
         legacy_mode = method == "take"
+        # Research schedules can change target release without changing fill or shared capacity rules.
+        schedule = method if callable(method) else partial(causal_schedule, method)
         balances = {}
+        missing_keys = []
 
         def execute(date, lot, quote):
             key = (date, lot.code)
-            if legacy_mode:
+            if legacy_mode and not strict:
                 if key not in scheduled_t1:
                     return None
                 hold_day = 1
             else:
                 if key not in self.paths:
+                    # Strict口径: no silent fallback to the two-stage exit when minute
+                    # bars are missing; hold the lot and record the gap for audit.
+                    if strict:
+                        missing_keys.append(key)
+                        return []
                     return None
                 if lot.bought in day_pos and date in day_pos:
                     hold_day = max(1, day_pos[date] - day_pos[lot.bought])
@@ -319,8 +334,7 @@ class ExtendedMinuteBook:
             star = lot.code.startswith("688")
             fc = forecasts.get(key) if forecasts is not None else None
             efc = early_forecasts.get(key) if early_forecasts is not None else None
-            target = causal_schedule(
-                method,
+            target = schedule(
                 lot.qty,
                 quote,
                 close,
@@ -330,24 +344,50 @@ class ExtendedMinuteBook:
                 forecast=fc,
                 early_forecast=efc,
             )
-            fills = allocate(target, remaining, star)
+            if adjust_target is not None:
+                prior_capacity = np.empty_like(cap)
+                prior_capacity[0] = 0
+                prior_capacity[1:] = cap[:-1]
+                target = adjust_target(key, target, lot.qty, quote, close, hold_day, prior_capacity)
+            fills = allocate(target, remaining, star, holding=lot.qty)
             remaining -= fills
             windows = []
             for side, section in enumerate((slice(0, AM_END), slice(AM_END, None))):
-                qty = int(fills[section].sum())
+                section_fills = fills[section]
+                qty = int(section_fills.sum())
                 sold[side] += qty
-                vwap = float(fills[section] @ price[section] / qty) if qty else 0.0
+                vwap = float(section_fills @ price[section] / qty) if qty else 0.0
                 wanted = int(target[AM_END - 1]) if side == 0 else None
-                windows.append((("am", "pm")[side], wanted, sold[side], vwap))
+                windows.append(
+                    (("am", "pm")[side], wanted, sold[side], vwap, (section_fills, price[section]))
+                )
             return windows
 
+        execute.missing_keys = missing_keys
+        self.missing_keys = missing_keys
         return execute
 
 
-def build_sell_dataset(year, pick_dir=PATH_DEST):
-    """Build strictly causal <=10:00 (and <=09:45) sell feature table combining T0 + T+1 + breadth."""
-    bars = read_frame(pick_dir / f"bars{year}.duckdb").sort_values(KEY + ["minute"])
+def build_sell_dataset(year, cutoff=57):
+    """Use the same T0 shortlist for breadth and entry features as the live collector."""
+    from scripts.attack_husky_deep import DEEP_DIR
+
+    periods = [year - 1, year] + (["2026dec"] if year == 2026 else [])
+    pools = [DEEP_DIR / f"pool{period}_{cutoff}.duckdb" for period in periods]
+    t0 = pd.concat([read_frame(path) for path in pools if path.exists()], ignore_index=True)
+    t0 = t0.drop_duplicates(KEY).copy()
+    t0["t1_date"] = t0.date.map(_calendar_shifts()[0])
+    t0 = t0[t0.t1_date.dt.year.eq(year)].copy()
+    wanted = t0[["t1_date", "ts_code"]].rename(columns={"t1_date": "date"})
+    parts = []
+    for folder, prefix in [(PATH_DEST, "bars"), (EXIT_DIR, "bars_ext"), (DEEP_DIR, "bars_deep")]:
+        path = folder / f"{prefix}{year}.duckdb"
+        if path.exists():
+            parts.append(read_frame(path).merge(wanted, on=KEY, how="inner", validate="many_to_one"))
+    bars = pd.concat(parts, ignore_index=True).drop_duplicates(KEY + ["minute"]).sort_values(KEY + ["minute"])
     keys = pd.MultiIndex.from_frame(bars.iloc[::MINUTES][KEY])
+    if len(keys) != len(wanted) or not (bars.minute.to_numpy().reshape(-1, MINUTES) == np.arange(MINUTES)).all():
+        raise ValueError(f"Incomplete T+1 grid: {year}, {cutoff}, {len(keys)} of {len(wanted)}")
     daily = read_frame(ROOT / f"exits{year}.duckdb").set_index(KEY).reindex(keys)
 
     def matrix(col):
@@ -390,16 +430,6 @@ def build_sell_dataset(year, pick_dir=PATH_DEST):
     frame["r30_vs_mkt"] = frame.return30 - frame.mkt_r30_mean
 
     # 4. T0 entry features (known on T0 close / T0 09:24:57, strictly before T+1!)
-    t1_map, _, _ = _calendar_shifts()
-    periods = [year, "2026dec"] if year == 2026 else [year]
-    # Also include prior year Dec for first trading day of year!
-    prior_p = pick_dir / f"picks{year - 1}_57.duckdb"
-    p_frames = [read_frame(pick_dir / f"picks{p}_57.duckdb") for p in periods if (pick_dir / f"picks{p}_57.duckdb").exists()]
-    if prior_p.exists():
-        p_frames.append(read_frame(prior_p))
-    t0 = pd.concat(p_frames, ignore_index=True).drop_duplicates(subset=KEY)
-    t0["t1_date"] = t0.date.map(t1_map)
-    t0 = t0.dropna(subset=["t1_date"]).drop_duplicates(subset=["t1_date", "ts_code"])
     t0["t0_day_ret"] = t0.close / t0.auction.where(t0.auction > 0) - 1
     t0["t0_drift"] = t0.auction / t0.indicative.where(t0.indicative > 0) - 1
     t0["t0_gap"] = t0.gap
@@ -431,11 +461,11 @@ EARLY_FEATURES = [
 ]
 
 
-def train_sell_models(dest=EXIT_DIR):
+def train_sell_models(dest=AUDIT_DIR):
     """Strictly expanding yearly LightGBM sell models (2022–2026 predicted from prior years)."""
     history = []
     predictions = []
-    # Also include 2020 if bars exist, else 2021 warms up 2022+
+    early_cutoff = []
     with atomic_file_batch(dest) as batch:
         for year in YEARS:
             current = build_sell_dataset(year)
@@ -478,9 +508,15 @@ def train_sell_models(dest=EXIT_DIR):
                         forecast=pred_10, early_forecast=pred_15, training=len(s10)
                     )
                 )
+                earlier = build_sell_dataset(year, cutoff=54)
+                early_cutoff.append(pd.DataFrame({
+                    "forecast": m10.predict(earlier[fields_10], num_threads=4),
+                    "early_forecast": m15.predict(earlier[EARLY_FEATURES], num_threads=4),
+                }, index=earlier.index))
             history.append(current)
         scores = pd.concat(predictions)
         scores.to_csv(batch.path("sell_signals.csv"))
+        pd.concat(early_cutoff).to_csv(batch.path("sell_signals54.csv"))
 
 
 def evaluate_exit(method, picks, book, exits, index, forecasts=None, early_forecasts=None, **options):
@@ -508,8 +544,8 @@ def evaluate_exit(method, picks, book, exits, index, forecasts=None, early_forec
     return stats, nav, orders, trades
 
 
-def load_sell_signals(dest=EXIT_DIR):
-    path = dest / "sell_signals.csv"
+def load_sell_signals(dest=AUDIT_DIR, cutoff=57):
+    path = dest / ("sell_signals54.csv" if cutoff == 54 else "sell_signals.csv")
     if not path.exists():
         return None, None
     sig = pd.read_csv(path, parse_dates=["date"]).set_index(KEY)
@@ -536,7 +572,7 @@ def compare_dev(dest=EXIT_DIR):
     book = ExtendedMinuteBook(YEARS, PATH_DEST, dest)
     pool = read_pool(DEV, 57)
     base_picks = instructions(pool, "none", "original", "inverse_vol")
-    fc, efc = load_sell_signals(dest)
+    fc, efc = load_sell_signals()
 
     rows = []
     base_daily = None
@@ -567,7 +603,7 @@ def evaluate_full(methods=None, dest=EXIT_DIR):
     book = ExtendedMinuteBook(YEARS, PATH_DEST, dest)
     pool = read_pool(YEARS, 57)
     base_picks = instructions(pool, "none", "original", "inverse_vol")
-    fc, efc = load_sell_signals(dest)
+    fc, efc = load_sell_signals()
 
     exits_dec, index_dec = market([2026], dec=True)
     pool_dec = read_pool(["2026dec"], 57)
@@ -595,7 +631,7 @@ def evaluate_full(methods=None, dest=EXIT_DIR):
     rows = []
     base_daily = None
     for method in methods:
-        stats, nav, orders, trades = evaluate_exit(method, base_picks, book, exits, index, forecasts=fc, early_forecasts=efc)
+        stats, nav, _, _ = evaluate_exit(method, base_picks, book, exits, index, forecasts=fc, early_forecasts=efc)
         daily = nav.nav.pct_change().fillna(nav.nav.iloc[0] / 1e6 - 1)
         if base_daily is None:
             base_daily = daily
