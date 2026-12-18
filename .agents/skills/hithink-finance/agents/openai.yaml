@@ -1,0 +1,4 @@
+interface:
+  display_name: "同花顺金融数据服务"
+  short_description: "做收盘复盘、比较基金表现、跟踪期货价格，也可查询接口与接入方式"
+  default_prompt: "使用 $hithink-finance 帮我给晨会写一段最近一个交易日的 A 股复盘，挑出最值得讲的变化。"
