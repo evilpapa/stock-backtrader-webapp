@@ -61,6 +61,8 @@ from src.utils.small_cap_live import (
 STRATEGY_ID = "attack_husky_k5_ens20_pos345"
 VARIANT_NAME = "K5_ens20_pos345"
 DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
+PAPER_VERSION = "milesone-1"
+PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / "attack_husky_milesone_1"
 DEFAULT_CACHE_DIR = Path("data") / "attack_husky"
 DEFAULT_MODEL_YEAR = 2026
 DEFAULT_MAX_BUY_DATE = "2026-12-31"
@@ -780,36 +782,19 @@ def _add_deep_features(deep_df: pd.DataFrame) -> pd.DataFrame:
 
 def _predict_booster(model: Any, frame: pd.DataFrame, features: tuple[str, ...]) -> np.ndarray:
 	cols = list(model.feature_name()) if hasattr(model, "feature_name") else list(features)
-	matrix = frame.reindex(columns=cols)
+	matrix = frame[cols] if hasattr(model, "feature_name") else frame.reindex(columns=cols)
 	try:
 		return np.asarray(model.predict(matrix, num_threads=4), dtype=float)
 	except TypeError:
 		return np.asarray(model.predict(matrix), dtype=float)
 
 
-def score_k5_ens20_pos345_candidates(
-	premarket: pd.DataFrame,
-	frozen: pd.DataFrame,
-	path_df: pd.DataFrame,
-	models: dict[str, Any],
-	*,
-	k: int = 5,
-	core_padding: float = 0.015,
-	pos_tight: int = 3,
-	tight_padding: float = 0.010,
-	deep_margin: float = 0.005,
-	deep_padding: float = 0.020,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-	"""执行严格 K5_ens20_pos345 实时打分、深低开确认替补、分层限价与逆波动配权。
-
-	返回 ``(picks_df, shortlist_df)``：
-	- ``picks_df``：最多 5 只最终买入标的（含 ``position``, ``limit``, ``budget_fraction``, ``t0_*``）。
-	- ``shortlist_df``：主池 Top-20 + 深低开 Top-5，供次日 T+1 10:00 卖出广度计算。
-	"""
+def score_auction_shortlist(premarket, frozen, path_df, models) -> pd.DataFrame:
+	"""共用竞价打分，保留独立深低开和确认池的重复席位。"""
 	early = _build_cutoff_panel(premarket, frozen, 54)
 	late = _build_cutoff_panel(premarket, frozen, 57)
 	if early.empty or late.empty:
-		return pd.DataFrame(), pd.DataFrame()
+		return pd.DataFrame()
 
 	early["score"] = _predict_booster(models["volume"], early, VOLUME_FEATURES)
 	late["score"] = _predict_booster(models["volume"], late, VOLUME_FEATURES)
@@ -835,12 +820,12 @@ def score_k5_ens20_pos345_candidates(
 
 	eligible = frame.loc[frame["shared"] & (frame["price"] >= 2.0)].copy()
 	if eligible.empty:
-		return pd.DataFrame(), pd.DataFrame()
+		return pd.DataFrame()
 
 	# 1. 主池 Top-20
 	core_src = eligible.loc[eligible["gap"].ge(DEEP_THRESHOLD) & eligible["old_pool"].astype(bool)].copy()
 	if core_src.empty:
-		return pd.DataFrame(), pd.DataFrame()
+		return pd.DataFrame()
 	core = _volume_rule_scores(core_src)
 	ranks = core[["score", "mix", "adjusted"]].rank(pct=True)
 	core["priority"] = 0.75 * ranks[["score", "mix"]].mean(axis=1) + 0.25 * ranks["adjusted"]
@@ -864,6 +849,34 @@ def score_k5_ens20_pos345_candidates(
 			top_conf = confirmed.sort_values(["deep_score", "ts_code"], ascending=[False, True]).head(3).copy()
 			top_conf["slot"] = -(np.arange(1, len(top_conf) + 1) + 10)
 
+	shortlist = pd.concat([df for df in (top_core, top_deep, top_conf) if not df.empty], ignore_index=True)
+	return shortlist
+
+
+def score_k5_ens20_pos345_candidates(
+	premarket: pd.DataFrame,
+	frozen: pd.DataFrame,
+	path_df: pd.DataFrame,
+	models: dict[str, Any],
+	*,
+	k: int = 5,
+	core_padding: float = 0.015,
+	pos_tight: int = 3,
+	tight_padding: float = 0.010,
+	deep_margin: float = 0.005,
+	deep_padding: float = 0.020,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+	"""执行严格 K5_ens20_pos345 实时打分、深低开确认替补、分层限价与逆波动配权。
+
+	返回 ``(picks_df, shortlist_df)``：
+	- ``picks_df``：最多 5 只最终买入标的（含 ``position``, ``limit``, ``budget_fraction``, ``t0_*``）。
+	- ``shortlist_df``：主池 Top-20 + 深低开 Top-5，供次日 T+1 10:00 卖出广度计算。
+	"""
+	shortlist = score_auction_shortlist(premarket, frozen, path_df, models)
+	if shortlist.empty:
+		return pd.DataFrame(), shortlist
+	top_core = shortlist.loc[shortlist.slot.gt(0)]
+	top_conf = shortlist.loc[shortlist.slot.between(-13, -11)]
 	# 3. K5_ens20_pos345 组合构建：前 k 名主池 + 确认深低开按 ens_ret > slot_k.payoff + 0.005 替补第 k 名
 	chosen = top_core.head(k).copy()
 	chosen["position"] = np.arange(1, len(chosen) + 1)
@@ -896,7 +909,6 @@ def score_k5_ens20_pos345_candidates(
 	chosen["is_deep"] = is_deep.to_numpy()
 	chosen["t0_log_matched"] = np.log1p(chosen["matched"].clip(lower=0.0))
 
-	shortlist = pd.concat([df for df in (top_core, top_deep, top_conf) if not df.empty], ignore_index=True)
 	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
 
 
@@ -1517,14 +1529,15 @@ def save_lots_state(lots: list[dict[str, Any]], state_dir: Path = DEFAULT_STATE_
 	return path
 
 
-def load_attack_husky_daily_profit(state_dir: Path = DEFAULT_STATE_DIR) -> pd.DataFrame:
-	"""读取 Attack Husky K5_ens20_pos345 模拟盘盘后归档，按收盘权益计算每日与累计盈亏。"""
+def load_attack_husky_daily_profit(state_dir: Path = DEFAULT_STATE_DIR, *, paper: bool = False) -> pd.DataFrame:
+	"""读取指定版本的模拟盘盘后归档，按收盘权益计算每日与累计盈亏。"""
 	path = Path(state_dir) / "daily_nav_log.csv"
 	if not path.is_file() or not path.stat().st_size:
 		return pd.DataFrame()
 	rows = pd.read_csv(path, dtype={"account_id": str})
 	rows = rows.loc[
-		rows["account_id"].eq(DEFAULT_SIM_ACCOUNT_ID) & rows["strategy_id"].eq(STRATEGY_ID)
+		rows["account_id"].eq("paper" if paper else DEFAULT_SIM_ACCOUNT_ID)
+		& rows["strategy_id"].eq(PAPER_VERSION if paper else STRATEGY_ID)
 	].copy()
 	if rows.empty:
 		return rows
@@ -1544,6 +1557,8 @@ def load_attack_husky_daily_profit(state_dir: Path = DEFAULT_STATE_DIR) -> pd.Da
 	rows["status"] = "已对账"
 	rows.loc[rows["unresolved_count"].ne(0), "status"] = "委托未决"
 	rows.loc[~rows["reconciliation_ok"].eq(True), "status"] = "对账异常"
+	if paper and "missed_auction" in rows:
+		rows.loc[rows["missed_auction"].eq(True), "status"] = "未冻结竞价"
 	history = rows[["trade_date", "period", "profit", "return_pct", "total_profit", "equity", "nav", "status"]]
 	if "updated_at" in rows:
 		updated_at = pd.to_datetime(rows["updated_at"].iloc[-1], errors="coerce")
@@ -1715,6 +1730,9 @@ __all__ = [
 	"save_auction_outputs",
 	"save_lots_state",
 	"score_k5_ens20_pos345_candidates",
+	"score_auction_shortlist",
+	"PAPER_STATE_DIR",
+	"PAPER_VERSION",
 	"sell_slice_client_id",
 	"sync_filled_lots",
 	"verify_frozen_models",

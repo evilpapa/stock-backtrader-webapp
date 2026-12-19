@@ -30,6 +30,14 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"rerun_hint": "docs/strategies/attack_husky/ROUND26_RESULTS.md",
 		"description": "沪深 A 股集合竞价反抽，100 万元连续复投，242 日复利年化。各轮成本与成交假设不同，请在同一轮内比较。历史区间已用于多轮研究。",
 	},
+	"milesone-1": {
+		"key": "milesone-1",
+		"version": "milesone-1",
+		"preferred": ("pay20",),
+		"benchmarks": (BENCHMARK_NAME,),
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_milesone_1",
+		"description": "冻结 R23–25 的 selected 组合。主池前五，深低开确认候选最多替换一只。每日最多半仓，按逆波动配权，每个卖出分片独立计费。历史已用于多轮研究。每日模拟盘使用 milesone-1 独立账本。",
+	},
 	"R26-28 动态修复": {
 		"key": "r26",
 		"version": "R26–R28",
@@ -539,7 +547,7 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 	)
 
 
-def _load_r23_or_r26(
+def _load_batch_archive(
 	root: Path,
 	folder: str,
 	version_label: str,
@@ -837,8 +845,11 @@ def _load_r1_baseline(root: Path) -> AttackHuskyPanelFrames | None:
 
 _LOADERS = {
 	"overview": _load_overview,
-	"r26": lambda root: _load_r23_or_r26(root, "r26", "R26–R28", _R26_SPECS),
-	"r23": lambda root: _load_r23_or_r26(root, "r23", "R23–R25", _R23_SPECS),
+	"milesone-1": lambda root: _load_batch_archive(
+		root, "milesone-1", "milesone-1", (("pay20", "深低开确认替补 · 逆波动配权 · 按最低佣金门槛分批卖出"),),
+	),
+	"r26": lambda root: _load_batch_archive(root, "r26", "R26–R28", _R26_SPECS),
+	"r23": lambda root: _load_batch_archive(root, "r23", "R23–R25", _R23_SPECS),
 	"r22": lambda root: _load_r17_combine(root, "r22"),
 	"r17_combine": _load_r17_combine,
 	"r12_path": _load_r12_path,

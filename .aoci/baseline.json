@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-18T13:19:21Z",
+  "updated_at": "2026-12-18T17:02:14Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -23,9 +23,9 @@
     },
     ".agents/skills/bigqmt-adapter/SKILL.md": {
       "role": "index",
-      "sha256": "9042b6fe4772e1a3b46b5fdca6166e82814c3696f7ceb2c15435bc6a5893e425",
-      "size": 16049,
-      "normalized_sha256": "9042b6fe4772e1a3b46b5fdca6166e82814c3696f7ceb2c15435bc6a5893e425"
+      "sha256": "771992a2307db84770282fa70d01e136e8a72f11124a051802cf4d28844bb86d",
+      "size": 14499,
+      "normalized_sha256": "771992a2307db84770282fa70d01e136e8a72f11124a051802cf4d28844bb86d"
     },
     ".agents/skills/bigqmt-adapter/references/api_reference.md": {
       "role": "index",
@@ -35,9 +35,39 @@
     },
     ".agents/skills/bigqmt-adapter/scripts/qmt.py": {
       "role": "index",
-      "sha256": "902282cc53f7298bff58e8c5db95437c9b7125ca855119434b353bd0cc19bcba",
-      "size": 49925,
-      "normalized_sha256": "0e68b784bda59009f1ded650edd4fa5378fa4fd7d794c31701a2003e1c22745a"
+      "sha256": "3558092462d123e34e69e8ee2ee874d52d5fdfea3bf2fe2d9dc7cd8c44160872",
+      "size": 47571,
+      "normalized_sha256": "3558092462d123e34e69e8ee2ee874d52d5fdfea3bf2fe2d9dc7cd8c44160872"
+    },
+    ".agents/skills/etf-fund-query/SKILL.md": {
+      "role": "index",
+      "sha256": "1d816da3137c069220baa62a6bdadf0632035311b1f58abfa88de078ccf644da",
+      "size": 19864,
+      "normalized_sha256": "1d816da3137c069220baa62a6bdadf0632035311b1f58abfa88de078ccf644da"
+    },
+    ".agents/skills/etf-fund-query/config.py": {
+      "role": "index",
+      "sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9",
+      "size": 1178,
+      "normalized_sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9"
+    },
+    ".agents/skills/etf-fund-query/guardrails.py": {
+      "role": "index",
+      "sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e",
+      "size": 7142,
+      "normalized_sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e"
+    },
+    ".agents/skills/etf-fund-query/references/catalog-etf.md": {
+      "role": "index",
+      "sha256": "535ff50b181b6cf8eaa7e8726a8620be8ffdef4479b458d90dacd08068bdc5ca",
+      "size": 23633,
+      "normalized_sha256": "535ff50b181b6cf8eaa7e8726a8620be8ffdef4479b458d90dacd08068bdc5ca"
+    },
+    ".agents/skills/etf-fund-query/scripts/api_client.py": {
+      "role": "index",
+      "sha256": "f0dde04dd3108551eab5cc1b91015d0d7905dcd5d5e1e7287b3387263a4f035d",
+      "size": 13063,
+      "normalized_sha256": "f0dde04dd3108551eab5cc1b91015d0d7905dcd5d5e1e7287b3387263a4f035d"
     },
     ".agents/skills/fin-quant-reports/SKILL.md": {
       "role": "index",
@@ -63,6 +93,660 @@
       "size": 5390,
       "normalized_sha256": "b6468af1efd9142d30997c01230edcd9b8a92d88cb24832cbb9defec3766cfd4"
     },
+    ".agents/skills/hithink-finance/SKILL.md": {
+      "role": "index",
+      "sha256": "ebfdd25dcc00f45150c08d98caf0a46e01218ac15ba0c7980e13b1cd5a7d161b",
+      "size": 13541,
+      "normalized_sha256": "ebfdd25dcc00f45150c08d98caf0a46e01218ac15ba0c7980e13b1cd5a7d161b"
+    },
+    ".agents/skills/hithink-finance/agents/openai.yaml": {
+      "role": "index",
+      "sha256": "ca829ab8ea2f13fd2a5316e3b7fe1f9b92c1ade6ba4ca19b9c7ac375409b3ba6",
+      "size": 312,
+      "normalized_sha256": "ca829ab8ea2f13fd2a5316e3b7fe1f9b92c1ade6ba4ca19b9c7ac375409b3ba6"
+    },
+    ".agents/skills/hithink-finance/references/api-key-onboarding.md": {
+      "role": "index",
+      "sha256": "c79a8e3d65da831c2b8067dc11218133b876b04898fee021700dcf41137d2c14",
+      "size": 5055,
+      "normalized_sha256": "c79a8e3d65da831c2b8067dc11218133b876b04898fee021700dcf41137d2c14"
+    },
+    ".agents/skills/hithink-finance/references/api.md": {
+      "role": "index",
+      "sha256": "00e6ae60442c8be746f90097b9c8c0d524fdf35e8dc5af39f22b49f770ea13c8",
+      "size": 5422,
+      "normalized_sha256": "00e6ae60442c8be746f90097b9c8c0d524fdf35e8dc5af39f22b49f770ea13c8"
+    },
+    ".agents/skills/hithink-finance/references/api/README.md": {
+      "role": "index",
+      "sha256": "e074e6f999ecb1e2b11ed94890a1b3a64239d30ab68375c965344aa22611a796",
+      "size": 5375,
+      "normalized_sha256": "e074e6f999ecb1e2b11ed94890a1b3a64239d30ab68375c965344aa22611a796"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/README.md": {
+      "role": "index",
+      "sha256": "da10de6ba30ffca3a9d8a61af620e4dfdac54372c248fa49d0b6cc65d96dc2a6",
+      "size": 7030,
+      "normalized_sha256": "da10de6ba30ffca3a9d8a61af620e4dfdac54372c248fa49d0b6cc65d96dc2a6"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/anomaly-analysis.md": {
+      "role": "index",
+      "sha256": "23d30cba79688505963ca331d823646cbbc9155fab6497d4bbe092c427b25afb",
+      "size": 5912,
+      "normalized_sha256": "23d30cba79688505963ca331d823646cbbc9155fab6497d4bbe092c427b25afb"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/auction-opportunities.md": {
+      "role": "index",
+      "sha256": "ca2aeefebf67b1a373a3d3f9d4e03ec73feb629040bfdd14e1f0c899c4048c48",
+      "size": 6734,
+      "normalized_sha256": "ca2aeefebf67b1a373a3d3f9d4e03ec73feb629040bfdd14e1f0c899c4048c48"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/auction.md": {
+      "role": "index",
+      "sha256": "cd22c961b8348b2b59a3f593f0deaf083fcb585324928bd9fb23c42147151e61",
+      "size": 5486,
+      "normalized_sha256": "cd22c961b8348b2b59a3f593f0deaf083fcb585324928bd9fb23c42147151e61"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/calendar-trading-days.md": {
+      "role": "index",
+      "sha256": "3bb88deef16191d34eb380e51917b517394a4302dc7765306a5eaf155a16968c",
+      "size": 1779,
+      "normalized_sha256": "3bb88deef16191d34eb380e51917b517394a4302dc7765306a5eaf155a16968c"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/capital-flow.md": {
+      "role": "index",
+      "sha256": "a6bd4042623070c5ef3ebd3df22a68792149e8347be25287c82f3958b5ebaf00",
+      "size": 9978,
+      "normalized_sha256": "a6bd4042623070c5ef3ebd3df22a68792149e8347be25287c82f3958b5ebaf00"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/chip-shape.md": {
+      "role": "index",
+      "sha256": "bbdf12dc3ff57ec3f2de9f8354987d66f28a14907579d10794c2dc0d6b8d8465",
+      "size": 4390,
+      "normalized_sha256": "bbdf12dc3ff57ec3f2de9f8354987d66f28a14907579d10794c2dc0d6b8d8465"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/corporate-actions-adjustment-factors.md": {
+      "role": "index",
+      "sha256": "16a001f028af1b9cd95ba768509c4a6623bde0115bf0c36efd01172fd87ba99f",
+      "size": 3201,
+      "normalized_sha256": "16a001f028af1b9cd95ba768509c4a6623bde0115bf0c36efd01172fd87ba99f"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/dragon-tiger-department.md": {
+      "role": "index",
+      "sha256": "dc91a18d2b3a6d1f12032e74c3d9a7071151df8b9de7ba60191a0b029372b622",
+      "size": 5762,
+      "normalized_sha256": "dc91a18d2b3a6d1f12032e74c3d9a7071151df8b9de7ba60191a0b029372b622"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/financials-indicators.md": {
+      "role": "index",
+      "sha256": "e085e79dc2bb02ccbf5e3a75e073e006e0f43351f76ab3451a3f03688d942220",
+      "size": 5419,
+      "normalized_sha256": "e085e79dc2bb02ccbf5e3a75e073e006e0f43351f76ab3451a3f03688d942220"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/financials.md": {
+      "role": "index",
+      "sha256": "8c6a756a7508ae61e5fd2ec9254391ba2db94946b389ad3437ca52edc74610e8",
+      "size": 26689,
+      "normalized_sha256": "8c6a756a7508ae61e5fd2ec9254391ba2db94946b389ad3437ca52edc74610e8"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/high-frequency.md": {
+      "role": "index",
+      "sha256": "00020d035bd25f18f39514beba9f9ca1a071b78590d478e5ed6c02ff1578bcc2",
+      "size": 6039,
+      "normalized_sha256": "00020d035bd25f18f39514beba9f9ca1a071b78590d478e5ed6c02ff1578bcc2"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/hot-list-data.md": {
+      "role": "index",
+      "sha256": "a528bcd89ceaa6bb024978857ad7be10ee90ad413c5d39cf751e5a048d75ee51",
+      "size": 10356,
+      "normalized_sha256": "a528bcd89ceaa6bb024978857ad7be10ee90ad413c5d39cf751e5a048d75ee51"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/ipo-calendar-list.md": {
+      "role": "index",
+      "sha256": "f24ded296bdf99c121bf36fbbb87892b287e126862ba652940b5d26c65139e4a",
+      "size": 2128,
+      "normalized_sha256": "f24ded296bdf99c121bf36fbbb87892b287e126862ba652940b5d26c65139e4a"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/limit-up-data.md": {
+      "role": "index",
+      "sha256": "8591dbb6af070b719a15ec035ea480329e36d7fafeedb8bc020fffe3aca1150f",
+      "size": 13736,
+      "normalized_sha256": "8591dbb6af070b719a15ec035ea480329e36d7fafeedb8bc020fffe3aca1150f"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/prices.md": {
+      "role": "index",
+      "sha256": "e37bf81857b682b45e4b36eed1d5f8ad1fc53d2a53b2cf2b7d0c627cefb77780",
+      "size": 10102,
+      "normalized_sha256": "e37bf81857b682b45e4b36eed1d5f8ad1fc53d2a53b2cf2b7d0c627cefb77780"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/special-data-abnormal-monitor-list.md": {
+      "role": "index",
+      "sha256": "c8ab97baaaadf07ceb94e2c6095466d6b76b333645c182c977d3722aec79457b",
+      "size": 2683,
+      "normalized_sha256": "c8ab97baaaadf07ceb94e2c6095466d6b76b333645c182c977d3722aec79457b"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/special-data-dragon-tiger-list.md": {
+      "role": "index",
+      "sha256": "50ad0348e88cff9b0b41d35672e6a7d79bfb12b5eae10b84e3e50c0c9c0b57fa",
+      "size": 5307,
+      "normalized_sha256": "50ad0348e88cff9b0b41d35672e6a7d79bfb12b5eae10b84e3e50c0c9c0b57fa"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/special-data-dragon-tiger-stock-institution.md": {
+      "role": "index",
+      "sha256": "fcbf43b5cd97dbc7c7ab97ec66534d59334d22a368f22c590e223d4efea43cdf",
+      "size": 5414,
+      "normalized_sha256": "fcbf43b5cd97dbc7c7ab97ec66534d59334d22a368f22c590e223d4efea43cdf"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/special-data-limit-up-statistics.md": {
+      "role": "index",
+      "sha256": "0c7b84c6c3932cb3f0fecdc5652f37dbe9761a5418e8291e479c3cd8dade8897",
+      "size": 3485,
+      "normalized_sha256": "0c7b84c6c3932cb3f0fecdc5652f37dbe9761a5418e8291e479c3cd8dade8897"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/special-data-turnover-prediction-snapshot.md": {
+      "role": "index",
+      "sha256": "df4b7eb87967cbfc45c2a8162c04ab5856cb9db7ae49574b167ff709fbe2f835",
+      "size": 1979,
+      "normalized_sha256": "df4b7eb87967cbfc45c2a8162c04ab5856cb9db7ae49574b167ff709fbe2f835"
+    },
+    ".agents/skills/hithink-finance/references/api/a-share/valuations-snapshot.md": {
+      "role": "index",
+      "sha256": "624b066c5099600a829ba3b4178895573d5a823abb3168cb9fa5bf96bcc3bea3",
+      "size": 7150,
+      "normalized_sha256": "624b066c5099600a829ba3b4178895573d5a823abb3168cb9fa5bf96bcc3bea3"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/README.md": {
+      "role": "index",
+      "sha256": "98accfef42b64d0964c860f4788f4117c7d03f2452f9e2c495c3aa0f7a41108d",
+      "size": 6104,
+      "normalized_sha256": "98accfef42b64d0964c860f4788f4117c7d03f2452f9e2c495c3aa0f7a41108d"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/companies-detail.md": {
+      "role": "index",
+      "sha256": "147a26427e590d268b75bb9268381b991d8e28f8eac911fa13094aaf55c82d27",
+      "size": 1653,
+      "normalized_sha256": "147a26427e590d268b75bb9268381b991d8e28f8eac911fa13094aaf55c82d27"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/corporate-actions-dividends.md": {
+      "role": "index",
+      "sha256": "ca0ea73c235df18bb1d9061a78f279b3078728c30174b82b74b93ac91a14fcdd",
+      "size": 2084,
+      "normalized_sha256": "ca0ea73c235df18bb1d9061a78f279b3078728c30174b82b74b93ac91a14fcdd"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/diagnostics-detail.md": {
+      "role": "index",
+      "sha256": "54292d691f73ee1fef5b0276c80bdcb2a9116d344da946d726c789b1a402f4e6",
+      "size": 1642,
+      "normalized_sha256": "54292d691f73ee1fef5b0276c80bdcb2a9116d344da946d726c789b1a402f4e6"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/etf-flow-net-inflow-historical.md": {
+      "role": "index",
+      "sha256": "2c2b46d1395bea8f7c8a0038990179bef9a94b22cda79b82d7769d31f3e26f34",
+      "size": 2001,
+      "normalized_sha256": "2c2b46d1395bea8f7c8a0038990179bef9a94b22cda79b82d7769d31f3e26f34"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-backtest.md": {
+      "role": "index",
+      "sha256": "8f3f761e0ef955ca2c65e193081b52a8186dae282cf07f98debf71661b5a3370",
+      "size": 5630,
+      "normalized_sha256": "8f3f761e0ef955ca2c65e193081b52a8186dae282cf07f98debf71661b5a3370"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-financials.md": {
+      "role": "index",
+      "sha256": "c23ed3662a46141f5d538b93d18c02ca94c697916bc8552d1b2532fd52712a4c",
+      "size": 7135,
+      "normalized_sha256": "c23ed3662a46141f5d538b93d18c02ca94c697916bc8552d1b2532fd52712a4c"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-holders.md": {
+      "role": "index",
+      "sha256": "5afd5b5417f31203fa5d3433dfbbce2cf2f6ad1f7c25ebc1448c01a7438797df",
+      "size": 4779,
+      "normalized_sha256": "5afd5b5417f31203fa5d3433dfbbce2cf2f6ad1f7c25ebc1448c01a7438797df"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-managers.md": {
+      "role": "index",
+      "sha256": "c0de41458eb2727bf8602e77cb4914ae08bc67cff1a6d2b64f612f45a5ab51f2",
+      "size": 7876,
+      "normalized_sha256": "c0de41458eb2727bf8602e77cb4914ae08bc67cff1a6d2b64f612f45a5ab51f2"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-market.md": {
+      "role": "index",
+      "sha256": "16e111270d87e5a9894260c51f658b87716fd50f87a693916094299203317a95",
+      "size": 10084,
+      "normalized_sha256": "16e111270d87e5a9894260c51f658b87716fd50f87a693916094299203317a95"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-performance.md": {
+      "role": "index",
+      "sha256": "1c570f12ab97553fddea9b1bb8fcf589c1a217683152f544064930c9a45e122d",
+      "size": 14353,
+      "normalized_sha256": "1c570f12ab97553fddea9b1bb8fcf589c1a217683152f544064930c9a45e122d"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-portfolio.md": {
+      "role": "index",
+      "sha256": "e202a92a5fb9be86a4d449f18ad99e6051dbaaae816359f1c175d1a7a335e1d1",
+      "size": 10187,
+      "normalized_sha256": "e202a92a5fb9be86a4d449f18ad99e6051dbaaae816359f1c175d1a7a335e1d1"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/fund-quota.md": {
+      "role": "index",
+      "sha256": "a3ceaa5b23becd5a457242f0d5683c2465118a50a47c7fc7feb38e238cf558d4",
+      "size": 4019,
+      "normalized_sha256": "a3ceaa5b23becd5a457242f0d5683c2465118a50a47c7fc7feb38e238cf558d4"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/news-article-list.md": {
+      "role": "index",
+      "sha256": "4c8c6ad162265f45cc86ce2fa4df939e81785bf66500ab91ffab8de779b7de6f",
+      "size": 2343,
+      "normalized_sha256": "4c8c6ad162265f45cc86ce2fa4df939e81785bf66500ab91ffab8de779b7de6f"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/offerings-list.md": {
+      "role": "index",
+      "sha256": "57b8daed3a544f328d7236ade92cb859f2429a53d2aa7608c86ec0b1987b048e",
+      "size": 1458,
+      "normalized_sha256": "57b8daed3a544f328d7236ade92cb859f2429a53d2aa7608c86ec0b1987b048e"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/portfolio-holdings.md": {
+      "role": "index",
+      "sha256": "948b8514ca9f8f65d1f9272ffc246c592bec301504f5c093665b30d859c817d6",
+      "size": 2552,
+      "normalized_sha256": "948b8514ca9f8f65d1f9272ffc246c592bec301504f5c093665b30d859c817d6"
+    },
+    ".agents/skills/hithink-finance/references/api/fund/profile-detail.md": {
+      "role": "index",
+      "sha256": "880be102a8cfc8bbcd9368f5e62d2dcb1115fb6075ca77482a5fe2930b59681a",
+      "size": 2149,
+      "normalized_sha256": "880be102a8cfc8bbcd9368f5e62d2dcb1115fb6075ca77482a5fe2930b59681a"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/README.md": {
+      "role": "index",
+      "sha256": "e1f0b2b774410e1b0c519a079dabe2241be97361ab58664fdff15e65515a72d2",
+      "size": 3469,
+      "normalized_sha256": "e1f0b2b774410e1b0c519a079dabe2241be97361ab58664fdff15e65515a72d2"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/calendar-session-timeline.md": {
+      "role": "index",
+      "sha256": "18423a54942eeed8c43eae537eb4c07c041d1a05fea638b2175331f1200f29e1",
+      "size": 1400,
+      "normalized_sha256": "18423a54942eeed8c43eae537eb4c07c041d1a05fea638b2175331f1200f29e1"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/calendar-trading-schedule.md": {
+      "role": "index",
+      "sha256": "72dd56529f2ed168a6c8b92592fc574bb589038858c78bb1eddd94f8a781a99b",
+      "size": 1956,
+      "normalized_sha256": "72dd56529f2ed168a6c8b92592fc574bb589038858c78bb1eddd94f8a781a99b"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/fundamentals-indicators-historical.md": {
+      "role": "index",
+      "sha256": "b4268504c2186e9fd44406b113d495b6d437f9d81bfd477c6cfbe0f4e21d2585",
+      "size": 2076,
+      "normalized_sha256": "b4268504c2186e9fd44406b113d495b6d437f9d81bfd477c6cfbe0f4e21d2585"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/futures-basis.md": {
+      "role": "index",
+      "sha256": "8ee37a917f9f3b53a96347f102bf78349e0d1430c33185565b5883f924204054",
+      "size": 4695,
+      "normalized_sha256": "8ee37a917f9f3b53a96347f102bf78349e0d1430c33185565b5883f924204054"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/futures-contracts-extended.md": {
+      "role": "index",
+      "sha256": "09d706db1bc04739d97e0858a4dbe18abe672f89d491efef3aed0f4ba545299a",
+      "size": 6930,
+      "normalized_sha256": "09d706db1bc04739d97e0858a4dbe18abe672f89d491efef3aed0f4ba545299a"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/futures-positions.md": {
+      "role": "index",
+      "sha256": "70791d774654a3b5481350498f83e2242c2fc5dfe43aaed3a6717cc696b8347b",
+      "size": 10641,
+      "normalized_sha256": "70791d774654a3b5481350498f83e2242c2fc5dfe43aaed3a6717cc696b8347b"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/futures-prices.md": {
+      "role": "index",
+      "sha256": "d1eb5996d48f249603bdc5613836abb6913d310e430af85b2f178ab51cf88f28",
+      "size": 4353,
+      "normalized_sha256": "d1eb5996d48f249603bdc5613836abb6913d310e430af85b2f178ab51cf88f28"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/futures-reference.md": {
+      "role": "index",
+      "sha256": "20474afb855388d03d2a553423a2efbfd6c4ea86f2feea3a3131ed80130a83d7",
+      "size": 4136,
+      "normalized_sha256": "20474afb855388d03d2a553423a2efbfd6c4ea86f2feea3a3131ed80130a83d7"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/varieties-list.md": {
+      "role": "index",
+      "sha256": "df6fc25486290aa8140caa6a79241d0aea1d2ee0f2650c1112c2bb1818c7cb63",
+      "size": 2587,
+      "normalized_sha256": "df6fc25486290aa8140caa6a79241d0aea1d2ee0f2650c1112c2bb1818c7cb63"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/variety-plates-list.md": {
+      "role": "index",
+      "sha256": "bc5d910c851823922ff2f5ce4c40f2d74a1b20e6d9988ada30f7d48c0f9b9cd2",
+      "size": 1127,
+      "normalized_sha256": "bc5d910c851823922ff2f5ce4c40f2d74a1b20e6d9988ada30f7d48c0f9b9cd2"
+    },
+    ".agents/skills/hithink-finance/references/api/futures/warehouse-receipts-historical.md": {
+      "role": "index",
+      "sha256": "7a23c80d7473d35f3425c79166eaccf7ca882783d8e4358c7be9064059c9c3f2",
+      "size": 1480,
+      "normalized_sha256": "7a23c80d7473d35f3425c79166eaccf7ca882783d8e4358c7be9064059c9c3f2"
+    },
+    ".agents/skills/hithink-finance/references/api/hk-share/README.md": {
+      "role": "index",
+      "sha256": "4e7312a4c265ba538addd110cf364077593c4b85357ac49dce709fb7c3fa1a04",
+      "size": 646,
+      "normalized_sha256": "4e7312a4c265ba538addd110cf364077593c4b85357ac49dce709fb7c3fa1a04"
+    },
+    ".agents/skills/hithink-finance/references/api/hk-share/hk-share-ipo.md": {
+      "role": "index",
+      "sha256": "67bd2103c5fbac2e09361994ee1d869ebcc1339846ee0c3b6e206defa3727615",
+      "size": 6770,
+      "normalized_sha256": "67bd2103c5fbac2e09361994ee1d869ebcc1339846ee0c3b6e206defa3727615"
+    },
+    ".agents/skills/hithink-finance/references/api/index/README.md": {
+      "role": "index",
+      "sha256": "cc40386caa88e442dab307da0abeb3587650cb0a3ffbee92f867b769126505ae",
+      "size": 1557,
+      "normalized_sha256": "cc40386caa88e442dab307da0abeb3587650cb0a3ffbee92f867b769126505ae"
+    },
+    ".agents/skills/hithink-finance/references/api/index/a-share-index.md": {
+      "role": "index",
+      "sha256": "eb3a536fb0f835079258c9dda648b0c833446a9b175229d5ebf1288155c33477",
+      "size": 12606,
+      "normalized_sha256": "eb3a536fb0f835079258c9dda648b0c833446a9b175229d5ebf1288155c33477"
+    },
+    ".agents/skills/hithink-finance/references/api/index/baseinfo-new-concepts.md": {
+      "role": "index",
+      "sha256": "9785b8bf33d6063824746ff34c2c6da8369ececec5812c4665c98d9f019c91ed",
+      "size": 2431,
+      "normalized_sha256": "9785b8bf33d6063824746ff34c2c6da8369ececec5812c4665c98d9f019c91ed"
+    },
+    ".agents/skills/hithink-finance/references/api/index/capital-flow-intraday.md": {
+      "role": "index",
+      "sha256": "c1056e1059d4f83bb8eb0094c69d2fd737956fb273409a5a709589a0660bc4b1",
+      "size": 4369,
+      "normalized_sha256": "c1056e1059d4f83bb8eb0094c69d2fd737956fb273409a5a709589a0660bc4b1"
+    },
+    ".agents/skills/hithink-finance/references/api/market-dumps.md": {
+      "role": "index",
+      "sha256": "6c31151848025008615e2ef3bd8d79d1cdd8aafdd67f77265277d3e73b778a73",
+      "size": 5887,
+      "normalized_sha256": "6c31151848025008615e2ef3bd8d79d1cdd8aafdd67f77265277d3e73b778a73"
+    },
+    ".agents/skills/hithink-finance/references/api/meta/README.md": {
+      "role": "index",
+      "sha256": "2051ead343e5f625fc826cc5dbd0d1d2acae2e920b6a621fa1b08d5fca1d9284",
+      "size": 1062,
+      "normalized_sha256": "2051ead343e5f625fc826cc5dbd0d1d2acae2e920b6a621fa1b08d5fca1d9284"
+    },
+    ".agents/skills/hithink-finance/references/api/meta/tickers-list.md": {
+      "role": "index",
+      "sha256": "4b7f876d22e36a17e3dc9fe11800a31622dc52ed79cc0ed761c93f812367b147",
+      "size": 3540,
+      "normalized_sha256": "4b7f876d22e36a17e3dc9fe11800a31622dc52ed79cc0ed761c93f812367b147"
+    },
+    ".agents/skills/hithink-finance/references/api/meta/tickers-search.md": {
+      "role": "index",
+      "sha256": "152e67ca6cf00f62d95c531d9f306a38f00c77430a95c0b5cef66084b040d26a",
+      "size": 3628,
+      "normalized_sha256": "152e67ca6cf00f62d95c531d9f306a38f00c77430a95c0b5cef66084b040d26a"
+    },
+    ".agents/skills/hithink-finance/references/api/news/README.md": {
+      "role": "index",
+      "sha256": "3e0cb0a9a51a3ba29ba7742c4dcaf21a76a0a335c9cef3a4c65e1787ad05bd07",
+      "size": 1378,
+      "normalized_sha256": "3e0cb0a9a51a3ba29ba7742c4dcaf21a76a0a335c9cef3a4c65e1787ad05bd07"
+    },
+    ".agents/skills/hithink-finance/references/api/news/anomaly-analysis.md": {
+      "role": "index",
+      "sha256": "2050b8bf84d08230d2bafb212a78224b5dc8b89a0a9223bd3aeb15f00c261f2a",
+      "size": 5101,
+      "normalized_sha256": "2050b8bf84d08230d2bafb212a78224b5dc8b89a0a9223bd3aeb15f00c261f2a"
+    },
+    ".agents/skills/hithink-finance/references/api/news/article-detail.md": {
+      "role": "index",
+      "sha256": "41d6dd3ea640c90276cb42261c5b42bd4cf39c7613bb8265324cbc0413c3b678",
+      "size": 3602,
+      "normalized_sha256": "41d6dd3ea640c90276cb42261c5b42bd4cf39c7613bb8265324cbc0413c3b678"
+    },
+    ".agents/skills/hithink-finance/references/api/news/events-search.md": {
+      "role": "index",
+      "sha256": "a6547f87a6f8b4ae705606273fe06aa8b109f345f3b4cb053ada8fb4e472b989",
+      "size": 9531,
+      "normalized_sha256": "a6547f87a6f8b4ae705606273fe06aa8b109f345f3b4cb053ada8fb4e472b989"
+    },
+    ".agents/skills/hithink-finance/references/api/news/news-flash.md": {
+      "role": "index",
+      "sha256": "62a7411a1b518696bfb4cdef13ba3c03c190eee64d251f224b82e1b5467e2208",
+      "size": 8817,
+      "normalized_sha256": "62a7411a1b518696bfb4cdef13ba3c03c190eee64d251f224b82e1b5467e2208"
+    },
+    ".agents/skills/hithink-finance/references/api/news/news-notice.md": {
+      "role": "index",
+      "sha256": "a5974fc39bb7011ca49e2180cdd22ba59325e16223cdef1779fc61bb04258fd0",
+      "size": 11709,
+      "normalized_sha256": "a5974fc39bb7011ca49e2180cdd22ba59325e16223cdef1779fc61bb04258fd0"
+    },
+    ".agents/skills/hithink-finance/references/api/news/stock-timeline-list.md": {
+      "role": "index",
+      "sha256": "a7eca0abf597d2311f9e8b4c253d577d88b5b738f89bde0f5d4edfea33db5be7",
+      "size": 4454,
+      "normalized_sha256": "a7eca0abf597d2311f9e8b4c253d577d88b5b738f89bde0f5d4edfea33db5be7"
+    },
+    ".agents/skills/hithink-finance/references/api/news/topic-hot-list.md": {
+      "role": "index",
+      "sha256": "ad8ff0966351855d4faf0c6628a03e9bc963a7aa144cd1b75d99b6d097254e8a",
+      "size": 5291,
+      "normalized_sha256": "ad8ff0966351855d4faf0c6628a03e9bc963a7aa144cd1b75d99b6d097254e8a"
+    },
+    ".agents/skills/hithink-finance/references/api/options/README.md": {
+      "role": "index",
+      "sha256": "4a2bf14a1c1cf40a94fe16314823283605ded254026635d63bbd39770da3ed93",
+      "size": 960,
+      "normalized_sha256": "4a2bf14a1c1cf40a94fe16314823283605ded254026635d63bbd39770da3ed93"
+    },
+    ".agents/skills/hithink-finance/references/api/options/calendar-session-timeline.md": {
+      "role": "index",
+      "sha256": "ede64bce6c7b65127a3f2074b76b22c6006dfc8e0616237c8597c90127692715",
+      "size": 1127,
+      "normalized_sha256": "ede64bce6c7b65127a3f2074b76b22c6006dfc8e0616237c8597c90127692715"
+    },
+    ".agents/skills/hithink-finance/references/api/options/options-prices.md": {
+      "role": "index",
+      "sha256": "f754b7339722b03a2f6dfd6a6335237906f1614607a3a8422118f42b1c5e780d",
+      "size": 4159,
+      "normalized_sha256": "f754b7339722b03a2f6dfd6a6335237906f1614607a3a8422118f42b1c5e780d"
+    },
+    ".agents/skills/hithink-finance/references/api/options/options-reference.md": {
+      "role": "index",
+      "sha256": "229a515f07f3de7fe58af620bcc5041f5918c1476a99a276f8a9370d8495e424",
+      "size": 4666,
+      "normalized_sha256": "229a515f07f3de7fe58af620bcc5041f5918c1476a99a276f8a9370d8495e424"
+    },
+    ".agents/skills/hithink-finance/references/api/options/varieties-list.md": {
+      "role": "index",
+      "sha256": "61a5ced54e04a81c857fdf8448d5702ef908dd69ea292c7f035f971b36c5c3c1",
+      "size": 2451,
+      "normalized_sha256": "61a5ced54e04a81c857fdf8448d5702ef908dd69ea292c7f035f971b36c5c3c1"
+    },
+    ".agents/skills/hithink-finance/references/cli.md": {
+      "role": "index",
+      "sha256": "aade15b8909e1d1a055a33585b449d1a8674710bbc249468cf9ba58b78147414",
+      "size": 6354,
+      "normalized_sha256": "aade15b8909e1d1a055a33585b449d1a8674710bbc249468cf9ba58b78147414"
+    },
+    ".agents/skills/hithink-finance/references/client-only-capabilities.md": {
+      "role": "index",
+      "sha256": "790aeffb0a09b762588f7ff6ddc126e1f416c27df53ea9192711bd501c7ea61b",
+      "size": 2218,
+      "normalized_sha256": "790aeffb0a09b762588f7ff6ddc126e1f416c27df53ea9192711bd501c7ea61b"
+    },
+    ".agents/skills/index-query/SKILL.md": {
+      "role": "index",
+      "sha256": "40b31da56a4bedf037e2aecbd9d1f5ce6b37964e83be9d312a2008e41bfe3df6",
+      "size": 19496,
+      "normalized_sha256": "40b31da56a4bedf037e2aecbd9d1f5ce6b37964e83be9d312a2008e41bfe3df6"
+    },
+    ".agents/skills/index-query/config.py": {
+      "role": "index",
+      "sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9",
+      "size": 1178,
+      "normalized_sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9"
+    },
+    ".agents/skills/index-query/guardrails.py": {
+      "role": "index",
+      "sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e",
+      "size": 7142,
+      "normalized_sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e"
+    },
+    ".agents/skills/index-query/references/catalog-index.md": {
+      "role": "index",
+      "sha256": "8027ab6e7b939c16411f44f366c9b5427f0eb6fdb6429595eefefaca1e64a884",
+      "size": 18116,
+      "normalized_sha256": "8027ab6e7b939c16411f44f366c9b5427f0eb6fdb6429595eefefaca1e64a884"
+    },
+    ".agents/skills/index-query/scripts/api_client.py": {
+      "role": "index",
+      "sha256": "46656e3c8a551343cbe95ae22a992f7271b202dc993c6835665099eaf2a54c40",
+      "size": 13064,
+      "normalized_sha256": "46656e3c8a551343cbe95ae22a992f7271b202dc993c6835665099eaf2a54c40"
+    },
+    ".agents/skills/mx-data/SKILL.md": {
+      "role": "index",
+      "sha256": "d90a04844fefd58bf8c1486f030234589d633591080615e8572d3f921006fa07",
+      "size": 10396,
+      "normalized_sha256": "d90a04844fefd58bf8c1486f030234589d633591080615e8572d3f921006fa07"
+    },
+    ".agents/skills/mx-data/_meta.json": {
+      "role": "index",
+      "sha256": "4b63c904655ac22f9fe5f6b23da2c44bbd7f03cb8dceba69d5aa6feef3904eb1",
+      "size": 126,
+      "normalized_sha256": "4b63c904655ac22f9fe5f6b23da2c44bbd7f03cb8dceba69d5aa6feef3904eb1"
+    },
+    ".agents/skills/mx-data/mx_data.py": {
+      "role": "index",
+      "sha256": "774c348064111dc6eaf35ec080d869b9474435ee2f3bb74cfd5eb5454e4e61bb",
+      "size": 14468,
+      "normalized_sha256": "774c348064111dc6eaf35ec080d869b9474435ee2f3bb74cfd5eb5454e4e61bb"
+    },
+    ".agents/skills/mx-moni/SKILL.md": {
+      "role": "index",
+      "sha256": "d7106d94800fb421580c5e90e35afb72774703b3c5f5ddb8cbed3715dc35fc0c",
+      "size": 32103,
+      "normalized_sha256": "2ae3920495bdd20ed2a6412a3058b76dc314f552764f2e973ac03e1ab8de24f1"
+    },
+    ".agents/skills/mx-moni/_meta.json": {
+      "role": "index",
+      "sha256": "566368468432ef98b81e8b87b94a4fe8bdc0f5100afd30fb68a133c123befdc7",
+      "size": 195,
+      "normalized_sha256": "2cd3e41da99363364c46b6fb6073b1bc9344fd876d6024cd8cc43fb956686671"
+    },
+    ".agents/skills/mx-moni/mx_moni.py": {
+      "role": "index",
+      "sha256": "e383222abb84633d7b15797f08443732a4a5654d4845e49bdace70c6c2cca2d3",
+      "size": 17847,
+      "normalized_sha256": "d80faebeb10b7f0ef0e29916c9c393e85196c61527187bc23cd9ed5662859b4e"
+    },
+    ".agents/skills/mx-poster/SKILL.md": {
+      "role": "index",
+      "sha256": "d68a18e79e9e2c40c67a4f889ca11fdef7cab768047a6ff84556ef1b351a6981",
+      "size": 42432,
+      "normalized_sha256": "0180a2f3f184952af8eb2760adb6a43901786edbcfabbfbe64225b4d01d0950e"
+    },
+    ".agents/skills/mx-poster/_meta.json": {
+      "role": "index",
+      "sha256": "f552e391b4acdd14716856445a6794a4bd5bb6b24b7fbbb125244075872e295a",
+      "size": 133,
+      "normalized_sha256": "7d4930b068f6029fd9a8d783195f9e87f86a3d38fcde5a251ecfd7cfebe5cf37"
+    },
+    ".agents/skills/mx-poster/mx_poster.py": {
+      "role": "index",
+      "sha256": "3eabe50436e37c5541e3167477eedf4a2ad650c37727187320a214cd2df95358",
+      "size": 24768,
+      "normalized_sha256": "779c6b65996aa007cd01aed9ea3fa3fad93da355466a5ce44d337e94c93ecf71"
+    },
+    ".agents/skills/mx-search/SKILL.md": {
+      "role": "index",
+      "sha256": "8d3285a7160914fbcc0637a56d1b9b0f4b1c274c025570ee22446c11a171bc0c",
+      "size": 5128,
+      "normalized_sha256": "8d3285a7160914fbcc0637a56d1b9b0f4b1c274c025570ee22446c11a171bc0c"
+    },
+    ".agents/skills/mx-search/_meta.json": {
+      "role": "index",
+      "sha256": "96e3315bf64092ea7b0ba71ff7cee1283a0a4993f499972a67c5375495293785",
+      "size": 128,
+      "normalized_sha256": "96e3315bf64092ea7b0ba71ff7cee1283a0a4993f499972a67c5375495293785"
+    },
+    ".agents/skills/mx-search/mx_search.py": {
+      "role": "index",
+      "sha256": "f151de6020ee4757e5ade67cf1db55d6ba86c14ada3cf76a786c1148af4a8c92",
+      "size": 6812,
+      "normalized_sha256": "f151de6020ee4757e5ade67cf1db55d6ba86c14ada3cf76a786c1148af4a8c92"
+    },
+    ".agents/skills/mx-xuangu/SKILL.md": {
+      "role": "index",
+      "sha256": "7a521ac6509a136264ee8a3549d9539a19b3581e3e5d78b3aaf4b150060e2f2e",
+      "size": 8553,
+      "normalized_sha256": "9fdcb82e781d5185631936c8e8526d97dc7bfaf5561ed6d5156cf0ddb3a902bb"
+    },
+    ".agents/skills/mx-xuangu/_meta.json": {
+      "role": "index",
+      "sha256": "8e68c1b5d10d3de0b23e58629e9da4093a3725a58e9296ab9afe2dee9754bb7a",
+      "size": 133,
+      "normalized_sha256": "638187e3920d6ca821779924aefcf9d96776208793e62ff8f1e086836d673820"
+    },
+    ".agents/skills/mx-xuangu/mx_xuangu.py": {
+      "role": "index",
+      "sha256": "c7b081a5a0286876c651a59fe7b3841489812f9e5c80e8022db44f1603728f3a",
+      "size": 9985,
+      "normalized_sha256": "3db78a94e32d1fd79bb1e8fd6f1ee495c66144773bca0a38a52bea09c8cdf46b"
+    },
+    ".agents/skills/mx-zixuan/SKILL.md": {
+      "role": "index",
+      "sha256": "a4f8a19080a4bfa927e8e1a8dbcc0f474caed88e10bfeab6cf715d698af34fea",
+      "size": 4868,
+      "normalized_sha256": "a4f8a19080a4bfa927e8e1a8dbcc0f474caed88e10bfeab6cf715d698af34fea"
+    },
+    ".agents/skills/mx-zixuan/_meta.json": {
+      "role": "index",
+      "sha256": "e26b2f905e471a8e486881023f7fbf55c1ebd9d437dc7e59c653c9e6b7651443",
+      "size": 128,
+      "normalized_sha256": "e26b2f905e471a8e486881023f7fbf55c1ebd9d437dc7e59c653c9e6b7651443"
+    },
+    ".agents/skills/mx-zixuan/mx_zixuan.py": {
+      "role": "index",
+      "sha256": "ea5f6c75efe5c4a8fc6104744b2e94d51b7134e1c250fa7a25007c65994e3b33",
+      "size": 8949,
+      "normalized_sha256": "ea5f6c75efe5c4a8fc6104744b2e94d51b7134e1c250fa7a25007c65994e3b33"
+    },
+    ".agents/skills/open-fund-query/SKILL.md": {
+      "role": "index",
+      "sha256": "8692ffb81f5989da580ea7f9be6bccd93ee2f6e579ade77c049e00639bb3e5e2",
+      "size": 18022,
+      "normalized_sha256": "8692ffb81f5989da580ea7f9be6bccd93ee2f6e579ade77c049e00639bb3e5e2"
+    },
+    ".agents/skills/open-fund-query/config.py": {
+      "role": "index",
+      "sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9",
+      "size": 1178,
+      "normalized_sha256": "36133a9f5dac2aa9aff59cddf487bc634cf39b1de3dc415cf9124c2733218bc9"
+    },
+    ".agents/skills/open-fund-query/guardrails.py": {
+      "role": "index",
+      "sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e",
+      "size": 7142,
+      "normalized_sha256": "721ebae9e65ac699766baf37a2ac552d82a8dc901d9d561acac5f6794c9b879e"
+    },
+    ".agents/skills/open-fund-query/references/catalog-oef.md": {
+      "role": "index",
+      "sha256": "809b27f229a9717d7f89eb76c629e7d97968ffe6da5c4090248ec10d7e918416",
+      "size": 20488,
+      "normalized_sha256": "809b27f229a9717d7f89eb76c629e7d97968ffe6da5c4090248ec10d7e918416"
+    },
+    ".agents/skills/open-fund-query/scripts/api_client.py": {
+      "role": "index",
+      "sha256": "40c7d9c09e32987aba2911b9f551d9311081799125556ea33917184ff6715b97",
+      "size": 12927,
+      "normalized_sha256": "40c7d9c09e32987aba2911b9f551d9311081799125556ea33917184ff6715b97"
+    },
     ".agents/skills/qmt-parser/SKILL.md": {
       "role": "index",
       "sha256": "a6e5b194b7aa336a8071172a746339bb78fa9f4e1f9be148c57cc1842c2fb268",
@@ -86,6 +770,30 @@
       "sha256": "2ab3951445f4db822d01fa3915851823f001eaa4501a178299df2590f041bd2f",
       "size": 9117,
       "normalized_sha256": "2ab3951445f4db822d01fa3915851823f001eaa4501a178299df2590f041bd2f"
+    },
+    ".agents/skills/quant-workspace-map/SKILL.md": {
+      "role": "index",
+      "sha256": "ce84cf7d6110b3815a6d787ca413d441380cbccb63ec04ec92666523d96f899c",
+      "size": 3594,
+      "normalized_sha256": "ce84cf7d6110b3815a6d787ca413d441380cbccb63ec04ec92666523d96f899c"
+    },
+    ".agents/skills/quant-workspace-map/references/quant-projects-guide.md": {
+      "role": "index",
+      "sha256": "fe3468cdf742bcff0de195d0006bf8081931c4e079487ed3dc058470f31eda35",
+      "size": 33503,
+      "normalized_sha256": "fe3468cdf742bcff0de195d0006bf8081931c4e079487ed3dc058470f31eda35"
+    },
+    ".agents/skills/rdagent-scenario-workflows/SKILL.md": {
+      "role": "index",
+      "sha256": "8c817f0b02276443ee5016151829c5944dd9419588c0e7cacdaedc10f6c58bb1",
+      "size": 9642,
+      "normalized_sha256": "8c817f0b02276443ee5016151829c5944dd9419588c0e7cacdaedc10f6c58bb1"
+    },
+    ".agents/skills/rdagent-scenario-workflows/references/scenario-guides.md": {
+      "role": "index",
+      "sha256": "98e0711eeccd38017a0ea5dafb0c01ead1f3df8a5f7cba42be029cbfb5525d04",
+      "size": 10688,
+      "normalized_sha256": "98e0711eeccd38017a0ea5dafb0c01ead1f3df8a5f7cba42be029cbfb5525d04"
     },
     ".agents/skills/tushare-data/SKILL.md": {
       "role": "index",
@@ -119,104 +827,104 @@
     },
     ".agents/skills/xtquant-xtdata/SKILL.md": {
       "role": "index",
-      "sha256": "413f3f3146886bf39772349a1d04a7f796da535102e1c59ef5f0d179098d9872",
-      "size": 8257,
+      "sha256": "732ada3be13cee65e591acc034e03e39e1e71df9a0d7b809bbc1405703cf697e",
+      "size": 8435,
       "normalized_sha256": "413f3f3146886bf39772349a1d04a7f796da535102e1c59ef5f0d179098d9872"
     },
     ".agents/skills/xtquant-xtdata/references/00-index.md": {
       "role": "index",
-      "sha256": "ade6d8f18ee5d4ecc8991fc41c0c0095f3fe4a08729d932c1835f5ec29d35912",
-      "size": 3935,
+      "sha256": "300840abffca32d70f6b9effce742da7080bb821c7b5ae8ea39682ad461007ef",
+      "size": 4019,
       "normalized_sha256": "ade6d8f18ee5d4ecc8991fc41c0c0095f3fe4a08729d932c1835f5ec29d35912"
     },
     ".agents/skills/xtquant-xtdata/references/1-行情接口.md": {
       "role": "index",
-      "sha256": "c4950763c5d08d774fdd73305c866ce5ca8780a0c5fb8a02b145eb0b3646bca2",
-      "size": 6361,
+      "sha256": "89d736ba751132285284055b60f7e309f70eec1190c820a063608025fba22f1c",
+      "size": 6557,
       "normalized_sha256": "c4950763c5d08d774fdd73305c866ce5ca8780a0c5fb8a02b145eb0b3646bca2"
     },
     ".agents/skills/xtquant-xtdata/references/2-财务数据接口.md": {
       "role": "index",
-      "sha256": "e71db8df0557532eae3a09aeece73e90c905fcd3c48e2cc48e0bd917e3f3b4b9",
-      "size": 1933,
+      "sha256": "0db088f717ec5a1a3a133a9bac31b1a59f88e92bf25f8338934a0a951d642847",
+      "size": 2002,
       "normalized_sha256": "e71db8df0557532eae3a09aeece73e90c905fcd3c48e2cc48e0bd917e3f3b4b9"
     },
     ".agents/skills/xtquant-xtdata/references/3-基础行情信息.md": {
       "role": "index",
-      "sha256": "e25ddd05e110d106f43df96cc3d811c0d73a39f06f196a0cf19e309f80da6e9a",
-      "size": 3224,
+      "sha256": "e879fe9b3cc863da0755858cb5240f35456b20278c72c3a52063f8d0c77b6fd7",
+      "size": 3361,
       "normalized_sha256": "e25ddd05e110d106f43df96cc3d811c0d73a39f06f196a0cf19e309f80da6e9a"
     },
     ".agents/skills/xtquant-xtdata/references/4-附录-行情字段与字典.md": {
       "role": "index",
-      "sha256": "66efb34afb2ae839767e0db0e438e0d006c899dd49fc48a6d3e3bc820958fb27",
-      "size": 2996,
+      "sha256": "7756caa7cd37ce840ec4a6f6b81295d1e6fff89946f71e881e21810b88881d35",
+      "size": 3174,
       "normalized_sha256": "66efb34afb2ae839767e0db0e438e0d006c899dd49fc48a6d3e3bc820958fb27"
     },
     ".agents/skills/xtquant-xtdata/references/5-附录-财务字段与合约字段.md": {
       "role": "index",
-      "sha256": "7cc3ae527ef822aa79d0202c76153cdc97c1eb9cfce63e9d566f721b0a7360ba",
-      "size": 3565,
+      "sha256": "2ff86ead5a62b12bf1b165af1935f9204221054da3149ac8e200b998fbf39cd2",
+      "size": 3727,
       "normalized_sha256": "7cc3ae527ef822aa79d0202c76153cdc97c1eb9cfce63e9d566f721b0a7360ba"
     },
     ".agents/skills/xtquant-xtdata/references/概述.md": {
       "role": "index",
-      "sha256": "913abdd8165917ba0a253ca7ac1f6b5282a6c8b84bc361a0bdcb6b07c2a1e818",
-      "size": 2562,
+      "sha256": "6713d9bc51ff0bd77ed6f804b442ee4659902b0a1c25365a076d7e683cb6f4ea",
+      "size": 2655,
       "normalized_sha256": "913abdd8165917ba0a253ca7ac1f6b5282a6c8b84bc361a0bdcb6b07c2a1e818"
     },
     ".agents/skills/xtquant-xttrade/SKILL.md": {
       "role": "index",
-      "sha256": "6b0e08e3a7c4cb150f06a727f4644828e25b2edacc977fc31d7f36945caf75a0",
-      "size": 8578,
+      "sha256": "bf749529ee0e15d59d2faa5cd97fec11c15a249c29589001a220145dc2827b5d",
+      "size": 8780,
       "normalized_sha256": "6b0e08e3a7c4cb150f06a727f4644828e25b2edacc977fc31d7f36945caf75a0"
     },
     ".agents/skills/xtquant-xttrade/references/00-index.md": {
       "role": "index",
-      "sha256": "d610ea95a561b6199a2f9092f61b7f0011cee0450f52ede74e163e488d408a7f",
-      "size": 3470,
+      "sha256": "6c0dd5b870f714d35acd2d107cffa9c811cb8b4e3cc548d443c8e425447bdaff",
+      "size": 3589,
       "normalized_sha256": "d610ea95a561b6199a2f9092f61b7f0011cee0450f52ede74e163e488d408a7f"
     },
     ".agents/skills/xtquant-xttrade/references/1-数据字典.md": {
       "role": "index",
-      "sha256": "23e818f18488bad56d7b743ed6bef0688dca26aa00c2a7a3809af8433c13c8c2",
-      "size": 6377,
+      "sha256": "d89afc9ada288806ec519874e795fe542595edca012003cfef3ad72b81eaea57",
+      "size": 6536,
       "normalized_sha256": "23e818f18488bad56d7b743ed6bef0688dca26aa00c2a7a3809af8433c13c8c2"
     },
     ".agents/skills/xtquant-xttrade/references/2-数据结构说明.md": {
       "role": "index",
-      "sha256": "02029ccb86a3c8e4e5b8f062eac4c9b4fcb6bba99fb96e2a3ab7ea54605ae4c6",
-      "size": 4235,
+      "sha256": "6441f3b6a42826c92672a7e561977db89e5c07c12d2464a6726484d24be32d66",
+      "size": 4500,
       "normalized_sha256": "02029ccb86a3c8e4e5b8f062eac4c9b4fcb6bba99fb96e2a3ab7ea54605ae4c6"
     },
     ".agents/skills/xtquant-xttrade/references/3-系统与操作接口.md": {
       "role": "index",
-      "sha256": "4587bf81672b17c983b4febaa5be780df6031af272f4c494e366d19827e3d06a",
-      "size": 3496,
+      "sha256": "0d037164dccf8dd8c057f305444a02bbc60aa846a2e1e53128fc4187c9c4704c",
+      "size": 3614,
       "normalized_sha256": "4587bf81672b17c983b4febaa5be780df6031af272f4c494e366d19827e3d06a"
     },
     ".agents/skills/xtquant-xttrade/references/4-查询接口.md": {
       "role": "index",
-      "sha256": "b2da3537059d83db85deb7842a32551aa61f7c7bb65d46d57f0975c6d61ab0c3",
-      "size": 3377,
+      "sha256": "6ed967eb25257d4fb42598013efaca706f2f8adbdc97df80518d84281019de3f",
+      "size": 3520,
       "normalized_sha256": "b2da3537059d83db85deb7842a32551aa61f7c7bb65d46d57f0975c6d61ab0c3"
     },
     ".agents/skills/xtquant-xttrade/references/5-约券与回调.md": {
       "role": "index",
-      "sha256": "1b5dc2aff8778ca2d676cf5e64f3d9f53e5e87324608c4c24051bd073c9c8178",
-      "size": 3420,
+      "sha256": "c4d28d96376275dc6bc07e20551a47d5e0e6549c708e7a107725ce1ca63cb228",
+      "size": 3557,
       "normalized_sha256": "1b5dc2aff8778ca2d676cf5e64f3d9f53e5e87324608c4c24051bd073c9c8178"
     },
     ".agents/skills/xtquant-xttrade/references/6-FAQ.md": {
       "role": "index",
-      "sha256": "1d5f58f4df70fa4961c2511c5237548736d00b37c6777c4dc891d1bbf35ff40a",
-      "size": 6314,
+      "sha256": "de0282039a0b32c2a2b41d23a7c3ae99b292f5b27d3d6b77b27e92e6b4264756",
+      "size": 6507,
       "normalized_sha256": "1d5f58f4df70fa4961c2511c5237548736d00b37c6777c4dc891d1bbf35ff40a"
     },
     ".agents/skills/xtquant-xttrade/references/概述.md": {
       "role": "index",
-      "sha256": "1b6a3f8fb1158ad6401e05a178c03402d0ba454b00d25a5c3131c7c29321aa17",
-      "size": 1912,
+      "sha256": "7d0f96dcbb8ba2d566ffb1afc78f5c03563255143f523963dd522a9941ff2bfd",
+      "size": 1964,
       "normalized_sha256": "1b6a3f8fb1158ad6401e05a178c03402d0ba454b00d25a5c3131c7c29321aa17"
     },
     ".gitattributes": {
@@ -286,9 +994,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "5f2e30537b93bbdd3c1424f88c77229e5dd6ad0a999cd71dae7180cd272172a2",
-      "size": 194682,
-      "normalized_sha256": "5f2e30537b93bbdd3c1424f88c77229e5dd6ad0a999cd71dae7180cd272172a2"
+      "sha256": "ad5e75b90fe817307ac1a15e6bdcbce694c756e43be8d4b3d2aa1e5bd739c249",
+      "size": 224878,
+      "normalized_sha256": "ad5e75b90fe817307ac1a15e6bdcbce694c756e43be8d4b3d2aa1e5bd739c249"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -315,63 +1023,63 @@
     },
     "deploy/systemd/attack-husky-auction.service": {
       "role": "index",
-      "sha256": "f1cb665ef381ab4e2b2e2bdc0aa126ce8c8aca5426de7bd28aa6f58a8e144228",
-      "size": 605,
-      "normalized_sha256": "f1cb665ef381ab4e2b2e2bdc0aa126ce8c8aca5426de7bd28aa6f58a8e144228"
+      "sha256": "6c6bebf464affacd8d1c4bf10a66a72f192eccc59cb4efd5cab93206c21947f3",
+      "size": 483,
+      "normalized_sha256": "6c6bebf464affacd8d1c4bf10a66a72f192eccc59cb4efd5cab93206c21947f3"
     },
     "deploy/systemd/attack-husky-auction.timer": {
       "role": "index",
-      "sha256": "6de94a2ea6c9a1018ea2bdf58f108503006c9f6d54162baa948e5a660c7e4515",
-      "size": 265,
-      "normalized_sha256": "6de94a2ea6c9a1018ea2bdf58f108503006c9f6d54162baa948e5a660c7e4515"
+      "sha256": "6f9d68af939318c5e5b13cf44f42bc53f6521789d10c2db4b9c59bd93fd0bd1e",
+      "size": 258,
+      "normalized_sha256": "6f9d68af939318c5e5b13cf44f42bc53f6521789d10c2db4b9c59bd93fd0bd1e"
     },
     "deploy/systemd/attack-husky-cleanup.service": {
       "role": "index",
-      "sha256": "aa950692f88c8cbe6e536229136750b37a316f774f98531eb561500beb2a58ac",
-      "size": 588,
-      "normalized_sha256": "aa950692f88c8cbe6e536229136750b37a316f774f98531eb561500beb2a58ac"
+      "sha256": "2585654414bac21a700e2f43a62ebb096100b0c58ea92b4b698b13f2e3389197",
+      "size": 476,
+      "normalized_sha256": "2585654414bac21a700e2f43a62ebb096100b0c58ea92b4b698b13f2e3389197"
     },
     "deploy/systemd/attack-husky-cleanup.timer": {
       "role": "index",
-      "sha256": "48f6ee4b427d003986a3eb3d7e045d8c04d020d29d81599151cd7d2fbcd7efda",
-      "size": 262,
-      "normalized_sha256": "48f6ee4b427d003986a3eb3d7e045d8c04d020d29d81599151cd7d2fbcd7efda"
+      "sha256": "20bfbbed4da107eb39b9c1ade7ecc34ae60f7b19031be99c0ab6e504be4ff8d1",
+      "size": 249,
+      "normalized_sha256": "20bfbbed4da107eb39b9c1ade7ecc34ae60f7b19031be99c0ab6e504be4ff8d1"
     },
     "deploy/systemd/attack-husky-prepare.service": {
       "role": "index",
-      "sha256": "c0929103f9cf2f1ea9dac53453e1de6768a3c19f6c9ef2ba7b10cc6fce6aabc6",
-      "size": 624,
-      "normalized_sha256": "c0929103f9cf2f1ea9dac53453e1de6768a3c19f6c9ef2ba7b10cc6fce6aabc6"
+      "sha256": "8db7918cb66440e3b95b94f416851c1387c6d2a61d7217047865132856853287",
+      "size": 527,
+      "normalized_sha256": "8db7918cb66440e3b95b94f416851c1387c6d2a61d7217047865132856853287"
     },
     "deploy/systemd/attack-husky-prepare.timer": {
       "role": "index",
-      "sha256": "f823ce19ef88dc0cc5cb1a52bb63fee922bfb2ba01a64c46d40aac416b075690",
-      "size": 256,
-      "normalized_sha256": "f823ce19ef88dc0cc5cb1a52bb63fee922bfb2ba01a64c46d40aac416b075690"
+      "sha256": "49ca694c45dfc817c9ab8c32b9abd87d84eb6c095534a3a67e6d3ca50a898f3b",
+      "size": 249,
+      "normalized_sha256": "49ca694c45dfc817c9ab8c32b9abd87d84eb6c095534a3a67e6d3ca50a898f3b"
     },
     "deploy/systemd/attack-husky-reconcile.service": {
       "role": "index",
-      "sha256": "84c7633b80b08846aaa4e54074c40732338651be58003994754c54542befe764",
-      "size": 569,
-      "normalized_sha256": "84c7633b80b08846aaa4e54074c40732338651be58003994754c54542befe764"
+      "sha256": "3b38fd464958425345c8ad0c7b9afb56e217e8db4b0e4e935a5c2d61a5177cbe",
+      "size": 500,
+      "normalized_sha256": "3b38fd464958425345c8ad0c7b9afb56e217e8db4b0e4e935a5c2d61a5177cbe"
     },
     "deploy/systemd/attack-husky-reconcile.timer": {
       "role": "index",
-      "sha256": "e11f376df84f835efd65f81892b8b19e3e86c6694e80b42f0b2ab75b7ada80d2",
-      "size": 328,
-      "normalized_sha256": "e11f376df84f835efd65f81892b8b19e3e86c6694e80b42f0b2ab75b7ada80d2"
+      "sha256": "7b865b87cb765d64a488de01fb0ad481dac0ba485d28989cae4c826379b23b7a",
+      "size": 375,
+      "normalized_sha256": "7b865b87cb765d64a488de01fb0ad481dac0ba485d28989cae4c826379b23b7a"
     },
     "deploy/systemd/attack-husky-sell.service": {
       "role": "index",
-      "sha256": "7225b6012a967283abe1e7865e20b96378c413807dc75800021df2011c6529cb",
-      "size": 571,
-      "normalized_sha256": "7225b6012a967283abe1e7865e20b96378c413807dc75800021df2011c6529cb"
+      "sha256": "6b91040ccec4e24ad27efbcc894c29a28dfad535edd2ff8461dbc9a427d8fbc2",
+      "size": 487,
+      "normalized_sha256": "6b91040ccec4e24ad27efbcc894c29a28dfad535edd2ff8461dbc9a427d8fbc2"
     },
     "deploy/systemd/attack-husky-sell.timer": {
       "role": "index",
-      "sha256": "49db316ec4dbc0731b61b1be73acdce9efed4864824c4af9cd07995d7e7cbf95",
-      "size": 262,
-      "normalized_sha256": "49db316ec4dbc0731b61b1be73acdce9efed4864824c4af9cd07995d7e7cbf95"
+      "sha256": "4ccd727c5d41d503f2cbe4be797b28acc12fb419c67b8804ce314e2e4596269c",
+      "size": 261,
+      "normalized_sha256": "4ccd727c5d41d503f2cbe4be797b28acc12fb419c67b8804ce314e2e4596269c"
     },
     "deploy/systemd/small-cap-v05-cleanup.service": {
       "role": "index",
@@ -831,6 +1539,12 @@
       "sha256": "72f1d7e6aad72964dd28d6ca501858ac97e861ac97b6c2d109138b72081b7a9d",
       "size": 491663,
       "normalized_sha256": "72f1d7e6aad72964dd28d6ca501858ac97e861ac97b6c2d109138b72081b7a9d"
+    },
+    "docs/strategies/attack_husky/milesone-1.md": {
+      "role": "index",
+      "sha256": "1154cc659ff7727f88c34a34cdbcf1626646b51517855e31cfe326ca960943e1",
+      "size": 15648,
+      "normalized_sha256": "1154cc659ff7727f88c34a34cdbcf1626646b51517855e31cfe326ca960943e1"
     },
     "docs/strategies/attack_husky/readme-1.md": {
       "role": "index",
@@ -2580,15 +3294,15 @@
     },
     "scripts/attack_husky_execution.py": {
       "role": "index",
-      "sha256": "6c7cd9514232f1207ee47b13669bcccef4ed93e492a0b8bf6998150180075693",
-      "size": 9286,
-      "normalized_sha256": "6c7cd9514232f1207ee47b13669bcccef4ed93e492a0b8bf6998150180075693"
+      "sha256": "5178e6f5adc39eaaa4e43ea6aa0f2df3f206b22ac74d8a91eacc48772eb0a97b",
+      "size": 9685,
+      "normalized_sha256": "5178e6f5adc39eaaa4e43ea6aa0f2df3f206b22ac74d8a91eacc48772eb0a97b"
     },
     "scripts/attack_husky_exit.py": {
       "role": "index",
-      "sha256": "ac264d87e200a8ef8ac0755ecbad426d0110a2c1a6c53b85e37c35c69a7b63d0",
-      "size": 30310,
-      "normalized_sha256": "ac264d87e200a8ef8ac0755ecbad426d0110a2c1a6c53b85e37c35c69a7b63d0"
+      "sha256": "922068152953ce3226dd6c123e5628d1ffb65d85d3f372ebfb20a623d8b9923a",
+      "size": 30582,
+      "normalized_sha256": "922068152953ce3226dd6c123e5628d1ffb65d85d3f372ebfb20a623d8b9923a"
     },
     "scripts/attack_husky_guard.py": {
       "role": "index",
@@ -2602,11 +3316,35 @@
       "size": 8925,
       "normalized_sha256": "ddb3fd9be9f980aaca62f43208cc866ea16b18193b093fca0668314d00b236eb"
     },
+    "scripts/attack_husky_milesone_1.py": {
+      "role": "index",
+      "sha256": "33ba2fdcae9108f152b178369a59011e17f49fdb41c749f0784ce835a6588e9f",
+      "size": 5855,
+      "normalized_sha256": "33ba2fdcae9108f152b178369a59011e17f49fdb41c749f0784ce835a6588e9f"
+    },
     "scripts/attack_husky_panel.py": {
       "role": "index",
-      "sha256": "1985b3946b7eb77a457ec52a44eb665a34f80193bae004225546fe7acf473dfd",
-      "size": 10189,
-      "normalized_sha256": "1985b3946b7eb77a457ec52a44eb665a34f80193bae004225546fe7acf473dfd"
+      "sha256": "01a13f6e21127c9627d47c0995b5ba6a346b2b7817d2c9bedb49588f7180485d",
+      "size": 10265,
+      "normalized_sha256": "01a13f6e21127c9627d47c0995b5ba6a346b2b7817d2c9bedb49588f7180485d"
+    },
+    "scripts/attack_husky_paper.py": {
+      "role": "index",
+      "sha256": "043b39faaf38f452a89aff22a6c0b19f44b660ef5a121cf557ad063308d6ae76",
+      "size": 20877,
+      "normalized_sha256": "043b39faaf38f452a89aff22a6c0b19f44b660ef5a121cf557ad063308d6ae76"
+    },
+    "scripts/attack_husky_paper_book.py": {
+      "role": "index",
+      "sha256": "a5d9553a8b560a715c96232506c86dd4f70856c2fecf8d9a20045b6ef5ac1ee1",
+      "size": 5629,
+      "normalized_sha256": "a5d9553a8b560a715c96232506c86dd4f70856c2fecf8d9a20045b6ef5ac1ee1"
+    },
+    "scripts/attack_husky_paper_verify.py": {
+      "role": "index",
+      "sha256": "b952d088e72fb43011e1548173d19d30b16342d7110453ff7e8bfc939aa922ca",
+      "size": 4124,
+      "normalized_sha256": "b952d088e72fb43011e1548173d19d30b16342d7110453ff7e8bfc939aa922ca"
     },
     "scripts/attack_husky_path.py": {
       "role": "index",
@@ -2652,9 +3390,9 @@
     },
     "scripts/attack_husky_repair_bars.py": {
       "role": "index",
-      "sha256": "62716f4ec6c2f77305f5690d81fac9181d157f47a8168a5f87c85f817f5ca52a",
-      "size": 2721,
-      "normalized_sha256": "62716f4ec6c2f77305f5690d81fac9181d157f47a8168a5f87c85f817f5ca52a"
+      "sha256": "e16219412ac29ced6f4d9b02601ee31821d3727417b5567d63efa2a757cd8059",
+      "size": 2793,
+      "normalized_sha256": "e16219412ac29ced6f4d9b02601ee31821d3727417b5567d63efa2a757cd8059"
     },
     "scripts/attack_husky_repair_review.py": {
       "role": "index",
@@ -3328,9 +4066,9 @@
     },
     "src/frames/strategy_pages.py": {
       "role": "index",
-      "sha256": "4e74450ffcc95a2b8ad160f889dda2c27cb39857bc017df998dc1a165a1535ce",
-      "size": 68196,
-      "normalized_sha256": "4e74450ffcc95a2b8ad160f889dda2c27cb39857bc017df998dc1a165a1535ce"
+      "sha256": "37022c728e6bd7aa4a86f4de1fae90b477bb1dbb7cf0ea7246b99adc11d6598d",
+      "size": 68743,
+      "normalized_sha256": "37022c728e6bd7aa4a86f4de1fae90b477bb1dbb7cf0ea7246b99adc11d6598d"
     },
     "src/frames/strategy_template.py": {
       "role": "index",
@@ -3694,15 +4432,15 @@
     },
     "src/utils/attack_husky_live.py": {
       "role": "index",
-      "sha256": "c144c523d4eede2fead499d11da5d5bdb931aa1894b85036c487cb51b72cea6e",
-      "size": 72348,
-      "normalized_sha256": "c144c523d4eede2fead499d11da5d5bdb931aa1894b85036c487cb51b72cea6e"
+      "sha256": "5857b34941a4c01b8ce8597b10d2437857494fbe5b086ac84331dca2b5ebb281",
+      "size": 73110,
+      "normalized_sha256": "5857b34941a4c01b8ce8597b10d2437857494fbe5b086ac84331dca2b5ebb281"
     },
     "src/utils/attack_husky_results.py": {
       "role": "index",
-      "sha256": "c9d2d06becce6a22b8cac19524af299019c703d5c35cbd5823caeb1a98518d87",
-      "size": 42005,
-      "normalized_sha256": "c9d2d06becce6a22b8cac19524af299019c703d5c35cbd5823caeb1a98518d87"
+      "sha256": "79b59a807258169af01303e5a546fc3da74e1bc827ef62f0f165f8588bdddc02",
+      "size": 42701,
+      "normalized_sha256": "79b59a807258169af01303e5a546fc3da74e1bc827ef62f0f165f8588bdddc02"
     },
     "src/utils/backtest_common.py": {
       "role": "index",
@@ -3920,6 +4658,18 @@
       "size": 22598,
       "normalized_sha256": "2ead1847ee369a48dcfc6c5f3bc2ebd3fbd2f7bab5ebff3c23d945705a4ccc6c"
     },
+    "tests/attack_husky_milesone_test.py": {
+      "role": "observe",
+      "sha256": "0bd15a39fe4cb051e88216f791408612042ef767e8c5a11ce25754ececbae3f5",
+      "size": 1335,
+      "normalized_sha256": "0bd15a39fe4cb051e88216f791408612042ef767e8c5a11ce25754ececbae3f5"
+    },
+    "tests/attack_husky_paper_test.py": {
+      "role": "observe",
+      "sha256": "10226a87f31baf376744cc1059e41f59e7a6861a4ff596db97e541b2065d7ae2",
+      "size": 4813,
+      "normalized_sha256": "10226a87f31baf376744cc1059e41f59e7a6861a4ff596db97e541b2065d7ae2"
+    },
     "tests/attack_husky_path_test.py": {
       "role": "observe",
       "sha256": "3136e7b0d9be8ab77a2e124f70b8298d9f1638e58824fad8d3d76329e1b3800c",
@@ -3928,9 +4678,9 @@
     },
     "tests/attack_husky_results_test.py": {
       "role": "observe",
-      "sha256": "8ae98d51c17fcf4d562ba9cc2c8dde02f848ba347592f0b03332e2371f8aebd8",
-      "size": 18293,
-      "normalized_sha256": "8ae98d51c17fcf4d562ba9cc2c8dde02f848ba347592f0b03332e2371f8aebd8"
+      "sha256": "5ad39cf94d870807bd0b8978c7e4fe498f98cef2b828c10f0454f90a216bca00",
+      "size": 18966,
+      "normalized_sha256": "5ad39cf94d870807bd0b8978c7e4fe498f98cef2b828c10f0454f90a216bca00"
     },
     "tests/attack_husky_retention_test.py": {
       "role": "observe",

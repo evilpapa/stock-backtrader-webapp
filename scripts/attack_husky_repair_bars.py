@@ -50,6 +50,10 @@ def minute_paths(year, picks):
         np.floor(daily.pre_close * np.where(code.str.startswith(("688", "30")), 80, 90) + 0.500001) / 100
     )
     daily["floor"] = floor.reindex(daily.index).fillna(fallback)
+    return price_minutes(data, daily)
+
+
+def price_minutes(data, daily):
     data = data.join(daily, on=KEY)
     data["vwap"] = data.amount / data.vol.where(data.vol > 0)
     valid = data.vwap.gt(data.floor + 0.0001) & np.isfinite(data.vwap)

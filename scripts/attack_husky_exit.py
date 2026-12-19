@@ -390,8 +390,25 @@ def build_sell_dataset(year, cutoff=57):
         raise ValueError(f"Incomplete T+1 grid: {year}, {cutoff}, {len(keys)} of {len(wanted)}")
     daily = read_frame(ROOT / f"exits{year}.duckdb").set_index(KEY).reindex(keys)
 
+    frame = sell_features(bars, daily, t0)
+    # 5. Targets (outcomes strictly after decision boundary, NEVER inputs!)
+    frame["target_pm_vs_am"] = (daily.pm / daily.am - 1).clip(-0.10, 0.10)
+    # Early target: post-09:45 AM/PM avg vs 09:46-10:00 price
+    p_early = np.divide(
+        (bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30] * np.nan_to_num(bars["vwap"].to_numpy().reshape(-1, MINUTES)[:, 15:30])).sum(axis=1),
+        bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30].sum(axis=1),
+        out=np.full(len(keys), np.nan),
+        where=bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30].sum(axis=1) > 0,
+    )
+    frame["target_after15"] = (daily.am / p_early - 1).clip(-0.10, 0.10)
+    return frame.replace([np.inf, -np.inf], np.nan)
+
+
+def sell_features(bars, daily, t0):
+    """Same sorted 30-minute prefixes and T0 universe for training and daily paper scoring."""
+    keys = daily.index
     def matrix(col):
-        return bars[col].to_numpy().reshape(-1, MINUTES)
+        return bars[col].to_numpy().reshape(len(keys), -1)
 
     prices = matrix("close")
     volumes = matrix("vol")
@@ -430,6 +447,7 @@ def build_sell_dataset(year, cutoff=57):
     frame["r30_vs_mkt"] = frame.return30 - frame.mkt_r30_mean
 
     # 4. T0 entry features (known on T0 close / T0 09:24:57, strictly before T+1!)
+    t0 = t0.copy()
     t0["t0_day_ret"] = t0.close / t0.auction.where(t0.auction > 0) - 1
     t0["t0_drift"] = t0.auction / t0.indicative.where(t0.indicative > 0) - 1
     t0["t0_gap"] = t0.gap
@@ -441,16 +459,6 @@ def build_sell_dataset(year, cutoff=57):
     t0_idx = t0.set_index(["t1_date", "ts_code"])[t0_cols].reindex(keys)
     frame = frame.join(t0_idx)
 
-    # 5. Targets (outcomes strictly after decision boundary, NEVER inputs!)
-    frame["target_pm_vs_am"] = (daily.pm / daily.am - 1).clip(-0.10, 0.10)
-    # Early target: post-09:45 AM/PM avg vs 09:46-10:00 price
-    p_early = np.divide(
-        (bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30] * np.nan_to_num(bars["vwap"].to_numpy().reshape(-1, MINUTES)[:, 15:30])).sum(axis=1),
-        bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30].sum(axis=1),
-        out=np.full(len(keys), np.nan),
-        where=bars["cap"].to_numpy().reshape(-1, MINUTES)[:, 15:30].sum(axis=1) > 0,
-    )
-    frame["target_after15"] = (daily.am / p_early - 1).clip(-0.10, 0.10)
     return frame.replace([np.inf, -np.inf], np.nan)
 
 

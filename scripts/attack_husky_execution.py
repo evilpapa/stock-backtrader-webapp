@@ -1,7 +1,7 @@
 """Cash-constrained T+1 cohort accounting and its fixed-ticket research label."""
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -83,6 +83,13 @@ class Lot:
     missing_days: int = 0
 
 
+@dataclass
+class PortfolioState:
+    cash: float
+    nav: float
+    holdings: list[Lot] = field(default_factory=list)
+
+
 def simulate(
     picks,
     exits,
@@ -99,9 +106,13 @@ def simulate(
     sell_plan=None,
     weighted=False,
     commission_rate=0.00025,
+    state: PortfolioState | None = None,
 ):
     cash = nav = capital
     holdings = []
+    if state is not None:
+        cash, nav = state.cash, state.nav
+        holdings = [replace(lot) for lot in state.holdings]
     activity, curve = [], []
     sell_slices = 0
     by_date = {date: list(group.itertuples()) for date, group in picks.groupby("date")}
@@ -202,4 +213,6 @@ def simulate(
     )
     equity = pd.DataFrame(curve, columns=["date", "cash", "nav", "lots", "overdue"]).set_index("date")
     log.attrs["sell_slices"] = sell_slices
+    if state is not None:
+        state.cash, state.nav, state.holdings = cash, nav, holdings
     return equity, log

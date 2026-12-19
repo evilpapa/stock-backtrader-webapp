@@ -17,7 +17,7 @@ from src.frames.strategy_template import (
 	StrategyTemplateConfig,
 	render_strategy_dashboard,
 )
-from src.utils.attack_husky_live import load_attack_husky_daily_profit
+from src.utils.attack_husky_live import PAPER_STATE_DIR, PAPER_VERSION, load_attack_husky_daily_profit
 from src.utils.attack_husky_results import (
 	ATTACK_HUSKY_VIEWS,
 	load_attack_husky_panel_results,
@@ -1372,9 +1372,14 @@ def render_attack_husky_page() -> None:
 @st.fragment(run_every="60s")
 def _render_attack_husky_profit() -> None:
 	"""仅重读本地模拟盘归档，后台定时器负责竞价与卖出试算及对账。"""
-	st.subheader("Attack Husky (K5_ens20_pos345) 模拟盘盈亏")
+	version = st.selectbox("模拟账本", [PAPER_VERSION, "R22 历史"], key="attack_husky_paper_version")
+	st.subheader(f"Attack Husky · {version} 模拟盘盈亏")
 	try:
-		history = load_attack_husky_daily_profit()
+		if version == PAPER_VERSION:
+			st.caption("竞价委托在盘中冻结。收盘后按竞价终值和分钟行情结算，数据到齐前显示上次结算结果。")
+			history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)
+		else:
+			history = load_attack_husky_daily_profit()
 	except (OSError, ValueError, KeyError) as exc:
 		st.error(f"无法读取模拟盘净值归档：{exc}")
 		return
@@ -1385,7 +1390,9 @@ def _render_attack_husky_profit() -> None:
 	updated_at = history.attrs.pop("archive_updated_at", None)
 	archive_time = f" · 归档于 {updated_at:%Y-%m-%d %H:%M:%S}（北京时间）" if updated_at is not None else ""
 	st.caption(f"截至 {latest.trade_date:%Y-%m-%d} 收盘{archive_time} · 基准 1,000,000 元 · 含持仓浮盈亏 · 金额单位为元")
-	if history["status"].ne("已对账").any():
+	if history["status"].eq("未冻结竞价").any():
+		st.warning("部分交易日未能冻结竞价委托，当日仅处理隔夜持仓。")
+	if history["status"].isin(["委托未决", "对账异常"]).any():
 		st.warning("部分日期存在未决委托或对账异常，相关盈亏为暂估值。")
 	profit, rate, total, equity = st.columns(4)
 	period = "当日" if latest.period == "单日" else latest.period

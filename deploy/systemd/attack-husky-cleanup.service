@@ -1,5 +1,5 @@
 [Unit]
-Description=Attack Husky (K5_ens20_pos345) 14:53 盘尾同步委托状态
+Description=Attack Husky milesone-1 盘尾核验
 After=network-online.target
 Wants=network-online.target
 
@@ -10,5 +10,5 @@ EnvironmentFile=-/data1/stock-backtrader-webapp/.env
 Environment=TZ=Asia/Shanghai
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=/data1/stock-backtrader-webapp
-ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/attack_husky_daily.py cleanup --account 99021736 --capital 1000000 --seconds 120 --interval 5
+ExecStart=/usr/bin/uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_paper cleanup
 TimeoutStartSec=5min

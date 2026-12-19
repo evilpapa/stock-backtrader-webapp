@@ -123,6 +123,14 @@ def _build_mock_archive(root: Path) -> Path:
 	for v, n in (("K5_deep_pay20", 0.55), ("K5_ens20_pos345", 0.45), ("E0_base_take", 0.25)):
 		pd.DataFrame([{"variant": v, "scenario": "base", "net": n, "annual": 0.65, "drawdown": -0.01, "sharpe": 1.95, "wins": 0.47, "exposure": 0.40, "filled": 84, "orders": 100}]).to_csv(root / f"r22/{v}/results.csv", index=False)
 
+	# This release must read its own ledger even if the research archives are present.
+	_write_ledger(root / "milesone-1/pay20/base_nav.csv", [1_020_000.0, 1_060_000.0, 1_710_000.0])
+	_write_trades(root / "milesone-1/pay20/trades.csv")
+	pd.DataFrame([
+		{"name": "pay20", "scenario": "base", "net": 0.71, "filled": 84},
+		{"name": "pay20", "scenario": "combined", "net": 0.32, "filled": 65},
+	]).to_csv(root / "milesone-1/comparison.csv", index=False)
+
 	# R23-25
 	_write_ledger(root / "r23/selected/base_nav.csv", [1_070_000.0, 1_060_000.0, 1_700_000.0])
 	_write_ledger(root / "r23/pos345_batch/base_nav.csv", [1_065_000.0, 1_060_000.0, 1_650_000.0])
@@ -230,6 +238,9 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	page.selectbox(key="attack_husky_overview_primary").set_value("R26-28 严格修复 (repair)").run()
 	assert chart_end() == pytest.approx(80.0)
 
+	assert {"年度收益", "压力测试", "累计净值"} <= set(show("milesone-1"))
+	assert chart_end() == pytest.approx(71.0)
+
 	# Switch through R26-28, R23-25, R22 and earlier version views
 	r26_tabs = show("R26-28 动态修复")
 	assert {"绩效对比", "年度收益", "压力测试", "配对检验", "回撤归因", "固定买单归因", "第五名配对", "期末余仓追踪", "模型质量"} <= set(r26_tabs)
@@ -271,6 +282,7 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	assert "attack_husky_r17_audit" in page.code[0].value
 
 	# 切换到模拟盘盈亏页（无归档时优雅提示）
-	monkeypatch.setattr(strategy_pages, "load_attack_husky_daily_profit", lambda: pd.DataFrame())
+	monkeypatch.setattr(strategy_pages, "load_attack_husky_daily_profit", lambda *args, **kwargs: pd.DataFrame())
 	show("模拟盘盈亏")
+	assert page.selectbox(key="attack_husky_paper_version").value == "milesone-1"
 	assert any("暂无模拟盘净值记录" in item.value for item in page.info)

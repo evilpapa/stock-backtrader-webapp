@@ -60,7 +60,7 @@ def rank(values):
     return values.rank(axis=1, pct=True)
 
 
-def daily_signals(daily, index, year, *, volume_study=False):
+def daily_signals(daily, index, year, *, volume_study=False, last_only=False):
     def wide(name):
         return daily[name].unstack().reindex(index.index)
 
@@ -107,6 +107,8 @@ def daily_signals(daily, index, year, *, volume_study=False):
         universe |= eligible & rotation
     row, col = np.where(universe.to_numpy()[:-1])
     in_year = index.index.year[row + 1] == year
+    if last_only:
+        in_year &= row == len(index) - 2
     row, col = row[in_year], col[in_year]
     signals = pd.DataFrame({"date": index.index[row + 1], "ts_code": close.columns[col]})
 
