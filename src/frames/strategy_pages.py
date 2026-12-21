@@ -17,7 +17,13 @@ from src.frames.strategy_template import (
 	StrategyTemplateConfig,
 	render_strategy_dashboard,
 )
-from src.utils.attack_husky_live import PAPER_STATE_DIR, PAPER_VERSION, load_attack_husky_daily_profit
+from src.utils.attack_husky_live import (
+	DEFAULT_SIM_ACCOUNT_ID,
+	MILESONE_STRATEGY_ID,
+	PAPER_STATE_DIR,
+	PAPER_VERSION,
+	load_attack_husky_daily_profit,
+)
 from src.utils.attack_husky_results import (
 	ATTACK_HUSKY_VIEWS,
 	load_attack_husky_panel_results,
@@ -1376,8 +1382,14 @@ def _render_attack_husky_profit() -> None:
 	st.subheader(f"Attack Husky · {version} 模拟盘盈亏")
 	try:
 		if version == PAPER_VERSION:
-			st.caption("竞价委托在盘中冻结。收盘后按竞价终值和分钟行情结算，数据到齐前显示上次结算结果。")
-			history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)
+			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESONE_STRATEGY_ID}）。")
+			history = load_attack_husky_daily_profit(
+				PAPER_STATE_DIR,
+				account_id=DEFAULT_SIM_ACCOUNT_ID,
+				strategy_id=MILESONE_STRATEGY_ID,
+			)
+			if history.empty:
+				history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)
 		else:
 			history = load_attack_husky_daily_profit()
 	except (OSError, ValueError, KeyError) as exc:

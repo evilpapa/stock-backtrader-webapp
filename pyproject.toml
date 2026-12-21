@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stock-backtrader-webapp"
-version = "0.3.0"
+version = "0.4.0"
 description = "A Personal Quant Project."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -37,6 +37,9 @@ dependencies = [
     "tabulate>=0.10.0",
     "tushare>=1.4.19",
     "bigqmt-adapter",
+    "qmt-parser",
+    "lightgbm==4.6.0",
+    "valkey==6.2.0",
 ]
 
 [tool.setuptools]

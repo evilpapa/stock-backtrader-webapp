@@ -89,24 +89,24 @@
 
 ~~~bash
 run_husky() {
-    local module="scripts.attack_husky_$1"
+    local module="scripts.attack_husky.$1"
     shift
     uv run --no-sync --with lightgbm==4.6.0 python -m "$module" "$@"
 }
-run_husky retention training
-run_husky retention fit
-run_husky retention score 2021 2022 2023 2024 2025 2026 2026dec
-run_husky retention bars
-run_husky budget compare
-run_husky budget continuous
-run_husky budget recent
-run_husky budget december
-run_husky pricing compare
-run_husky pricing price05
-run_husky pricing price15
-run_husky pricing selected
-run_husky pricing adjusted_three
-run_husky retention_review
+run_husky r08_retention training
+run_husky r08_retention fit
+run_husky r08_retention score 2021 2022 2023 2024 2025 2026 2026dec
+run_husky r08_retention bars
+run_husky r10_budget compare
+run_husky r10_budget continuous
+run_husky r10_budget recent
+run_husky r10_budget december
+run_husky r11_pricing compare
+run_husky r11_pricing price05
+run_husky r11_pricing price15
+run_husky r11_pricing selected
+run_husky r11_pricing adjusted_three
+run_husky r11_retention_review
 ~~~
 
 本机 data/attack_husky/retention 下，quality.csv、examples.csv 为预测与披露案例，entry.csv、allocation.csv、frozen.json 为 R10 选择记录，continuous、recent、december 保存回放。pricing/selection.csv 为 R11 开发段排名，pricing/adjusted_fixed_vol 和 pricing/adjusted_three 下的 results.csv、base_nav.csv、picks.csv、orders.csv、trades.csv、attribution.csv 分别保存情景、逐日净值、入选、委托、平仓与分段收益。limit_attribution.csv、paired.csv 和 comparison.png 汇总归因、抽样和图表。sha256.txt 记录本轮脚本、数据分区、模型与输出快照。旧清单指向当时的执行和分钟读取模块版本。

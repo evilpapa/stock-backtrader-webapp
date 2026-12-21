@@ -13,7 +13,7 @@
     python qmt_parser_cli.py finance /path/to/002419_7006.DAT --head 1
     python qmt_parser_cli.py dividend-value <hex>
     python qmt_parser_cli.py schema 7001
-    python qmt_parser_cli.py datadir /mnt/gjzq_qmt/datadir --tick 000001.SZ 20250529
+    python qmt_parser_cli.py datadir /mnt/gjzqqmt_ceshi/datadir --tick 000001.SZ 20250529
 """
 
 import argparse

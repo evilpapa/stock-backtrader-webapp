@@ -60,12 +60,12 @@ Tushare 日频、历史交易状态和中证 500，本地集合竞价及分钟�
 research() {
     PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
 }
-research scripts.attack_husky_exit train
-research scripts.attack_husky_r17_audit --carry 2021 2022 2023 2024 2025 2026
-research scripts.attack_husky_r17_audit --extend 2021 2022 2023 2024 2025 2026
-research scripts.attack_husky_r17_audit
+research scripts.attack_husky.r17_exit train
+research scripts.attack_husky.r22_audit --carry 2021 2022 2023 2024 2025 2026
+research scripts.attack_husky.r22_audit --extend 2021 2022 2023 2024 2025 2026
+research scripts.attack_husky.r22_audit
 ```
 
-首次构建若报 `Incomplete minute paths`，执行 `research scripts.attack_husky_r17_audit --fill 2021 2022 2023 2024 2025 2026`，随后重跑审计至覆盖通过。`missing_*.duckdb` 保存历次补录请求，最终缺失以汇总表为准。
+首次构建若报 `Incomplete minute paths`，执行 `research scripts.attack_husky.r22_audit --fill 2021 2022 2023 2024 2025 2026`，随后重跑审计至覆盖通过。`missing_*.duckdb` 保存历次补录请求，最终缺失以汇总表为准。
 
 归档目录 `data/attack_husky/r22/` 内含 `comparison.csv`、`comparison.png`、`paired.csv`、`drawdowns.csv` 及各方案的选择、订单、平仓和每日净值。用 `sha256sum --quiet --check data/attack_husky/r22/sha256.txt` 校验归档时的输入及结果快照。

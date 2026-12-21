@@ -23,6 +23,7 @@ from ..ticker import TickerMapper
 
 
 TICK_FIELDS = ["lastPrice", "volume", "amount", "bidPrice", "askPrice", "bidVol", "askVol"]
+MARKET_TOKENS = frozenset({"SH", "SZ", "BJ", "HK"})
 
 
 @dataclass
@@ -120,14 +121,131 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         return DataResult(frame, self.name, kind, request.request_id, metadata={"provider_unit_contract": "xtquant-native-volume-amount"})
 
     @staticmethod
-    def _download_history(api: Any, symbols: list[str], period: str, start: str, end: str) -> None:
+    def _download_history(
+        api: Any,
+        symbols: list[str],
+        period: str,
+        start: str,
+        end: str,
+        *,
+        chunk_size: int | None = None,
+        download_timeout_seconds: float | None = None,
+        data_wait_seconds: float | None = None,
+        incrementally: bool | None = None,
+    ) -> dict[str, Any]:
         downloader = getattr(api, "download_history_data2", None)
         if downloader is None:
             raise ProviderUnavailable("XtQuant 未提供历史行情批量下载")
+        kwargs: dict[str, Any] = {
+            "stock_list": symbols,
+            "period": period,
+            "start_time": start,
+            "end_time": end,
+        }
+        optional = {
+            "chunk_size": chunk_size,
+            "download_timeout_seconds": download_timeout_seconds,
+            "data_wait_seconds": data_wait_seconds,
+            "incrementally": incrementally,
+        }
         try:
-            downloader(stock_list=symbols, period=period, start_time=start, end_time=end)
+            parameters = inspect.signature(downloader).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+        for key, value in optional.items():
+            if value is not None and (accepts_var_kw or key in parameters):
+                kwargs[key] = value
+        try:
+            reply = downloader(**kwargs)
         except (TimeoutError, ConnectionError) as exc:
             raise DataSourceTimeout(f"XtQuant 下载历史数据失败: {exc}") from exc
+        except Exception as exc:
+            raise ProviderUnavailable(f"XtQuant 下载历史数据失败: {exc}") from exc
+        if isinstance(reply, dict):
+            return reply
+        return {"finished": len(symbols), "total": len(symbols)}
+
+    def download_history(
+        self,
+        symbols: Sequence[str],
+        period: str,
+        start: Any = "",
+        end: Any = "",
+        *,
+        chunk_size: int | None = None,
+        download_timeout_seconds: float | None = None,
+        data_wait_seconds: float | None = None,
+        incrementally: bool | None = None,
+    ) -> dict[str, Any]:
+        """触发 XtQuant / BigQMT 服务端历史数据批量下载，填充本地 QMT 缓存与 DAT 文件。"""
+        api = self._api()
+        external = [self.ticker_mapper.to_xtquant(item, "market_data") for item in symbols]
+        if not external:
+            return {"finished": 0, "total": 0}
+        return self._download_history(
+            api,
+            external,
+            period,
+            _date(start),
+            _date(end),
+            chunk_size=chunk_size,
+            download_timeout_seconds=download_timeout_seconds,
+            data_wait_seconds=data_wait_seconds,
+            incrementally=incrementally,
+        )
+
+    def _to_realtime_targets(self, symbols: Sequence[str]) -> list[str]:
+        targets: list[str] = []
+        for item in symbols:
+            token = str(item).strip().upper()
+            if token in MARKET_TOKENS:
+                targets.append(token)
+            else:
+                targets.append(self.ticker_mapper.to_xtquant(item, "realtime"))
+        return targets
+
+    def get_whole_tick(
+        self,
+        symbols: Sequence[str],
+        *,
+        types: Sequence[str] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """获取全市场或指定代码的全推 tick 原始字典快照。"""
+        api = self._api()
+        targets = self._to_realtime_targets(symbols)
+        if not targets:
+            return {}
+        getter = getattr(api, "get_full_tick", None)
+        if getter is None:
+            raise ProviderUnavailable("XtQuant 未提供 get_full_tick")
+        kwargs: dict[str, Any] = {}
+        try:
+            parameters = inspect.signature(getter).parameters
+        except (TypeError, ValueError):
+            parameters = {}
+        accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+        if types is not None and (accepts_var_kw or "types" in parameters):
+            kwargs["types"] = list(types)
+        if timeout_seconds is not None and (accepts_var_kw or "timeout_seconds" in parameters):
+            kwargs["timeout_seconds"] = timeout_seconds
+        try:
+            payload = getter(targets, **kwargs)
+        except (TimeoutError, ConnectionError) as exc:
+            raise DataSourceTimeout(f"XtQuant 全推快照请求失败: {exc}") from exc
+        except Exception as exc:
+            raise ProviderUnavailable(f"XtQuant 全推快照请求失败: {exc}") from exc
+        normalized: dict[str, dict[str, Any]] = {}
+        for symbol, value in (payload or {}).items():
+            if not isinstance(value, dict):
+                continue
+            row = dict(value)
+            for field_name in ("bidPrice", "askPrice", "bidVol", "askVol"):
+                if isinstance(row.get(field_name), np.ndarray):
+                    row[field_name] = row[field_name].tolist()
+            normalized[str(symbol)] = row
+        return normalized
 
     def _read_history(self, api: Any, kwargs: dict[str, Any]) -> pd.DataFrame:
         symbols = kwargs["stock_list"]
@@ -321,6 +439,27 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
 
     def subscribe_tick(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
         return self._subscribe(symbols, callback)
+
+    def subscribe_whole_quote(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
+        """订阅全市场（SH/SZ/BJ）或指定代码列表的全推实时快照。"""
+        api = self._api()
+        if not symbols:
+            raise SubscriptionError("订阅列表不能为空")
+        subscriber = getattr(api, "subscribe_whole_quote", None)
+        if subscriber is None:
+            raise SubscriptionError("XtQuant 未提供 subscribe_whole_quote")
+        external_targets = self._to_realtime_targets(symbols)
+        subscription = _QuoteSubscription(callback or self._emit)
+        try:
+            handle = subscriber(external_targets, callback=subscription.dispatch)
+        except Exception as exc:
+            subscription.callback = None
+            raise SubscriptionError(f"XtQuant 全推订阅 {external_targets} 失败: {exc}") from exc
+        if handle is None or handle == -1:
+            subscription.callback = None
+            raise SubscriptionError(f"XtQuant 全推订阅 {external_targets} 失败: SDK 返回 {handle!r}")
+        subscription.handles.append(handle)
+        return self._record_subscription(subscription)
 
     def _subscribe(self, symbols: Sequence[str], callback: Callback | None) -> str:
         api = self._api()

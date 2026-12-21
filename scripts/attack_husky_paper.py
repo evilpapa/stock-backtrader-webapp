@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import time
 from contextlib import closing
 from datetime import datetime
@@ -12,7 +13,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_batch import FullMinuteBook, add_paths, schedule
+from scripts import attack_husky_rollover as rollover
+from scripts.attack_husky.r23_batch import FullMinuteBook, add_paths, schedule
 from scripts.attack_husky_daily import (
     ENTRY_MODEL_KEYS,
     NOTIFICATION_PHASES,
@@ -34,24 +36,30 @@ from scripts.attack_husky_paper_book import (
     predict_sell,
     shortlist,
 )
-from scripts.attack_husky_path import snapshot_path
-from scripts.attack_husky_repair_bars import price_minutes
-from scripts.attack_husky_volume_data import ROOT as VOLUME_ROOT
-from scripts.attack_husky_volume_data import extra, records
-from scripts.prepare_attack_husky import daily, snapshots
+from scripts.attack_husky.r12_path import snapshot_path
+from scripts.attack_husky.r04_repair_bars import price_minutes
+from scripts.attack_husky_year_data import decision_inputs, market_history, matching
+from scripts.prepare_attack_husky import snapshots
 from src.atomic_file import atomic_file, atomic_file_batch
 from src.datahub.auction_tick_repository import AuctionTickRepository
 from src.datahub.bootstrap import create_service
 from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import read_frame
 from src.datahub.intraday_windows import execution_bars
-from src.datahub.models import DataKind, DataRequest
+from src.datahub.models import DataRequest
 from src.utils import attack_husky_live as live
+from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, WholeQuoteAuctionStream
 from src.utils.datahub_client import DataHubClient
+from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import resolve_exchange_trade_dates, sync_v5_daily_data
 
 ROOT = live.PAPER_STATE_DIR
 MINUTES_ROOT = Path("data/tick_1m_parquet")
+DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "attack_husky"
+_SERVICE_LOGGER = get_service_logger("attack_husky")
+
+
+AUCTION_CUTOFF = clock(9, 24, 57, 400_000)
 
 
 def now():
@@ -73,63 +81,26 @@ def premarket_frame(root, day, previous):
     # Preserve the annual cumprod origin. A trailing 120-day calculation flips r3 < 0 on flat returns.
     today = pd.Timestamp(day)
     year = today.year
-    index = read_frame(live.DEFAULT_RAW_DATA_DIR / "reference/index_000905.SH.duckdb")
-    index = index.set_index(pd.to_datetime(index.trade_date)).close.sort_index().loc[:previous]
-    index = pd.concat([index[index.index.year < year].tail(100), index[index.index.year == year]])
-    if index.index[-1] != pd.Timestamp(previous) or len(index) < 100:
-        raise ValueError("Incomplete prior calendar")
-    history = records("daily", year, index.index)
-    history = history.loc[history.index.get_level_values("date").isin(index.index)]
-    extras = pd.concat([read_frame(VOLUME_ROOT / f"extra{y}.duckdb") for y in (year - 1, year)])
-    history = history.join(extras.set_index(KEY, verify_integrity=True))
-    recent = index.index[-30:]
-    ticks = records("auction", year, recent)
-    parts = [ticks.loc[ticks.index.get_level_values("date").isin(recent)]]
-    additions = []
-    for date in index.index.difference(history.index.get_level_values("date")):
-        tag = date.strftime("%Y%m%d")
-        frame = daily(tag).set_index(KEY).join(extra(tag).set_index(KEY))
-        additions.append(frame)
-    history = pd.concat([history, *additions]).sort_index()
-    for date in recent.difference(parts[0].index.get_level_values("date")):
-        cache = root / "auction_history" / f"{date:%Y%m%d}.parquet"
-        if not cache.exists():
-            symbols = history.index.get_level_values("ts_code").unique()
-            quotes = matching(date.date().isoformat(), symbols[symbols.str.endswith((".SH", ".SZ"))])
-            with atomic_file(cache) as staged:
-                quotes.reset_index().assign(date=date).to_parquet(staged, index=False)
-        parts.append(pd.read_parquet(cache).set_index(KEY))
-    ticks = pd.concat(parts, verify_integrity=True).sort_index()
-    growth = history.index.get_level_values("ts_code").str.startswith(("688", "30"))
-    fallback = np.floor(history.pre_close * np.where(growth, 120, 110) + 0.500001) / 100
-    upper = ticks.max57.reindex(history.index).fillna(fallback)
-    history["limit_hit"] = (history.close >= upper - 0.0001).astype(float)
+    history, index, ticks = market_history(root, year, previous)
     # Only the date of this extra row is read. Every signal uses the preceding close.
     index.loc[today] = index.iloc[-1]
-    result = daily_signals(history, index, year, volume_study=True, last_only=True).reset_index()
-    result = result.loc[result.ts_code.str.endswith((".SH", ".SZ"))].copy()
-    result["star"] = result.ts_code.str.startswith("688")
-    result["hits"] = result[["u1", "u2", "u3"]].sum(axis=1)
-    result["old_pool"] = result.hits.gt(0) & result.observations.eq(90)
-    result["pool"] = result.hits.gt(0) | result.rotation
-    for suffix in ("54", "57"):
-        matched = ticks["last" + suffix] * ticks["bid_size1" + suffix] * 100
-        prior = matched.unstack().reindex(index.index[-21:-1]).rolling(20).median().iloc[-1]
-        result["prior_matched_" + suffix] = result.ts_code.map(prior)
-    return result
+    signals = daily_signals(history, index, year, volume_study=True, last_only=True)
+    return decision_inputs(signals, ticks)
 
 
 def prepare(root, day, previous):
     directory = root / day
     if (directory / "decision.parquet").exists():
         return "竞价已冻结"
-    if day >= live.DEFAULT_MAX_BUY_DATE or pd.Timestamp(day).year != live.DEFAULT_MODEL_YEAR:
+    if not rollover.active(root, day):
         return "已停止新增，继续处理旧仓"
     candidates = premarket_frame(root, day, previous)
     if candidates.empty or not candidates.prior_matched_57.notna().any():
         raise ValueError("Invalid premarket data")
     with atomic_file(directory / "premarket.parquet") as staged:
-        candidates.assign(signal_day=previous).to_parquet(staged, index=False)
+        candidates.assign(signal_day=previous, bundle_id=rollover.bundle_id(root, day)).to_parquet(
+            staged, index=False
+        )
     return f"盘前候选 {len(candidates)} 只"
 
 
@@ -149,28 +120,45 @@ def auction(root, day, previous):
     directory = root / day
     if (directory / "decision.parquet").exists():
         return "竞价已冻结"
-    if day >= live.DEFAULT_MAX_BUY_DATE or pd.Timestamp(day).year != live.DEFAULT_MODEL_YEAR:
+    if not rollover.active(root, day):
         return "已停止新增，继续处理旧仓"
     state, _ = opening(root, previous)
     premarket = pd.read_parquet(directory / "premarket.parquet")
     if not premarket.signal_day.eq(previous).all():
         raise ValueError("Stale daily signals")
-    models = live.load_frozen_models(keys=ENTRY_MODEL_KEYS)
-    chunks = []
-    symbols = sorted(premarket.ts_code)
-    with closing(create_service(config_path=live.DEFAULT_TRADING_CONFIG)) as service:
+    if not premarket.bundle_id.eq(rollover.bundle_id(root, day)).all():
+        raise ValueError("Model changed since premarket")
+    models = rollover.load_models(root, day, ENTRY_MODEL_KEYS)
+    symbols = set(premarket.ts_code)
+    with (
+        closing(create_service(config_path=live.DEFAULT_TRADING_CONFIG)) as service,
+        WholeQuoteAuctionStream(
+            service,
+            target_date=day,
+            markets=DEFAULT_WHOLE_MARKETS,
+            symbols=symbols,
+            min_md_time=92000000,
+            max_md_time=92457000,
+        ) as stream,
+    ):
         _sleep_until(clock(9, 20))
-        while now().time() < clock(9, 25):
-            ticks = live.fetch_batched_realtime_ticks(service, symbols)
-            valid = ticks.trade_date.eq(day) & ticks.md_time.between(92000000, 92457000)
-            if valid.any():
-                chunks.append(ticks.loc[valid])
-            if now().time() >= clock(9, 24, 57):
-                break
-            time.sleep(0.2)
-    if not chunks or now().time() >= clock(9, 25):
+        while now().time() < AUCTION_CUTOFF:
+            time.sleep(0.1)
+        raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
+        if raw.empty and now().time() < clock(9, 25):
+            stream.supplement_snapshot(types=("stock",), timeout_seconds=1.5)
+            raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
+        stats = stream.collector.stats
+        _SERVICE_LOGGER.info(
+            "竞价全推统计 | trade_date=%s pushes=%d raw_events=%d accepted_rows=%d unique_symbols=%d",
+            day,
+            stats["pushes"],
+            stats["raw_events"],
+            stats["accepted_rows"],
+            int(raw["security_id"].nunique()) if not raw.empty else 0,
+        )
+    if raw.empty or now().time() >= clock(9, 25):
         raise RuntimeError("Missed auction window")
-    raw = pd.concat(chunks, ignore_index=True).rename(columns={"ts_code": "security_id"})
     pool = score_ticks(premarket, raw, day, models)
     picks = instructions(pool, state)
     if now().time() >= clock(9, 25):
@@ -195,17 +183,7 @@ def daily_quotes(day):
     return frame.set_index(KEY, verify_integrity=True)
 
 
-def matching(day, symbols):
-    tag = day.replace("-", "")
-    request = DataRequest(symbols=tuple(sorted(symbols)), start=tag, end=tag, frequency="tick", adjust="none")
-    with closing(AuctionTickRepository()) as repo:
-        result = repo.query(DataKind.TICK, request)
-        if result is None or result.data.empty:
-            raise FileNotFoundError(f"Waiting for auction archive {day}")
-        return snapshots(result.data).set_index("ts_code", verify_integrity=True)
-
-
-def execution_inputs(day, prior, state, quotes, matched):
+def execution_inputs(day, prior, state, quotes, matched, *, root=ROOT):
     book = FullMinuteBook([])
     if not state.holdings:
         return book, {}
@@ -226,7 +204,7 @@ def execution_inputs(day, prior, state, quotes, matched):
     add_paths(book, bars)
     if prior.empty:
         return book, {}
-    model = live.load_frozen_models(keys=("sell10",))["sell10"]
+    model = rollover.load_models(root, day, ("sell10",))["sell10"]
     forecasts = predict_sell(prior, bars, requested, model)
     return book, forecasts
 
@@ -255,7 +233,8 @@ def publish_nav(root, day):
             "unresolved_count": 0,
             "reconciliation_ok": True,
             "updated_at": summary["settled_at"],
-            "missed_auction": day < live.DEFAULT_MAX_BUY_DATE and not summary["decision"],
+            "missed_auction": summary.get("buy_session", day < live.DEFAULT_MAX_BUY_DATE)
+            and not summary["decision"],
         },
     )
     return f"{day} 模拟权益 {state.nav:,.2f} 元"
@@ -285,7 +264,7 @@ def settle(root, day, previous):
         picks = picks.join(outcomes, on=KEY)
         if not (pool.auction.gt(0) & pool.lots.ge(0) & pool.close.gt(0)).all():
             raise ValueError("Missing auction match or closing price")
-    book, forecasts = execution_inputs(day, prior, state, quotes, matched)
+    book, forecasts = execution_inputs(day, prior, state, quotes, matched, root=root)
     days = history.append(pd.DatetimeIndex([day]))
     _, orders = close_day(state, days, picks, quotes, book, forecasts)
     with atomic_file_batch(directory) as batch:
@@ -296,6 +275,10 @@ def settle(root, day, previous):
             "day": day,
             "settled_at": now().isoformat(),
             "decision": decision.exists(),
+            "buy_session": day < live.DEFAULT_MAX_BUY_DATE
+            or rollover.FIRST_SESSION <= day < rollover.LAST_SESSION,
+            "bundle_id": rollover.bundle_id(root, day) if decision.exists() or forecasts else None,
+            "model_year": pd.Timestamp(day).year if decision.exists() or forecasts else None,
             "sell_slices": int(orders.attrs["sell_slices"]),
             "forecasts": {code: value for (_, code), value in forecasts.items()},
         }
@@ -375,7 +358,7 @@ def sell(root, day, previous):
     collector = live.MinuteBarCollector()
     checkpoint = directory / "sell_bars.json"
     collector.restore(checkpoint)
-    model = live.load_frozen_models(keys=("sell10",))["sell10"]
+    model = None if prior.empty else rollover.load_models(root, day, ("sell10",))["sell10"]
     request = DataRequest(symbols=symbols, frequency="tick", adjust="none")
     last = None
     with closing(create_service(config_path=live.DEFAULT_TRADING_CONFIG)) as service:
@@ -409,21 +392,28 @@ def catch_up(root, previous, client):
         pending.append((previous, earlier))
         previous = earlier
     for day, signal in reversed(pending):
-        settle(root, day, signal)
+        outcome = settle(root, day, signal)
+        _SERVICE_LOGGER.info("补结交易日 %s（signal=%s）: %s", day, signal, outcome)
 
 
 def run(stage, root, day, client):
     is_open, previous, _ = resolve_exchange_trade_dates(client, day)
     if not is_open:
         return "非交易日"
-    check_models()
+    if pd.Timestamp(day).year == live.DEFAULT_MODEL_YEAR:
+        check_models()
     directory = root / day
     if (directory / "state.json").exists():
-        return publish_nav(root, day)
+        result = publish_nav(root, day)
+        if stage == "reconcile" and day == rollover.LAST_LABEL:
+            rollover.train(root, client, day)
+        return result
     if stage == "prepare":
         sync_v5_daily_data(previous, client=client)
         catch_up(root, previous, client)
         opening(root, previous)
+        if pd.Timestamp(day).year == rollover.YEAR and not (root / "models" / str(rollover.YEAR)).exists():
+            rollover.train(root, client, previous)
         directory.mkdir(parents=True, exist_ok=True)
         return prepare(root, day, previous)
     if stage == "auction":
@@ -443,7 +433,17 @@ def run(stage, root, day, client):
         return "等待本地竞价归档，下次对账或次日盘前补结"
     sync_v5_daily_data(day, client=client)
     catch_up(root, previous, client)
-    return settle(root, day, previous)
+    result = settle(root, day, previous)
+    if day == rollover.LAST_LABEL:
+        rollover.train(root, client, day)
+    return result
+
+
+def _resolve_log_dir() -> Path | None:
+    env_dir = os.environ.get("SERVICE_LOG_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    return DEFAULT_LOG_DIR if ROOT == live.PAPER_STATE_DIR else None
 
 
 def main(argv=None):
@@ -452,18 +452,31 @@ def main(argv=None):
     stage = parser.parse_args(argv).stage
     day = now().date().isoformat()
     phase = f"{VERSION} {NOTIFICATION_PHASES[stage]}"
-    try:
-        with (
-            _exclusive_lock(ROOT / ".lock", wait_seconds=30),
-            closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client,
-        ):
-            result = run(stage, ROOT, day, client)
-    except Exception as exc:
-        _notify_stage(phase, day, type(exc).__name__, 1)
-        raise
-    print(day, phase, result, flush=True)
-    if result != "非交易日":
-        _notify_stage(phase, day, result, 0)
+    started = time.monotonic()
+    with service_log_session(_resolve_log_dir(), "attack_husky", stage) as log:
+        log.info("启动阶段 %s | trade_date=%s pid=%d root=%s", stage, day, os.getpid(), ROOT)
+        try:
+            with (
+                _exclusive_lock(ROOT / ".lock", wait_seconds=30),
+                closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client,
+            ):
+                result = run(stage, ROOT, day, client)
+        except SystemExit as exc:
+            elapsed = time.monotonic() - started
+            if exc.code not in (None, 0):
+                log.error("阶段退出 %s | trade_date=%s code=%r elapsed=%.2fs", stage, day, exc.code, elapsed)
+                _notify_stage(phase, day, str(exc.code), 1)
+            raise
+        except Exception as exc:
+            elapsed = time.monotonic() - started
+            log.exception("阶段异常 %s | trade_date=%s elapsed=%.2fs", stage, day, elapsed)
+            _notify_stage(phase, day, type(exc).__name__, 1)
+            raise
+        elapsed = time.monotonic() - started
+        print(day, phase, result, flush=True)
+        log.info("阶段结束 %s | trade_date=%s exit_code=0 outcome=%s elapsed=%.2fs", stage, day, result, elapsed)
+        if result != "非交易日":
+            _notify_stage(phase, day, result, 0)
 
 
 if __name__ == "__main__":

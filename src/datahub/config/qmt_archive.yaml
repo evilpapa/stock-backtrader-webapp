@@ -1,0 +1,16 @@
+# Dedicated QMT-only DataHub config for daily auction recording and post-close 1m archival.
+providers:
+  xtquant: {enabled: true, timeout: 30}
+routing:
+  daily: {providers: [xtquant], retries: 1}
+  minute: {providers: [xtquant], retries: 1}
+  realtime: {providers: [xtquant], retries: 0}
+  sector_member: {providers: [xtquant], retries: 1}
+  trade_calendar: {providers: [xtquant], retries: 1}
+  instrument: {providers: [xtquant], retries: 0}
+cache:
+  enabled: false
+units:
+  xtquant: {volume_factor: 100.0, amount_factor: 1.0, volume_unit: share, amount_unit: CNY}
+  xtquant_daily: {volume_factor: 100.0, amount_factor: 1.0, volume_unit: share, amount_unit: CNY}
+  xtquant_minute: {volume_factor: 100.0, amount_factor: 1.0, volume_unit: share, amount_unit: CNY}

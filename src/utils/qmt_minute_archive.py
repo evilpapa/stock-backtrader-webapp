@@ -1,0 +1,626 @@
+"""盘后 1 分钟 K 线批量下载、qmt-parser 本地解析、日线核验补数与 Parquet 原子落盘。
+
+流程：
+1. 通过 DataHub（bigqmt-adapter）获取当日沪深京 A 股列表并批量触发 1m / 1d 历史下载；
+2. 使用 ``qmt_parser`` 高效尾部扫描 ``/mnt/gjzqqmt_ceshi/datadir/{SH,SZ,BJ}/{60,86400}/*.dat`` 解析当日 1m 与 1d；
+3. 按 241 根常规交易分钟、OHLC/成交量/成交额与日线严格核验，并检查停牌零成交标的；
+4. 对缺失或核验不通过的标的自动触发 ``bigqmt-adapter`` 补下载并重读本地 ``.dat``，仍未落盘时经 DataHub RPC 补拉兜底；
+5. 通过原子写与回读校验发布至 ``/data3/stock_data/stk_mins_1m/year=YYYY/month=MM/day=DD/YYYYMMDD.parquet``。
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from datetime import date, datetime, time, timedelta
+import json
+import logging
+import os
+from pathlib import Path
+import time as time_mod
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import qmt_parser as qp
+from qmt_parser.day import DailyKlineData, RECORD_SIZE as DAY_RECORD_SIZE, _parse_record as parse_day_record
+from qmt_parser.min import MinKlineData, RECORD_SIZE as MIN_RECORD_SIZE, _parse_record as parse_min_record
+
+from src.atomic_file import atomic_file
+from src.datahub.exceptions import DataValidationError
+from src.datahub.models import DataKind, DataRequest
+from src.datahub.ticker import TickerMapper
+
+LOGGER = logging.getLogger("market_data.minute_archive")
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+DEFAULT_QMT_ARCHIVE_CONFIG = Path("src") / "datahub" / "config" / "qmt_archive.yaml"
+DEFAULT_QMT_DATADIR = Path("/mnt/gjzqqmt_ceshi/datadir")
+DEFAULT_MINUTE_OUTPUT_DIR = Path("/data3/stock_data/stk_mins_1m")
+
+MARKETS = {"SH", "SZ", "BJ"}
+PRICE_FIELDS = ["open", "high", "low", "close"]
+VALUE_FIELDS = [*PRICE_FIELDS, "vol", "amount"]
+REGULAR_MINUTES = frozenset(range(9 * 60 + 30, 11 * 60 + 31)) | frozenset(range(13 * 60 + 1, 15 * 60 + 1))
+ALLOWED_MINUTES = REGULAR_MINUTES | frozenset(range(15 * 60 + 1, 15 * 60 + 31))
+
+VERSION = "qmt-parser-postclose-1m-v1"
+SCHEMA = pa.schema(
+    [
+        ("ts_code", pa.string()),
+        ("trade_time", pa.string()),
+        ("close", pa.float64()),
+        ("open", pa.float64()),
+        ("high", pa.float64()),
+        ("low", pa.float64()),
+        ("vol", pa.float64()),
+        ("amount", pa.float64()),
+    ]
+)
+
+# qmt-parser 单位契约（已用 /mnt/gjzqqmt_ceshi/datadir 与生产 Parquet 实测对齐）：
+# - MinKlineData.volume 为手（×100 -> 股），MinKlineData.amount 为元（×1）
+# - DailyKlineData.volume 为手（×100 -> 股），DailyKlineData.amount 为百元（×100 -> 元）
+MIN_DAT_VOLUME_FACTOR = 100.0
+MIN_DAT_AMOUNT_FACTOR = 1.0
+DAY_DAT_VOLUME_FACTOR = 100.0
+DAY_DAT_AMOUNT_FACTOR = 100.0
+
+
+def _batched(items: Sequence[str], size: int) -> list[tuple[str, ...]]:
+    step = max(1, int(size))
+    return [tuple(items[i : i + step]) for i in range(0, len(items), step)]
+
+
+def _day_epoch_bounds_ms(day: date) -> tuple[int, int]:
+    start = datetime.combine(day, time(0, 0), SHANGHAI)
+    end = start + timedelta(days=1)
+    return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+def partition_path(output_dir: Path, day: date) -> Path:
+    return output_dir / f"year={day:%Y}" / f"month={day:%m}" / f"day={day:%d}" / f"{day:%Y%m%d}.parquet"
+
+
+def is_valid_published_parquet(path: Path, day: date) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        pf = pq.ParquetFile(path)
+    except (OSError, pa.ArrowInvalid):
+        return False
+    if not pf.schema_arrow.equals(SCHEMA):
+        return False
+    metadata = pf.schema_arrow.metadata or {}
+    if metadata.get(b"trade_date") == day.isoformat().encode() and metadata.get(b"rows") == str(
+        pf.metadata.num_rows
+    ).encode():
+        return pf.metadata.num_rows > 0
+    return False
+
+
+def _read_tail_records(
+    path: str | Path,
+    record_size: int,
+    parser: Any,
+    start_ms: int,
+    end_ms: int,
+    *,
+    chunk_records: int = 512,
+) -> list[Any]:
+    """从固定步长二进制 .dat 文件末尾向前定位目标交易日记录，避免全量扫盘。"""
+    file_size = os.path.getsize(path)
+    total_records = file_size // record_size
+    if total_records <= 0:
+        return []
+    matched: list[Any] = []
+    with open(path, "rb") as handle:
+        cursor = total_records
+        saw_earlier = False
+        while cursor > 0:
+            take = min(chunk_records, cursor)
+            cursor -= take
+            handle.seek(cursor * record_size)
+            raw = handle.read(take * record_size)
+            chunk = [parser(raw[i : i + record_size]) for i in range(0, len(raw) - (len(raw) % record_size), record_size)]
+            if not chunk:
+                break
+            for item in chunk:
+                if start_ms <= item.timestamp_ms < end_ms:
+                    matched.append(item)
+            if chunk[0].timestamp_ms < start_ms:
+                saw_earlier = True
+                break
+        if matched:
+            matched.sort(key=lambda item: item.timestamp_ms)
+            return matched
+        if saw_earlier:
+            return []
+    return []
+
+
+def read_symbol_minutes_from_datadir(datadir: qp.QmtDataDir, symbol: str, day: date) -> list[dict[str, Any]]:
+    """通过 qmt-parser 从本地 QMT datadir/60/*.dat 读取单只股票指定交易日的 1 分钟线。"""
+    market, code = qp.parse_security_code(symbol)
+    try:
+        path = datadir.min_path(market, code)
+    except qp.DataDirError:
+        return []
+    start_ms, end_ms = _day_epoch_bounds_ms(day)
+    try:
+        records: list[MinKlineData] = _read_tail_records(path, MIN_RECORD_SIZE, parse_min_record, start_ms, end_ms)
+    except OSError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in records:
+        dt = datetime.fromtimestamp(item.timestamp_ms / 1000.0, tz=SHANGHAI)
+        if dt.date() != day:
+            continue
+        rows.append(
+            {
+                "ts_code": symbol,
+                "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                "open": float(item.open),
+                "high": float(item.high),
+                "low": float(item.low),
+                "close": float(item.close),
+                "vol": float(item.volume) * MIN_DAT_VOLUME_FACTOR,
+                "amount": float(item.amount) * MIN_DAT_AMOUNT_FACTOR,
+            }
+        )
+    return rows
+
+
+def read_symbol_daily_from_datadir(datadir: qp.QmtDataDir, symbol: str, day: date) -> dict[str, Any] | None:
+    """通过 qmt-parser 从本地 QMT datadir/86400/*.DAT 读取单只股票指定交易日的日线参考。"""
+    market, code = qp.parse_security_code(symbol)
+    try:
+        path = datadir.day_path(market, code)
+    except qp.DataDirError:
+        return None
+    start_ms, end_ms = _day_epoch_bounds_ms(day)
+    try:
+        records: list[DailyKlineData] = _read_tail_records(
+            path, DAY_RECORD_SIZE, lambda rec: parse_day_record(rec, None, None), start_ms, end_ms, chunk_records=64
+        )
+    except OSError:
+        return None
+    if not records:
+        return None
+    item = records[-1]
+    return {
+        "ts_code": symbol,
+        "open": float(item.open),
+        "high": float(item.high),
+        "low": float(item.low),
+        "close": float(item.close),
+        "vol": float(item.volume) * DAY_DAT_VOLUME_FACTOR,
+        "amount": float(item.amount) * DAY_DAT_AMOUNT_FACTOR,
+    }
+
+
+def parse_minutes_from_datadir(datadir: Path, symbols: Sequence[str], day: date) -> pd.DataFrame:
+    """批量从本地 QMT datadir 解析指定交易日 1 分钟 K 线。"""
+    if not datadir.is_dir():
+        return pd.DataFrame(columns=SCHEMA.names)
+    qmt_dir = qp.QmtDataDir(str(datadir))
+    rows: list[dict[str, Any]] = []
+    for symbol in symbols:
+        rows.extend(read_symbol_minutes_from_datadir(qmt_dir, symbol, day))
+    if not rows:
+        return pd.DataFrame(columns=SCHEMA.names)
+    return pd.DataFrame(rows, columns=SCHEMA.names)
+
+
+def parse_daily_from_datadir(datadir: Path, symbols: Sequence[str], day: date) -> pd.DataFrame:
+    """批量从本地 QMT datadir 解析指定交易日日线参考。"""
+    cols = ["ts_code", *VALUE_FIELDS]
+    if not datadir.is_dir():
+        return pd.DataFrame(columns=cols)
+    qmt_dir = qp.QmtDataDir(str(datadir))
+    rows: list[dict[str, Any]] = []
+    for symbol in symbols:
+        record = read_symbol_daily_from_datadir(qmt_dir, symbol, day)
+        if record is not None:
+            rows.append(record)
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame(rows, columns=cols).drop_duplicates("ts_code", keep="last")
+
+
+def fetch_a_share_universe(service: Any) -> tuple[str, ...]:
+    """通过 DataHub 获取并交叉校验当日沪深京 A 股全量列表。"""
+    sectors = {"沪深A股": {"SH", "SZ"}, "京市A股": {"BJ"}}
+    market_sets: dict[str, set[str]] = {}
+    for sector, expected_markets in sectors.items():
+        frame = service.query(
+            DataKind.SECTOR_MEMBER,
+            DataRequest(options={"sector_name": sector}),
+            use_cache=False,
+        )
+        raw_codes = frame["symbol"].dropna().astype(str).tolist() if not frame.empty and "symbol" in frame else []
+        codes = {TickerMapper.normalize(code) for code in raw_codes}
+        observed = {TickerMapper.to_exchange(code) for code in codes}
+        if observed != expected_markets:
+            raise DataValidationError(f"QMT {sector} 股票池不完整 {sorted(observed)}")
+        market_sets[sector] = codes
+    combined_frame = service.query(
+        DataKind.SECTOR_MEMBER,
+        DataRequest(options={"sector_name": "沪深京A股"}),
+        use_cache=False,
+    )
+    combined = (
+        {TickerMapper.normalize(code) for code in combined_frame["symbol"].dropna().astype(str)}
+        if not combined_frame.empty and "symbol" in combined_frame
+        else set()
+    )
+    expected_union = set.union(*market_sets.values())
+    if combined and combined != expected_union:
+        raise DataValidationError("QMT 沪深京 A 股总板块与分板块成分不一致")
+    return tuple(sorted(expected_union))
+
+
+def fetch_daily_reference_via_rpc(
+    service: Any,
+    day: date,
+    symbols: Sequence[str],
+    *,
+    batch_size: int = 100,
+    download: bool = True,
+) -> pd.DataFrame:
+    """经 DataHub RPC 拉取缺失日线参考（用于本地 86400/*.DAT 尚未覆盖的标的）。"""
+    cols = ["ts_code", *VALUE_FIELDS]
+    if not symbols:
+        return pd.DataFrame(columns=cols)
+    tag = day.strftime("%Y%m%d")
+    frames: list[pd.DataFrame] = []
+    for chunk in _batched(list(symbols), batch_size):
+        req = DataRequest(
+            symbols=chunk,
+            start=tag,
+            end=tag,
+            frequency="1d",
+            adjust="none",
+            options={"download": download, "fill_data": True},
+        )
+        df = service.get_daily(req, use_cache=False)
+        if df is None or df.empty:
+            continue
+        dt_series = pd.to_datetime(df["datetime"], errors="coerce")
+        df = df.loc[dt_series.dt.date.eq(day)].copy()
+        if df.empty:
+            continue
+        frames.append(
+            pd.DataFrame(
+                {
+                    "ts_code": df["symbol"].astype(str),
+                    "open": pd.to_numeric(df["open"], errors="coerce"),
+                    "high": pd.to_numeric(df["high"], errors="coerce"),
+                    "low": pd.to_numeric(df["low"], errors="coerce"),
+                    "close": pd.to_numeric(df["close"], errors="coerce"),
+                    "vol": pd.to_numeric(df["volume"], errors="coerce"),
+                    "amount": pd.to_numeric(df["amount"], errors="coerce"),
+                }
+            )
+        )
+    if not frames:
+        return pd.DataFrame(columns=cols)
+    return pd.concat(frames, ignore_index=True).drop_duplicates("ts_code", keep="last")
+
+
+def fetch_minutes_via_rpc(
+    service: Any,
+    day: date,
+    symbols: Sequence[str],
+    *,
+    batch_size: int = 32,
+    download: bool = True,
+) -> pd.DataFrame:
+    """经 DataHub RPC 兜底拉取缺失 1m 数据（当本地 .dat 下载后仍有缺漏时启用）。"""
+    if not symbols:
+        return pd.DataFrame(columns=SCHEMA.names)
+    tag = day.strftime("%Y%m%d")
+    start = f"{tag}093000"
+    end = f"{tag}160000"
+    frames: list[pd.DataFrame] = []
+    for chunk in _batched(list(symbols), batch_size):
+        req = DataRequest(
+            symbols=chunk,
+            start=start,
+            end=end,
+            frequency="1m",
+            adjust="none",
+            options={"download": download, "fill_data": False},
+        )
+        df = service.get_minute(req, use_cache=False)
+        if df is None or df.empty:
+            continue
+        dt_series = pd.to_datetime(df["datetime"], errors="coerce")
+        if dt_series.dt.tz is not None:
+            dt_series = dt_series.dt.tz_convert(SHANGHAI)
+        mask = dt_series.dt.date.eq(day)
+        df = df.loc[mask].copy()
+        dt_series = dt_series.loc[mask]
+        if df.empty:
+            continue
+        frames.append(
+            pd.DataFrame(
+                {
+                    "ts_code": df["symbol"].astype(str),
+                    "trade_time": dt_series.dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    "close": pd.to_numeric(df["close"], errors="coerce"),
+                    "open": pd.to_numeric(df["open"], errors="coerce"),
+                    "high": pd.to_numeric(df["high"], errors="coerce"),
+                    "low": pd.to_numeric(df["low"], errors="coerce"),
+                    "vol": pd.to_numeric(df["volume"], errors="coerce"),
+                    "amount": pd.to_numeric(df["amount"], errors="coerce"),
+                },
+                columns=SCHEMA.names,
+            )
+        )
+    if not frames:
+        return pd.DataFrame(columns=SCHEMA.names)
+    return pd.concat(frames, ignore_index=True)
+
+
+def validate_day_minutes(
+    universe: Sequence[str],
+    daily_ref: pd.DataFrame,
+    minutes: pd.DataFrame,
+    day: date,
+) -> tuple[pd.DataFrame, dict[str, str], list[str]]:
+    """逐只校验当日 1 分钟线完整性、数值合法性与日线一致性。
+
+    返回 ``(validated_active_bars, issues_by_symbol, confirmed_inactive_symbols)``。
+    """
+    universe_set = set(universe)
+    issues: dict[str, str] = {}
+    daily = (
+        daily_ref.loc[daily_ref["ts_code"].isin(universe_set)].drop_duplicates("ts_code", keep="last").set_index("ts_code")
+        if daily_ref is not None and not daily_ref.empty
+        else pd.DataFrame(columns=VALUE_FIELDS).rename_axis("ts_code")
+    )
+    missing_daily = sorted(universe_set - set(daily.index))
+    for symbol in missing_daily:
+        issues[symbol] = "缺少日线参考"
+
+    traded = daily.loc[daily["vol"].gt(0) & daily["amount"].gt(0)]
+    inactive = sorted(set(daily.index) - set(traded.index))
+
+    if minutes is None or minutes.empty:
+        for symbol in traded.index:
+            issues.setdefault(symbol, "缺少 1m 数据")
+        return pd.DataFrame(columns=SCHEMA.names), issues, inactive
+
+    bars = minutes.loc[minutes["ts_code"].isin(universe_set)].copy()
+    bars = bars.sort_values(["ts_code", "trade_time"], kind="stable")
+
+    # 检查重复主键与数值合法性
+    dup_syms = bars.loc[bars.duplicated(["ts_code", "trade_time"], keep=False), "ts_code"].unique()
+    for symbol in dup_syms:
+        issues.setdefault(symbol, "存在重复分钟时间戳")
+
+    values = bars[VALUE_FIELDS].to_numpy(dtype="float64", na_value=np.nan)
+    bad_val_mask = ~np.isfinite(values).all(axis=1) | (values[:, -2:] < 0).any(axis=1)
+    for symbol in bars.loc[bad_val_mask, "ts_code"].unique():
+        issues.setdefault(symbol, "包含非有限或负成交量/成交额")
+
+    parsed_ts = pd.to_datetime(bars["trade_time"], format="%Y-%m-%d %H:%M:%S", errors="coerce")
+    bad_date_mask = parsed_ts.isna() | ~parsed_ts.dt.date.eq(day)
+    for symbol in bars.loc[bad_date_mask, "ts_code"].unique():
+        issues.setdefault(symbol, "分钟时间戳日期异常")
+
+    slots = parsed_ts.dt.hour * 60 + parsed_ts.dt.minute
+    invalid_slot_mask = (~bad_date_mask) & (~parsed_ts.dt.second.eq(0) | ~slots.isin(ALLOWED_MINUTES))
+    for symbol in bars.loc[invalid_slot_mask, "ts_code"].unique():
+        issues.setdefault(symbol, "分钟时间戳超出交易时段")
+
+    # 零成交/停牌股票不得出现非零分钟成交
+    if inactive:
+        unexpected = bars.loc[
+            bars["ts_code"].isin(inactive) & (bars["vol"].gt(0) | bars["amount"].gt(0)),
+            "ts_code",
+        ].unique()
+        for symbol in unexpected:
+            issues.setdefault(symbol, "零成交日线与有成交分钟线冲突")
+
+    active_bars = bars.loc[bars["ts_code"].isin(traded.index)].copy()
+    if active_bars.empty:
+        for symbol in traded.index:
+            issues.setdefault(symbol, "活跃股票缺少分钟线")
+        return pd.DataFrame(columns=SCHEMA.names), issues, inactive
+
+    active_ts = parsed_ts.loc[active_bars.index]
+    active_bars["_slot"] = active_ts.dt.hour * 60 + active_ts.dt.minute
+    regular_counts = active_bars.loc[active_bars["_slot"].isin(REGULAR_MINUTES)].groupby("ts_code")["_slot"].nunique()
+    missing_slots = regular_counts.reindex(traded.index, fill_value=0).ne(len(REGULAR_MINUTES))
+    for symbol in traded.index[missing_slots]:
+        issues.setdefault(symbol, "缺少常规交易时段分钟（不足241根）")
+
+    traded_bars = active_bars.loc[active_bars["vol"].gt(0) | active_bars["amount"].gt(0)]
+    prices = (
+        traded_bars.groupby("ts_code")
+        .agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
+        .reindex(traded.index)
+    )
+    turnover = active_bars.groupby("ts_code")[["vol", "amount"]].sum().reindex(traded.index)
+    fields_ok = pd.DataFrame(
+        np.isclose(prices, traded[PRICE_FIELDS], rtol=0, atol=1e-4),
+        index=traded.index,
+        columns=PRICE_FIELDS,
+    )
+    vol_tol = traded["vol"].mul(0.0005).clip(lower=100.0)
+    amt_tol = traded["amount"].mul(0.0005).clip(lower=300.0)
+    fields_ok["vol"] = (turnover["vol"] - traded["vol"]).abs().le(vol_tol)
+    fields_ok["amount"] = (turnover["amount"] - traded["amount"]).abs().le(amt_tol)
+    for symbol in fields_ok.index[~fields_ok.all(axis=1) & ~missing_slots]:
+        bad_cols = fields_ok.columns[~fields_ok.loc[symbol]]
+        issues.setdefault(symbol, f"分钟汇总与日线不符({','.join(bad_cols)})")
+
+    clean_active = active_bars.loc[~active_bars["ts_code"].isin(issues), SCHEMA.names].reset_index(drop=True)
+    return clean_active, issues, inactive
+
+
+def publish_minute_parquet(
+    frame: pd.DataFrame,
+    output_dir: Path,
+    day: date,
+    *,
+    inactive_symbols: Sequence[str],
+    source: str = "qmt_parser+xtquant",
+) -> dict[str, Any]:
+    """原子发布单日 1m Parquet 分区并执行写后回读一致性校验。"""
+    target = partition_path(output_dir, day)
+    ordered = frame[SCHEMA.names].sort_values(["ts_code", "trade_time"], kind="stable").reset_index(drop=True)
+    counts = Counter(TickerMapper.to_exchange(code) for code in ordered["ts_code"].unique())
+    metadata = {
+        "validation": VERSION,
+        "source": source,
+        "trade_date": day.isoformat(),
+        "frequency": "1m",
+        "adjust": "none",
+        "timezone": str(SHANGHAI),
+        "rows": str(len(ordered)),
+        "volume_unit": "share",
+        "amount_unit": "CNY",
+        "market_symbol_counts": json.dumps(dict(sorted(counts.items()))),
+        "zero_trade_symbols": json.dumps(sorted(set(inactive_symbols))),
+    }
+    table = pa.Table.from_pandas(ordered, schema=SCHEMA, preserve_index=False).replace_schema_metadata(metadata)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_file(target) as staged:
+        pq.write_table(table, staged, compression="zstd")
+        persisted = pq.read_table(staged, partitioning=None)
+        if not persisted.equals(table, check_metadata=True):
+            raise DataValidationError(f"1m Parquet 写后回读校验失败: {target}")
+    return {
+        "path": str(target),
+        "rows": int(table.num_rows),
+        "active_symbols": int(ordered["ts_code"].nunique()),
+        "inactive_symbols": len(set(inactive_symbols)),
+        "market_counts": dict(sorted(counts.items())),
+    }
+
+
+def _merge_by_symbol(base: pd.DataFrame, replacement: pd.DataFrame, replaced_symbols: set[str], columns: list[str]) -> pd.DataFrame:
+    if replacement is None or replacement.empty:
+        return base
+    kept = base.loc[~base["ts_code"].isin(replaced_symbols)] if base is not None and not base.empty else pd.DataFrame(columns=columns)
+    if kept.empty:
+        return replacement[columns].copy()
+    return pd.concat([kept[columns], replacement[columns]], ignore_index=True)
+
+
+def sync_minute_archive_day(
+    service: Any,
+    day: date,
+    *,
+    datadir: Path = DEFAULT_QMT_DATADIR,
+    output_dir: Path = DEFAULT_MINUTE_OUTPUT_DIR,
+    universe: Sequence[str] | None = None,
+    download_chunk_size: int = 300,
+    max_repair_rounds: int = 2,
+    repair_wait_seconds: float = 1.5,
+    overwrite: bool = False,
+    log: logging.Logger | None = None,
+) -> dict[str, Any]:
+    """执行单交易日 1m 数据完整闭环：批量下载 -> qmt-parser 解析 -> 校验 -> 自动补下/兜底 -> 原子落盘。"""
+    logger = log or LOGGER
+    target = partition_path(output_dir, day)
+    if not overwrite and is_valid_published_parquet(target, day):
+        return {"status": "skipped", "path": str(target), "reason": "已存在通过校验的 1m 分区"}
+
+    symbols = tuple(sorted(universe)) if universe is not None else fetch_a_share_universe(service)
+    if not symbols:
+        raise DataValidationError(f"{day} 股票池为空")
+    tag = day.strftime("%Y%m%d")
+    min_start, min_end = f"{tag}093000", f"{tag}160000"
+
+    # 1. 通过 bigqmt-adapter 批量触发 1d 和 1m 服务端下载
+    for period, start, end in (("1d", tag, tag), ("1m", min_start, min_end)):
+        for chunk in _batched(symbols, download_chunk_size):
+            service.download_history(
+                chunk,
+                period=period,
+                start=start,
+                end=end,
+                chunk_size=download_chunk_size,
+                incrementally=False,
+            )
+    logger.info("批量下载触发完成 | day=%s symbols=%d", day, len(symbols))
+
+    # 2. 通过 qmt-parser 解析本地 datadir 中的 1d 参考和 1m 分钟线
+    daily_ref = parse_daily_from_datadir(datadir, symbols, day)
+    missing_daily = sorted(set(symbols) - set(daily_ref["ts_code"]))
+    if missing_daily:
+        rpc_daily = fetch_daily_reference_via_rpc(service, day, missing_daily, download=True)
+        daily_ref = _merge_by_symbol(daily_ref, rpc_daily, set(missing_daily), ["ts_code", *VALUE_FIELDS])
+    minutes = parse_minutes_from_datadir(datadir, symbols, day)
+
+    # 3. 逐只校验，并对缺失或异常标的自动通过 bigqmt-adapter 补下载 + 重解析
+    validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
+    repaired_via_dat = 0
+    repaired_via_rpc = 0
+
+    for round_idx in range(1, max(0, int(max_repair_rounds)) + 1):
+        if not issues:
+            break
+        bad_symbols = sorted(issues)
+        logger.warning(
+            "第 %d 轮补数开始 | day=%s bad_count=%d sample=%s",
+            round_idx,
+            day,
+            len(bad_symbols),
+            bad_symbols[:8],
+        )
+        need_daily = [s for s in bad_symbols if issues.get(s) == "缺少日线参考"]
+        if need_daily:
+            for chunk in _batched(need_daily, download_chunk_size):
+                service.download_history(chunk, period="1d", start=tag, end=tag, incrementally=False)
+            local_daily = parse_daily_from_datadir(datadir, need_daily, day)
+            daily_ref = _merge_by_symbol(daily_ref, local_daily, set(need_daily), ["ts_code", *VALUE_FIELDS])
+            still_no_daily = sorted(set(need_daily) - set(daily_ref["ts_code"]))
+            if still_no_daily:
+                rpc_daily = fetch_daily_reference_via_rpc(service, day, still_no_daily, download=True)
+                daily_ref = _merge_by_symbol(daily_ref, rpc_daily, set(still_no_daily), ["ts_code", *VALUE_FIELDS])
+
+        for chunk in _batched(bad_symbols, download_chunk_size):
+            service.download_history(chunk, period="1m", start=min_start, end=min_end, incrementally=False)
+        if repair_wait_seconds > 0:
+            time_mod.sleep(repair_wait_seconds)
+
+        re_parsed = parse_minutes_from_datadir(datadir, bad_symbols, day)
+        minutes = _merge_by_symbol(minutes, re_parsed, set(bad_symbols), SCHEMA.names)
+        before_count = len(issues)
+        validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
+        repaired_via_dat += max(0, before_count - len(issues))
+
+    # 4. 若经本地 .dat 补下重读后仍有残留缺口（如 CIFS 挂载刷新延迟），通过 bigqmt-adapter RPC 直接补拉
+    if issues:
+        still_bad = sorted(issues)
+        logger.warning("本地 .dat 仍有 %d 只未通过校验，改走 bigqmt-adapter RPC 补拉 | sample=%s", len(still_bad), still_bad[:8])
+        rpc_minutes = fetch_minutes_via_rpc(service, day, still_bad, download=True)
+        minutes = _merge_by_symbol(minutes, rpc_minutes, set(still_bad), SCHEMA.names)
+        before_count = len(issues)
+        validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
+        repaired_via_rpc += max(0, before_count - len(issues))
+
+    if issues:
+        sample = "; ".join(f"{code}({reason})" for code, reason in sorted(issues.items())[:10])
+        raise DataValidationError(f"{day} 1m 归档校验未通过，仍有 {len(issues)} 只缺失/异常: {sample}")
+
+    expected_active = len(symbols) - len(inactive)
+    if validated["ts_code"].nunique() != expected_active:
+        raise DataValidationError(
+            f"{day} 1m 归档数量核对失败：期望活跃 {expected_active} 只，实得 {validated['ts_code'].nunique()} 只"
+        )
+
+    published = publish_minute_parquet(validated, output_dir, day, inactive_symbols=inactive)
+    return {
+        "status": "published",
+        "repaired_via_dat": repaired_via_dat,
+        "repaired_via_rpc": repaired_via_rpc,
+        **published,
+    }

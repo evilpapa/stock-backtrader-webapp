@@ -67,7 +67,7 @@ uv run python examples/small_cap.py --mode v31-research --start-date 2019-06-25
 ### 4. V5_Blend50_QE 模拟盘每日自动化执行（100 万起点）
 
 - 策略注册 ID：`small_cap_v5_blend50`（合并 `50% V5_S1 + 50% V5_S4` 季调目标进入单一公共钱包，避免双账本对敲与小单最低 5 元佣金放大）
-- 实现模块：[src/utils/small_cap_live.py](../../../src/utils/small_cap_live.py)、[scripts/small_cap_v5_daily.py](../../../scripts/small_cap_v5_daily.py)、[deploy/systemd/](../../../deploy/systemd/)
+- 实现模块：[src/utils/small_cap_live.py](../../../src/utils/small_cap_live.py)、[scripts/small_cap_v5_daily.py](../../../scripts/small_cap_v5_daily.py)、[deploy/systemd/small-cap-v5/](../../../deploy/systemd/small-cap-v5/)
 
 ```bash
 # 盘前数据增量同步与当日目标生成（08:30）
@@ -104,7 +104,7 @@ JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表
 
 Streamlit 的「V5 模拟盘盈亏」页打开时每分钟重读本地归档，也可点击「刷新盘后归档」立即重读。页面显示的归档时间取自最新交易日的 `updated_at`。
 
-盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。
+盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。各阶段服务运行日志按北京交易日追加记录在 `logs/small_cap/YYYY-MM-DD.log`（由 systemd 服务的 `SERVICE_LOG_DIR` 或默认目录指定）。
 
 ### 4.1 V5 集合竞价与 09:30 执行时序对照
 

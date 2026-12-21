@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.attack_husky_batch import (
+from scripts.attack_husky.r23_batch import (
     BATCHES,
     CLOCK,
     MINUTES,
@@ -15,7 +15,7 @@ from scripts.attack_husky_batch import (
     schedule,
     size,
 )
-from scripts.attack_husky_sell import allocate
+from scripts.attack_husky.r05_sell import allocate
 
 QUOTE = SimpleNamespace(open=10.0, pre_close=10.0, board20=False)
 

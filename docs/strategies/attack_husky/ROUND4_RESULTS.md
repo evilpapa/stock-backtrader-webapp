@@ -81,25 +81,25 @@
 
 ~~~bash
 run_husky() {
-    local module="scripts.attack_husky_$1"
+    local module="scripts.attack_husky.$1"
     shift
     uv run --no-sync --with lightgbm==4.6.0 python -m "$module" "$@"
 }
-run_husky repair training
-run_husky repair fit
-run_husky repair prepare 2021 2022 2023 2024 2025 2026 2026dec
-run_husky repair evaluate
-run_husky repair freeze
-run_husky repair_bars 2021 2022 2023 2024 2025 2026
-run_husky sell paired
-run_husky sell freeze
-run_husky repair_audit main
-run_husky repair_audit controls
-run_husky repair_audit december
-run_husky ten train
-run_husky ten main
-run_husky ten deep
-run_husky repair_review
+run_husky r04_repair training
+run_husky r04_repair fit
+run_husky r04_repair prepare 2021 2022 2023 2024 2025 2026 2026dec
+run_husky r04_repair evaluate
+run_husky r04_repair freeze
+run_husky r04_repair_bars 2021 2022 2023 2024 2025 2026
+run_husky r05_sell paired
+run_husky r05_sell freeze
+run_husky r06_repair_audit main
+run_husky r06_repair_audit controls
+run_husky r06_repair_audit december
+run_husky r07_ten train
+run_husky r07_ten main
+run_husky r07_ten deep
+run_husky r07_repair_review
 ~~~
 
 本机 data/attack_husky/repair 下，entries.csv、scores.csv、paired.csv、exit_ranking.csv、frozen.json 为登记实验，main 和 controls 为连续账与七条卖法对照，december 单列十二月。ten/continuous/blend5 与 deep_model 保存追加的规则和模型回放，包含 stress.csv、take_* 与 learned_*。gaps.csv 为深低开成交分解，differences.csv 为日收益差区间，comparison.png 为净值和回撤。sha256.txt 保存本轮脚本、上轮依赖和结果快照。旧清单中的成交引擎和分钟读取模块对应当时版本。

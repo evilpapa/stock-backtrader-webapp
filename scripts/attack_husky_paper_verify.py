@@ -25,8 +25,8 @@ from scripts.attack_husky_paper_book import (
     instructions,
     shortlist,
 )
-from scripts.attack_husky_path import DEST as PATH_ROOT
-from scripts.attack_husky_volume_data import ROOT, benchmark, records
+from scripts.attack_husky.r12_path import DEST as PATH_ROOT
+from scripts.attack_husky.r02_volume_data import ROOT, benchmark, records
 from src.datahub.duckdb_frames import read_frame
 from src.utils.attack_husky_live import load_frozen_models
 

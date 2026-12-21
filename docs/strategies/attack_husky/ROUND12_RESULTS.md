@@ -93,19 +93,19 @@ G0–G2 在上述代理及回放边界内通过。52 项测试通过，覆盖冻
 
 ~~~bash
 run_husky() {
-    local module="scripts.attack_husky_$1"
+    local module="scripts.attack_husky.$1"
     shift
     uv run --no-sync --with lightgbm==4.6.0 python -m "$module" "$@"
 }
-run_husky path paths 2020 2021 2022 2023 2024 2025 2026
-run_husky path train 2020 2021 2022 2023 2024 2025 2026
-run_husky path fit 2021 2022 2023 2024 2025 2026
-run_husky shortlist score 2021 2022 2023 2024 2025 2026 2026dec
-run_husky shortlist bars 2021 2022 2023 2024 2025 2026
-run_husky defense
-run_husky guard
-run_husky path_audit base strict replace strict_q80 filter weak loss_weak selected guard
-run_husky path_review
+run_husky r12_path paths 2020 2021 2022 2023 2024 2025 2026
+run_husky r12_path train 2020 2021 2022 2023 2024 2025 2026
+run_husky r12_path fit 2021 2022 2023 2024 2025 2026
+run_husky r12_shortlist score 2021 2022 2023 2024 2025 2026 2026dec
+run_husky r12_shortlist bars 2021 2022 2023 2024 2025 2026
+run_husky r13_defense
+run_husky r16_guard
+run_husky r16_path_audit base strict replace strict_q80 filter weak loss_weak selected guard
+run_husky r16_path_review
 ~~~
 
 本机 data/attack_husky/path 下，development.csv、choice.json、guard.csv、guard.json 为开发记录及冻结配置。quality.csv、examples.csv、strict_swaps.csv、paired.csv、drawdowns.csv 和 comparison.csv 分别保存年度质量、披露案例、逐笔替换、配对检验、回撤分解和情景结果。子目录保留每日净值和订单，strict 中 undisclosed 开头的文件为披露案例影响审计。sha256.txt 覆盖脚本、研究分区、模型和输出快照。

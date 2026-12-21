@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_batch import RATE, schedule
+from scripts.attack_husky.r23_batch import RATE, schedule
 from scripts.attack_husky_execution import Lot, PortfolioState, order_size, simulate
-from scripts.attack_husky_exit import sell_features
+from scripts.attack_husky.r17_exit import sell_features
 from scripts.attack_husky_milesone_1 import VERSION, select_orders
 from scripts.attack_husky_panel import KEY
 from src.datahub.duckdb_frames import file_sha256

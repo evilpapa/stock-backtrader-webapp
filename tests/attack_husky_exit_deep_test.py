@@ -8,12 +8,12 @@ import pytest
 
 pytest.importorskip("lightgbm")
 
-from scripts.attack_husky_combine import build_portfolio
-from scripts.attack_husky_deep import add_deep_features
+from scripts.attack_husky.r21_combine import build_portfolio
+from scripts.attack_husky.r19_deep import add_deep_features
 from scripts.attack_husky_execution import simulate
-from scripts.attack_husky_exit import ExtendedMinuteBook, causal_schedule
+from scripts.attack_husky.r17_exit import ExtendedMinuteBook, causal_schedule
 from scripts.attack_husky_panel import KEY
-from scripts.attack_husky_sell import AM_END, MINUTES, allocate
+from scripts.attack_husky.r05_sell import AM_END, MINUTES, allocate
 
 
 def _quote(pre_close=10.0, open_p=10.0, board20=False):

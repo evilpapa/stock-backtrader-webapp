@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("lightgbm")
 
-from scripts.attack_husky_defense import instructions
-from scripts.attack_husky_guard import protect
-from scripts.attack_husky_path import snapshot_path
-from scripts.attack_husky_path_review import attribution, drawdown
+from scripts.attack_husky.r13_defense import instructions
+from scripts.attack_husky.r16_guard import protect
+from scripts.attack_husky.r12_path import snapshot_path
+from scripts.attack_husky.r16_path_review import attribution, drawdown
 
 
 def test_path_excludes_later_ticks_and_pre_lock_quotes():

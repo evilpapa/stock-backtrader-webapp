@@ -62,7 +62,8 @@ STRATEGY_ID = "attack_husky_k5_ens20_pos345"
 VARIANT_NAME = "K5_ens20_pos345"
 DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
 PAPER_VERSION = "milesone-1"
-PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / "attack_husky_milesone_1"
+MILESONE_STRATEGY_ID = "attack_husky_milesone_1"
+PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESONE_STRATEGY_ID
 DEFAULT_CACHE_DIR = Path("data") / "attack_husky"
 DEFAULT_MODEL_YEAR = 2026
 DEFAULT_MAX_BUY_DATE = "2026-12-31"
@@ -392,7 +393,7 @@ def build_premarket_candidates(
 	typical = volume.rolling(20).median()
 	code_series = pd.Series(codes.astype(str))
 	growth_arr = code_series.str.startswith(("688", "30")).to_numpy()
-	# 历史涨停近似阈值与 attack_husky_volume_data.build 一致
+	# 历史涨停近似阈值与 scripts/attack_husky/r02_volume_data.py 的 build 一致
 	upper_est = np.floor(pre_close.to_numpy() * np.where(close.columns.str.startswith(("688", "30")), 120, 110) + 0.500001) / 100.0
 	limit_hit = pd.DataFrame((close.to_numpy() >= upper_est - 0.0001).astype(float), index=dates, columns=close.columns)
 
@@ -631,7 +632,7 @@ class AuctionCollector:
 		frozen = out.rename_axis("ts_code").reset_index() if out is not None else pd.DataFrame(columns=["ts_code"])
 		frozen["date"] = self.trade_ts
 
-		# 2. 09:20:00..09:24:51 路径特征（与 attack_husky_path.snapshot_path 同口径）
+		# 2. 09:20:00..09:24:51 路径特征（与 scripts/attack_husky/r12_path.py 的 snapshot_path 同口径）
 		live = all_ticks.loc[all_ticks["md_time"].between(92000000, 92451000)].copy()
 		if live.empty:
 			return frozen, pd.DataFrame(columns=["ts_code"])
@@ -912,6 +913,81 @@ def score_k5_ens20_pos345_candidates(
 	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
 
 
+def score_milesone_1_candidates(
+	premarket: pd.DataFrame,
+	frozen: pd.DataFrame,
+	path_df: pd.DataFrame,
+	models: dict[str, Any],
+	*,
+	k: int = 5,
+	core_padding: float = 0.015,
+	deep_margin: float = 0.005,
+	deep_padding: float = 0.020,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+	"""执行 milesone-1（pay20）实时打分：确认深低开按 payoff 替补、全主池 +1.5% 限价、逆波动配权。"""
+	shortlist = score_auction_shortlist(premarket, frozen, path_df, models)
+	if shortlist.empty:
+		return pd.DataFrame(), shortlist
+	top_core = shortlist.loc[shortlist.slot.gt(0)]
+	top_conf = shortlist.loc[shortlist.slot.between(-13, -11)]
+
+	chosen = top_core.head(k).copy()
+	chosen["position"] = np.arange(1, len(chosen) + 1)
+	if not top_conf.empty and len(chosen) >= k:
+		best_deep = top_conf.sort_values(["payoff", "ts_code"], ascending=[False, True]).iloc[[0]].copy()
+		ref_payoff = float(chosen.loc[chosen["position"].eq(k), "payoff"].iloc[0])
+		if float(best_deep["payoff"].iloc[0]) > ref_payoff + deep_margin:
+			best_deep["position"] = k
+			chosen = pd.concat([chosen.loc[chosen["position"].lt(k)], best_deep], ignore_index=True)
+			chosen = chosen.sort_values("position").reset_index(drop=True)
+
+	core_lim = np.floor(chosen["pred_price"] * (1.0 + core_padding) * 100.0 + 1e-7) / 100.0
+	chosen["limit"] = np.minimum(chosen["wide_limit"], core_lim)
+	is_deep = chosen["slot"].lt(0)
+	if is_deep.any():
+		ind_lim = np.floor(chosen["indicative"] * (1.0 + deep_padding) * 100.0 + 1e-7) / 100.0
+		chosen.loc[is_deep, "limit"] = np.minimum(chosen.loc[is_deep, "wide_limit"], ind_lim[is_deep])
+	chosen["limit"] = chosen["limit"].clip(lower=chosen["floor"], upper=chosen["ceiling"]).round(2)
+
+	inv_vol = 1.0 / chosen["volatility"].clip(0.015, 0.10).fillna(0.05)
+	chosen["budget_fraction"] = (inv_vol / inv_vol.sum()).clip(upper=0.34)
+	chosen["is_deep"] = is_deep.to_numpy()
+	chosen["t0_log_matched"] = np.log1p(chosen["matched"].clip(lower=0.0))
+	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
+
+
+def release_fee_batched_target(
+	target_path: np.ndarray,
+	qty: int,
+	*,
+	open_price: float,
+	pre_close: float,
+	board20: bool,
+	closes: np.ndarray,
+	hold_day: int,
+	commission_rate: float = 0.0000854,
+	min_commission: float = 5.0,
+) -> np.ndarray:
+	"""按 milesone-1 最低佣金门槛（5 元 / 万 0.854 ≈ 58,548 元）合并累计卖出目标，严格因果。"""
+	target = np.asarray(target_path, dtype=np.int64)
+	if len(target) == 0 or qty <= 0:
+		return target.copy()
+	reference = open_price if open_price > 0 else pre_close
+	if reference <= 0:
+		return target.copy()
+	step = max(100, int(math.ceil((min_commission / commission_rate) / (100.0 * reference))) * 100)
+	due = (target // step) * step
+	clock = np.arange(len(target))
+	flush = ((clock >= 109) & (clock < AM_END)) | (clock >= 203)
+	due[flush] = target[flush]
+	if hold_day <= 2 and len(closes) >= len(target) and pre_close > 0:
+		threshold = pre_close * (1.195 if board20 else 1.095)
+		sealed = np.asarray(closes[: len(target) - 1], dtype=float) >= threshold
+		due[1:] = np.where(sealed, 0, due[1:])
+	due[target == qty] = qty
+	return np.maximum.accumulate(due)
+
+
 # ---------------------------------------------------------------------------
 # 4. 竞价买单定仓与执行（09:24:57 下单，09:25 后确认并撤未成残单）
 # ---------------------------------------------------------------------------
@@ -1122,7 +1198,7 @@ def ml_sell_t2late_base_target(
 	vwap30: float,
 	forecast: float | None = None,
 ) -> np.ndarray:
-	"""生成 ml_sell_t2late 的 229 分钟基准累计卖出目标数组（与 attack_husky_exit.causal_schedule 同口径）。"""
+	"""生成 ml_sell_t2late 的 229 分钟基准累计卖出目标数组（与 scripts/attack_husky/r17_exit.py 的 causal_schedule 同口径）。"""
 	star = symbol.startswith("688")
 	if hold_day >= 2:
 		start, finish = 31, AM_END  # T+2/T+3: 10:02–11:29
@@ -1529,15 +1605,23 @@ def save_lots_state(lots: list[dict[str, Any]], state_dir: Path = DEFAULT_STATE_
 	return path
 
 
-def load_attack_husky_daily_profit(state_dir: Path = DEFAULT_STATE_DIR, *, paper: bool = False) -> pd.DataFrame:
+def load_attack_husky_daily_profit(
+	state_dir: Path = DEFAULT_STATE_DIR,
+	*,
+	paper: bool = False,
+	account_id: str | None = None,
+	strategy_id: str | None = None,
+) -> pd.DataFrame:
 	"""读取指定版本的模拟盘盘后归档，按收盘权益计算每日与累计盈亏。"""
 	path = Path(state_dir) / "daily_nav_log.csv"
 	if not path.is_file() or not path.stat().st_size:
 		return pd.DataFrame()
 	rows = pd.read_csv(path, dtype={"account_id": str})
+	target_account = account_id if account_id is not None else ("paper" if paper else DEFAULT_SIM_ACCOUNT_ID)
+	target_strategy = strategy_id if strategy_id is not None else (PAPER_VERSION if paper else STRATEGY_ID)
 	rows = rows.loc[
-		rows["account_id"].eq("paper" if paper else DEFAULT_SIM_ACCOUNT_ID)
-		& rows["strategy_id"].eq(PAPER_VERSION if paper else STRATEGY_ID)
+		rows["account_id"].eq(target_account)
+		& rows["strategy_id"].eq(target_strategy)
 	].copy()
 	if rows.empty:
 		return rows
@@ -1730,7 +1814,10 @@ __all__ = [
 	"save_auction_outputs",
 	"save_lots_state",
 	"score_k5_ens20_pos345_candidates",
+	"score_milesone_1_candidates",
 	"score_auction_shortlist",
+	"release_fee_batched_target",
+	"MILESONE_STRATEGY_ID",
 	"PAPER_STATE_DIR",
 	"PAPER_VERSION",
 	"sell_slice_client_id",

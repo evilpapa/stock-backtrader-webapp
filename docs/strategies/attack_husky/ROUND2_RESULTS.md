@@ -96,18 +96,18 @@ G0–G2 在上述历史快照和模拟边界内可复算。G3 受回撤、压力
 在仓库根目录先按首轮 RESULTS.md 执行 prepare_attack_husky 的 daily、auction、minute 三条命令，复用已存在的分区。第二轮沿用本机 DataHub 配置。下列步骤按顺序执行，两个 holdout 只在锁定后运行。
 
 ~~~bash
-.venv/bin/python -m scripts.attack_husky_volume_data prepare
-.venv/bin/python -m scripts.attack_husky_volume_data hot
-.venv/bin/python -m scripts.attack_husky_volume_data panel
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.research_attack_husky_volume
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_model labels 2020 2021 2022 2023 2024 2025 2026
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_model rolling 2021 2022 2023 2024 2025 2026
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_audit freeze
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_audit audit
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_consensus experiment
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_audit holdout
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_consensus holdout
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_review
+.venv/bin/python -m scripts.attack_husky.r02_volume_data prepare
+.venv/bin/python -m scripts.attack_husky.r02_volume_data hot
+.venv/bin/python -m scripts.attack_husky.r02_volume_data panel
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume_model labels 2020 2021 2022 2023 2024 2025 2026
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume_model rolling 2021 2022 2023 2024 2025 2026
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume_audit freeze
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume_audit audit
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r03_consensus experiment
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r02_volume_audit holdout
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r03_consensus holdout
+uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r03_volume_review
 ~~~
 
 本机 data/attack_husky/volume 保存 comparison.png、summary.csv、selection.csv、frozen.json、examples.csv、stress.csv、tail.csv、diagnostics.csv 及模型。年更在该目录，混合在 consensus 子目录，各自含 picks.csv、orders.csv、trades.csv、ledger.csv 和 holdout 子目录。该目录的 sha256.txt 对应本轮脚本、数据分区及工件，首轮清单中的 attack_husky_panel.py 与 attack_husky_execution.py 为旧版快照。

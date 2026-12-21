@@ -187,3 +187,5 @@ GOAL.txt
 .github/
 !/docs/strategies/small_cap/
 .stfolder/
+
+run.sh

@@ -1,0 +1,17 @@
+[Unit]
+Description=Small Cap V5 (V5_Blend50_QE) 盘前数据增量同步与当日目标权重生成
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/small_cap
+ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/small_cap_v5_daily.py prepare --account 99021736 --capital 1000000
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=3min

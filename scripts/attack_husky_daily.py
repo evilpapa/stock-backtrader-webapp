@@ -25,6 +25,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
 import sys
 import time as time_mod
 from collections.abc import Iterator
@@ -36,6 +37,7 @@ from subprocess import CalledProcessError, SubprocessError
 from subprocess import run as run_command
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 if __package__ in (None, ""):
@@ -85,15 +87,22 @@ from src.utils.attack_husky_live import (
 	plan_auction_buy_orders,
 	plan_sell_slice_quantity,
 	prepare_attack_husky_daily_pipeline,
+	release_fee_batched_target,
 	save_auction_outputs,
 	save_lots_state,
 	score_k5_ens20_pos345_candidates,
+	score_milesone_1_candidates,
 	sell_slice_client_id,
 	sync_filled_lots,
 )
+from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, WholeQuoteAuctionStream
 from src.utils.commission import ChinaStockCommission
 from src.utils.datahub_client import DataHubClient
+from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import resolve_exchange_trade_dates, run_v5_live_quotes
+
+DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "attack_husky"
+_SERVICE_LOGGER = get_service_logger("attack_husky")
 
 NOTIFICATION_PHASES = {
 	"prepare": "盘前准备",
@@ -129,7 +138,9 @@ def _notify_stage(phase: str, trade_day: str, outcome: str, exit_code: int) -> N
 		)
 	except (OSError, SubprocessError) as exc:
 		detail = exc.stderr.strip() if isinstance(exc, CalledProcessError) and exc.stderr else type(exc).__name__
-		print(f"Attack Husky {phase}桌面通知发送失败：{detail}", file=sys.stderr, flush=True)
+		message = f"Attack Husky {phase}桌面通知发送失败：{detail}"
+		get_service_logger("attack_husky").warning("%s", message)
+		print(message, file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -380,24 +391,42 @@ def _run_auction(
 		collector.ingest(ticks)
 		polls = 1
 	else:
-		_sleep_until(dt_time(9, 20, 0))
-		cutoff_dt = datetime.now(SHANGHAI).replace(hour=9, minute=24, second=57, microsecond=0)
-		while True:
-			loop_start = time_mod.monotonic()
-			ticks = fetch_batched_realtime_ticks(service, symbols, batch_size=args.batch_size)
-			collector.ingest(ticks)
-			polls += 1
-			now_sh = datetime.now(SHANGHAI)
-			if now_sh >= cutoff_dt:
-				break
-			elapsed = time_mod.monotonic() - loop_start
-			remaining = (cutoff_dt - now_sh).total_seconds()
-			wait = min(max(0.2, args.poll_interval - elapsed), max(0.0, remaining))
-			if wait > 0:
-				time_mod.sleep(wait)
+		cutoff_clock = dt_time(9, 24, 57)
+		with WholeQuoteAuctionStream(
+			service,
+			target_date=target_day,
+			markets=DEFAULT_WHOLE_MARKETS,
+			symbols=set(symbols),
+			min_md_time=92000000,
+			max_md_time=92457000,
+		) as stream:
+			_sleep_until(dt_time(9, 20, 0))
+			while datetime.now(SHANGHAI).time() < cutoff_clock:
+				time_mod.sleep(0.05)
+			raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
+			if raw.empty and datetime.now(SHANGHAI).time() < dt_time(9, 25, 0):
+				stream.supplement_snapshot(types=("stock",), timeout_seconds=1.0)
+				raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
+			stats = stream.collector.stats
+			polls = int(stats["pushes"])
+			_SERVICE_LOGGER.info(
+				"竞价全推采集完成 | trade_date=%s variant=%s pushes=%d raw_events=%d accepted=%d symbols=%d",
+				target_day,
+				getattr(args, "variant", "k5_ens20_pos345"),
+				stats["pushes"],
+				stats["raw_events"],
+				stats["accepted_rows"],
+				int(raw["security_id"].nunique()) if not raw.empty else 0,
+			)
+		if not raw.empty:
+			collector.ingest(raw.rename(columns={"security_id": "ts_code"}))
 
 	frozen, path_df = collector.build_snapshots()
-	picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models)
+	variant = getattr(args, "variant", "k5_ens20_pos345")
+	if variant == "milesone-1":
+		picks, shortlist = score_milesone_1_candidates(premarket, frozen, path_df, models)
+	else:
+		picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models)
 	def save_outputs():
 		return save_auction_outputs(args.state_dir, target_day, frozen=frozen, path_df=path_df, picks=picks, shortlist=shortlist)
 
@@ -527,7 +556,7 @@ def _opening_batches(positions, lots, orders, target_day):
 	return batches
 
 
-def _sell_targets(collector, batches, forecasts, minute):
+def _sell_targets(collector, batches, forecasts, minute, *, batch_mode: str = "minute"):
 	"""Replay completed bars per entry, including early breaks before the 10:00 prediction."""
 	targets = {}
 	for sym, items in batches.items():
@@ -539,6 +568,7 @@ def _sell_targets(collector, batches, forecasts, minute):
 		volume = sum(row[1] for row in morning)
 		vwap = sum(row[2] for row in morning) / volume if volume else opening
 		last = history.get(29, (opening,))[0]
+		board20 = sym.startswith(("30", "688"))
 		targets[sym] = 0
 		for lot in items:
 			hold = max(1, lot["hold_days"])
@@ -547,10 +577,30 @@ def _sell_targets(collector, batches, forecasts, minute):
 				price_1000=last, vwap30=vwap, forecast=forecasts.get(sym),
 			)
 			machine = CausalLockStateMachine(sym, lot["qty"], hold, prior, base)
-			for i, (price, _, _) in sorted(history.items()):
-				if i <= minute:
-					machine.step(i, price, next_bar=True)
-			targets[sym] += machine.current_target
+			if batch_mode == "fee":
+				target_path = np.zeros(minute + 2, dtype=np.int64)
+				closes = np.full(minute + 2, np.nan, dtype=float)
+				target_path[0] = int(machine.current_target)
+				for i, (price, _, _) in sorted(history.items()):
+					if i <= minute:
+						closes[i] = float(price)
+						machine.step(i, price, next_bar=True)
+						target_path[i + 1] = int(machine.current_target)
+				batched = release_fee_batched_target(
+					target_path,
+					int(lot["qty"]),
+					open_price=opening,
+					pre_close=prior,
+					board20=board20,
+					closes=closes,
+					hold_day=hold,
+				)
+				targets[sym] += int(batched[minute + 1])
+			else:
+				for i, (price, _, _) in sorted(history.items()):
+					if i <= minute:
+						machine.step(i, price, next_bar=True)
+				targets[sym] += machine.current_target
 	return targets
 
 
@@ -668,7 +718,8 @@ def _run_sell(
 				values = model.predict(features.reindex(columns=model.feature_name()), num_threads=4)
 				forecasts = dict(zip(features.index, map(float, values), strict=True))
 			scored = True
-		targets = _sell_targets(collector, batches, forecasts, minute)
+		batch_mode = "fee" if getattr(args, "variant", "k5_ens20_pos345") == "milesone-1" else "minute"
+		targets = _sell_targets(collector, batches, forecasts, minute, batch_mode=batch_mode)
 		latest_targets.update(targets)
 		if not args.enable_orders:
 			if minute < 29:
@@ -766,6 +817,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
 	parser.add_argument("--strategy", default=STRATEGY_ID, help="公共账本策略 ID")
+	parser.add_argument(
+		"--variant",
+		choices=("k5_ens20_pos345", "milesone-1"),
+		default="k5_ens20_pos345",
+		help="策略版本：k5_ens20_pos345（R22）或 milesone-1（pay20 + 最低佣金门槛合批卖出）",
+	)
 	parser.add_argument("--capital", type=float, default=DEFAULT_SIM_CAPITAL, help="策略基准初始资金（默认 100 万）")
 	parser.add_argument("--max-buy-date", default=DEFAULT_MAX_BUY_DATE, help="允许竞价新开仓的截止日 YYYY-MM-DD（默认 2026-12-31；设 none 关闭）")
 	parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH, help="共享 SQLite 持仓账本路径")
@@ -790,18 +847,54 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	return args
 
 
+def _resolve_log_dir() -> Path:
+	env_dir = os.environ.get("SERVICE_LOG_DIR", "").strip()
+	return Path(env_dir) if env_dir else DEFAULT_LOG_DIR
+
+
 def main(argv: list[str] | None = None) -> int:
 	args = parse_args(argv)
 	phase = NOTIFICATION_PHASES.get(args.command)
 	target_day = datetime.now(SHANGHAI).date().isoformat()
-	try:
-		if args.trade_date:
-			target_day = iso_day(args.trade_date)
-		exit_code, outcome = _run_daily(args, target_day)
-	except (Exception, SystemExit):
-		if phase:
-			_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
-		raise
+	if args.trade_date:
+		target_day = iso_day(args.trade_date)
+	started = time_mod.monotonic()
+	with service_log_session(_resolve_log_dir(), "attack_husky", args.command) as log:
+		log.info(
+			"启动阶段 %s | trade_date=%s pid=%d variant=%s account=%s strategy=%s state_dir=%s enable_orders=%s",
+			args.command,
+			target_day,
+			os.getpid(),
+			args.variant,
+			args.account,
+			args.strategy,
+			args.state_dir,
+			args.enable_orders,
+		)
+		try:
+			exit_code, outcome = _run_daily(args, target_day)
+		except SystemExit as exc:
+			elapsed = time_mod.monotonic() - started
+			if exc.code not in (None, 0):
+				log.error("阶段退出 %s | trade_date=%s code=%r elapsed=%.2fs", args.command, target_day, exc.code, elapsed)
+				if phase:
+					_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+			raise
+		except Exception:
+			elapsed = time_mod.monotonic() - started
+			log.exception("阶段异常 %s | trade_date=%s elapsed=%.2fs", args.command, target_day, elapsed)
+			if phase:
+				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+			raise
+		elapsed = time_mod.monotonic() - started
+		log.info(
+			"阶段结束 %s | trade_date=%s exit_code=%d outcome=%s elapsed=%.2fs",
+			args.command,
+			target_day,
+			exit_code,
+			outcome,
+			elapsed,
+		)
 	if phase:
 		_notify_stage(phase, target_day, outcome, exit_code)
 	return exit_code

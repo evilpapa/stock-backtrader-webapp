@@ -1,0 +1,15 @@
+[Unit]
+Description=Small Cap V5 (V5_Blend50_QE) 模拟盘盘后对账与净值归档
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/small_cap
+ExecStart=/data1/stock-backtrader-webapp/.venv/bin/python /data1/stock-backtrader-webapp/scripts/small_cap_v5_daily.py reconcile --account 99021736 --capital 1000000
+TimeoutStartSec=5min

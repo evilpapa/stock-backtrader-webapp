@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from scripts import attack_husky_daily as daily
-from scripts.attack_husky_exit import MINUTES, causal_schedule
+from scripts.attack_husky.r17_exit import MINUTES, causal_schedule
 from src.datahub.duckdb_frames import write_frame
 from src.datahub.exceptions import DataValidationError
 from src.datahub.providers.xtquant import XtQuantProvider
@@ -192,3 +192,184 @@ def test_unreconciled_equity_cannot_fund_buys(tmp_path):
     assert live.load_prev_nav(tmp_path, account="test", strategy="demo", signal_day="2026-12-17") == 2e6
     with pytest.raises(ValueError):
         live.load_prev_nav(tmp_path, account="test", strategy="demo", signal_day="2026-12-16")
+
+
+def test_milesone_1_fee_batched_sell_targets_match_offline_schedule():
+    from scripts.attack_husky.r23_batch import schedule as r23_schedule
+
+    prices = np.full(MINUTES, 10.0)
+    batches = {SYMBOL: [dict(qty=20000, hold_days=1)]}
+    quote = SimpleNamespace(pre_close=10.0, open=10.0, board20=False)
+    expected = r23_schedule(
+        20000, quote, prices, 10.0, False, batch="fee", hold_day=1, forecast=0.0, early_forecast=None
+    )
+    collector = live.MinuteBarCollector()
+    for i in range(115):
+        collector.ingest_realtime(
+            i,
+            pd.DataFrame(
+                [dict(symbol=SYMBOL, close=prices[i], open=10.0, pre_close=10.0, volume=1000 * (i + 1), amount=10000.0 * (i + 1))]
+            ),
+        )
+    for m in (30, 50, 75, 108, 109, 114):
+        assert daily._sell_targets(collector, batches, {SYMBOL: 0.0}, m, batch_mode="fee")[SYMBOL] == int(expected[m + 1])
+
+
+def test_milesone_1_live_scoring_uses_pay20_limits_without_pos_tight(monkeypatch):
+    shortlist = pd.DataFrame(
+        {
+            "date": pd.Timestamp(DAY),
+            "ts_code": [f"60000{i}.SH" for i in range(5)] + ["300001.SZ"],
+            "slot": [1, 2, 3, 4, 5, -11],
+            "payoff": [0.02, 0.019, 0.018, 0.017, 0.010, 0.016],
+            "deep_ret": [np.nan] * 5 + [-0.05],
+            "pred_price": [10.0] * 6,
+            "indicative": [9.0] * 6,
+            "wide_limit": [11.0] * 6,
+            "floor": [9.0] * 6,
+            "ceiling": [11.0] * 6,
+            "volatility": [0.02] * 6,
+            "matched": [1_000_000.0] * 6,
+        }
+    )
+    monkeypatch.setattr(live, "score_auction_shortlist", lambda *args, **kwargs: shortlist.copy())
+    picks, _ = live.score_milesone_1_candidates(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), {})
+    assert picks["ts_code"].tolist() == ["600000.SH", "600001.SH", "600002.SH", "600003.SH", "300001.SZ"]
+    assert picks["limit"].tolist() == [10.15, 10.15, 10.15, 10.15, 9.18]
+    assert picks["is_deep"].tolist() == [False, False, False, False, True]
+
+
+def test_daily_auction_whole_quote_submits_milesone_1_orders_to_broker(tmp_path, monkeypatch):
+    from src.datahub.router import RoutePolicy
+
+    day = "2026-12-22"
+    signal_day = "2026-12-21"
+    state_dir = tmp_path / "attack_husky_milesone_1"
+    state_dir.mkdir()
+    premarket = pd.DataFrame({"date": [pd.Timestamp(day)], "ts_code": [SYMBOL]})
+    write_frame(state_dir / "premarket_20261222.duckdb", premarket)
+    (state_dir / "premarket_20261222.json").write_text(
+        '{"snapshot_version": 22, "signal_date": "2026-12-21"}', encoding="utf-8"
+    )
+    raw_dir = tmp_path / "raw_data"
+    write_frame(raw_dir / "raw" / "daily" / "20261221.duckdb", pd.DataFrame({"ts_code": [SYMBOL]}))
+
+    tbase = int(datetime(2026, 12, 22, 9, 23, 50, tzinfo=live.SHANGHAI).timestamp() * 1000)
+    t51 = int(datetime(2026, 12, 22, 9, 24, 51, tzinfo=live.SHANGHAI).timestamp() * 1000)
+    t54 = int(datetime(2026, 12, 22, 9, 24, 54, tzinfo=live.SHANGHAI).timestamp() * 1000)
+    t57 = int(datetime(2026, 12, 22, 9, 24, 57, tzinfo=live.SHANGHAI).timestamp() * 1000)
+    sub_log = []
+    unsub_log = []
+
+    class _FakeWholeApi:
+        def subscribe_whole_quote(self, code_list, callback=None):
+            sub_log.append(list(code_list))
+            if callback:
+                for ts, px in ((tbase, 9.95), (t51, 9.98), (t54, 10.0), (t57, 10.1)):
+                    callback(
+                        {
+                            SYMBOL: {
+                                "time": ts,
+                                "lastPrice": px,
+                                "open": 0.0,
+                                "lastClose": 10.2,
+                                "bidPrice": [px, 0.0],
+                                "askPrice": [px, 0.0],
+                                "bidVol": [500, 10],
+                                "askVol": [500, 0],
+                            }
+                        }
+                    )
+            return 777
+
+        def unsubscribe_quote(self, seq):
+            unsub_log.append(int(seq))
+            return 0
+
+    provider = XtQuantProvider(_FakeWholeApi())
+    service = MarketDataService(DataRouter({"xtquant": provider}, {"realtime": RoutePolicy(("xtquant",), retries=0)}))
+
+    fake_picks = pd.DataFrame(
+        {
+            "ts_code": [SYMBOL],
+            "position": [1],
+            "is_deep": [False],
+            "indicative": [10.1],
+            "limit": [10.25],
+            "budget_fraction": [0.2],
+            "gap": [-0.01],
+            "volatility": [0.02],
+            "payoff": [0.01],
+            "loss": [0.05],
+            "t0_log_matched": [12.0],
+        }
+    )
+    fake_shortlist = pd.DataFrame({"ts_code": [SYMBOL], "slot": [1], "gap": [-0.01], "indicative": [10.1]})
+    called_variant = []
+
+    def fake_milesone_score(pm, frozen, path_df, models):
+        called_variant.append((len(frozen), len(path_df)))
+        return fake_picks, fake_shortlist
+
+    ledger = Mock()
+    ledger.available_cash.return_value = 1_000_000.0
+    ledger.orders.return_value = []
+    ledger.positions.return_value = {}
+    broker = SimpleNamespace(account_id="99021736")
+    engine = Mock()
+    engine.submit_order.return_value = {"accepted": True, "status": "submitted", "client_id": "ah20261222b1600000"}
+    engine.order_status.return_value = {"accepted": True, "status": "filled", "client_id": "ah20261222b1600000"}
+
+    fixed_now = datetime(2026, 12, 22, 9, 24, 57, 500000, tzinfo=live.SHANGHAI)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now
+
+    monkeypatch.setattr(daily, "datetime", _FixedDatetime)
+    monkeypatch.setattr(live, "datetime", _FixedDatetime)
+    monkeypatch.setattr(daily, "_sleep_until", lambda *_: None)
+    monkeypatch.setattr(daily, "load_frozen_models", lambda **_: {"volume": object()})
+    monkeypatch.setattr(daily, "score_milesone_1_candidates", fake_milesone_score)
+    monkeypatch.setattr(
+        daily,
+        "live_quotes",
+        lambda svc, syms, now, allow_call_auction=True: {
+            SYMBOL: Quote(SYMBOL, 10.1, fixed_now, "xtquant", lower_limit=9.18, upper_limit=11.22)
+        },
+    )
+    monkeypatch.setattr(daily, "cleanup_v5_unfilled_orders", lambda *args, **kwargs: {"cancel_errors": [], "remaining_unresolved": 0})
+    monkeypatch.setattr(daily, "sync_filled_lots", lambda *args, **kwargs: [{"ts_code": SYMBOL, "qty": 9700}])
+    monkeypatch.setattr(
+        daily,
+        "export_v5_run_snapshot",
+        lambda *args, **kwargs: {"reconciliation_ok": True, "unresolved_count": 0, "cash": 900000.0, "equity": 1000000.0, "positions_count": 1},
+    )
+
+    args = daily.parse_args(
+        [
+            "auction",
+            "--variant",
+            "milesone-1",
+            "--account",
+            "99021736",
+            "--strategy",
+            "attack_husky_milesone_1",
+            "--state-dir",
+            str(state_dir),
+            "--raw-data-dir",
+            str(raw_dir),
+            "--enable-orders",
+        ]
+    )
+    code, outcome = daily._run_auction(args, day, state_dir / "runs" / "20261222", ledger, broker, service, engine, signal_day)
+    assert code == 0
+    assert "竞价买入完成" in outcome
+    assert sub_log == [["SH", "SZ", "BJ"]]
+    assert unsub_log == [777]
+    assert called_variant == [(1, 1)]
+    assert engine.submit_order.call_count == 1
+    assert engine.submit_order.call_args.kwargs["symbol"] == SYMBOL
+    assert engine.submit_order.call_args.kwargs["limit_price"] == 10.25
+    assert engine.submit_order.call_args.kwargs["allow_call_auction"] is True

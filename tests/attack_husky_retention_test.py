@@ -6,10 +6,10 @@ import pytest
 
 pytest.importorskip("lightgbm")
 
-from scripts.attack_husky_budget import allocate
+from scripts.attack_husky.r10_budget import allocate
 from scripts.attack_husky_execution import simulate
 from scripts.attack_husky_panel import KEY
-from scripts.attack_husky_retention import limit_orders, outcomes
+from scripts.attack_husky.r08_retention import limit_orders, outcomes
 
 
 def data():

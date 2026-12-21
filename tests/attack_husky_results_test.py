@@ -279,7 +279,7 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	page.segmented_control(key="attack_husky_view").set_value("R17-21 卖出融合").run()
 	assert not page.exception and not page.error
 	assert not page.get("echarts_chart")
-	assert "attack_husky_r17_audit" in page.code[0].value
+	assert "scripts.attack_husky.r22_audit" in page.code[0].value
 
 	# 切换到模拟盘盈亏页（无归档时优雅提示）
 	monkeypatch.setattr(strategy_pages, "load_attack_husky_daily_profit", lambda *args, **kwargs: pd.DataFrame())

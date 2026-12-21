@@ -104,11 +104,11 @@ T+1 观察 09:45、10:00、10:30、11:00、11:29、13:30、14:00。用已完成�
 research() {
     PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
 }
-research scripts.attack_husky_intraday
-research scripts.attack_husky_dynamic
-research scripts.attack_husky_dynamic_review
-research scripts.attack_husky_dynamic_report
+research scripts.attack_husky.r26_intraday
+research scripts.attack_husky.r26_dynamic
+research scripts.attack_husky.r26_dynamic_review
+research scripts.attack_husky.r26_dynamic_report
 sha256sum --quiet --check data/attack_husky/r26/sha256.txt
 ```
 
-归档在 data/attack_husky/r26/。quality.csv 为逐年模型结果，development.csv 和 choice.json 为选择记录。comparison.csv、fixed.csv、pairs.csv、paired.csv、drawdowns.csv 和 runoff.csv 依次记录压力、固定股数、第五名配对、日差区间、最大回撤和期末追踪。方案目录保留候选、委托、成交、每日净值和逐夜仓位。卖单按上午和下午窗口汇总，实际计费分片数见汇总表。此次为 attack_husky_exit.py、attack_husky_combine.py 和 attack_husky_batch.py 扩展可选回调及缓存目录，旧清单保留各轮源码摘要，当前校验使用 R26 清单。
+归档在 data/attack_husky/r26/。quality.csv 为逐年模型结果，development.csv 和 choice.json 为选择记录。comparison.csv、fixed.csv、pairs.csv、paired.csv、drawdowns.csv 和 runoff.csv 依次记录压力、固定股数、第五名配对、日差区间、最大回撤和期末追踪。方案目录保留候选、委托、成交、每日净值和逐夜仓位。卖单按上午和下午窗口汇总，实际计费分片数见汇总表。此次为 scripts/attack_husky/r17_exit.py、r21_combine.py 和 r23_batch.py 扩展可选回调及缓存目录，旧清单保留各轮源码摘要，当前校验使用 R26 清单。

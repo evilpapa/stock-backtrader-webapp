@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from scripts.attack_husky_execution import Lot, fees, order_size, simulate
-from scripts.attack_husky_exit import MINUTES, ExtendedMinuteBook, _apply_causal_lock
+from scripts.attack_husky.r17_exit import MINUTES, ExtendedMinuteBook, _apply_causal_lock
 
 
 def test_fees_minimum_per_fill_and_commission_rate():

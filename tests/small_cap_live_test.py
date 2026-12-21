@@ -52,7 +52,7 @@ def desktop_notifications(monkeypatch):
 
 
 def test_reconcile_timer_refreshes_simulation_and_skips_closed_days(monkeypatch, tmp_path, capsys):
-	units = Path(__file__).resolve().parents[1] / "deploy" / "systemd"
+	units = Path(__file__).resolve().parents[1] / "deploy" / "systemd" / "small-cap-v5"
 	timer = (units / "small-cap-v5-reconcile.timer").read_text().splitlines()
 	assert "OnCalendar=Mon..Fri *-*-* 15:10:00 Asia/Shanghai" in timer
 	assert "OnCalendar=*-*-* 16:00:00 Asia/Shanghai" in timer
@@ -101,6 +101,39 @@ def test_notification_transport_failure_preserves_stage_error(monkeypatch, tmp_p
 		daily.main(["prepare", "--trade-date", "2026-12-10", "--state-dir", str(tmp_path),
 		            "--ledger", str(tmp_path / "ledger.sqlite")])
 	assert "盘前准备桌面通知发送失败" in capsys.readouterr().err
+
+
+def test_small_cap_systemd_services_configure_log_dir_and_cli_records_logs(monkeypatch, tmp_path, capsys):
+	units = Path(__file__).resolve().parents[1] / "deploy" / "systemd" / "small-cap-v5"
+	expected_env = "Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/small_cap"
+	for stage in daily.NOTIFICATION_PHASES:
+		lines = (units / f"small-cap-v5-{stage}.service").read_text(encoding="utf-8").splitlines()
+		assert expected_env in lines
+
+	log_dir = tmp_path / "logs" / "small_cap"
+	monkeypatch.setenv("SERVICE_LOG_DIR", str(log_dir))
+	monkeypatch.setattr(daily, "prepare_v5_daily_pipeline", lambda **_: {"status": "ready", "trade_date": "2026-12-21"})
+	assert daily.main(["prepare", "--trade-date", "2026-12-21", "--state-dir", str(tmp_path),
+	                   "--ledger", str(tmp_path / "ledger.sqlite")]) == 0
+	assert json.loads(capsys.readouterr().out)["status"] == "ready"
+
+	def fail_notify(*args, **kwargs):
+		raise FileNotFoundError("busctl")
+
+	monkeypatch.setattr(daily, "run_command", fail_notify)
+	monkeypatch.setattr(daily, "prepare_v5_daily_pipeline", lambda **_: (_ for _ in ()).throw(RuntimeError("模拟失败")))
+	with pytest.raises(RuntimeError, match="模拟失败"):
+		daily.main(["prepare", "--trade-date", "2026-12-21", "--state-dir", str(tmp_path),
+		            "--ledger", str(tmp_path / "ledger.sqlite")])
+
+	log_files = list(log_dir.glob("????-??-??.log"))
+	assert len(log_files) == 1
+	text = log_files[0].read_text(encoding="utf-8")
+	assert "small_cap[prepare] | 启动阶段 prepare" in text
+	assert '"status": "ready"' in text
+	assert "small_cap[prepare] | 阶段结束 prepare" in text
+	assert "RuntimeError: 模拟失败" in text
+	assert "Small Cap V5 盘前准备桌面通知发送失败" in text
 
 
 def _build_synthetic_v5_market(

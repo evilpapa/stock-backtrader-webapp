@@ -18,7 +18,7 @@ description: 本机个人量化项目体系总览与跨仓库导航地图。凡�
 | Small5 自动模拟盘调仓排查 | `/data1/stock-backtrader-webapp`（`small-cap-v05-*.timer`） | `journalctl --user -u small-cap-v05-*.service` | 宿主机 PST 时区，所有调度按 `Asia/Shanghai`（08:30–15:10）；交易时段勿盲目重放 `--enable-orders` |
 | 1m 收盘归档 / DuckDB & KDB-X 同步 | `/data1/qmt-sync`（`qmt-minute-sync`、`qmt-market-sync`） | 每日 16:00 CST systemd timer | 已从 `stock-backtrader-webapp` 独立拆出；`xtquant` 与 `tushare` 库双向防混源；默认 `--preserve-existing` |
 | Big QMT 远程桥接 / RPC / 委托查询 | `/data1/bigqmt-adapter`（含 `bigqmt-strategy-query-fix`） | `xtquant-xtdata`、`xtquant-xttrade`、AOCI MCP | **大 QMT 侧禁文件读写、禁 Socket/HTTP**；默认禁远程下单；注意确认 Python 3.12 环境 |
-| 本地 QMT `.dat` / LevelDB 离线解析 | `/data1/qmt-parser` | `qmt-parser` skill | 存在 `/mnt/gjzq_qmt` 与 `/mnt/gjzq_qmt_ceshi_new` 多挂载目录，读取前先确认目标 `datadir` |
+| 本地 QMT `.dat` / LevelDB 离线解析 | `/data1/qmt-parser` | `qmt-parser` skill | `/mnt/gjzqqmt_ceshi` 挂载目录，读取前先确认目标 `datadir` |
 | Qlib 数据构建与 AI 因子挖掘 | `/data1/investment_data` → `/data1/qlib` → `/data1/RD-Agent` | 每周六 06:00 CST systemd timer、conda `rdagent`/`rdagent4qlib` | `daily_dolt_export.sh` 默认只读镜像，勿随意开 `UPDATE_FROM_TUSHARE=1`；`qlib`/`RD-Agent` 有未提交本地定制 |
 | 券商量化研报检索与带页码引证 | `/data3/smb/fin-quant-reports` | `fin-quant-reports` skill（`kb search`/`context`） | 勿手啃 PDF 或 grep；中文多词空格拆开；引用须附标题、路径与页码 |
 | 个股/ETF/指数/场外基金轻量查询 | 无需进业务仓库 | `tushare-data`、`etf-fund-query`、`index-query`、`open-fund-query` | 区分场内 ETF、场外指数基金与指数本身 |

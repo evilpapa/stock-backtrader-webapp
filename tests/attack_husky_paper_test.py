@@ -104,11 +104,55 @@ def test_missing_decision_never_buys_retroactively(tmp_path, monkeypatch):
     assert "停止新增" in paper.prepare(tmp_path, "2027-01-04", day)
 
 
-def test_timers_only_run_isolated_paper_account():
+def test_timers_run_milesone_1_on_sim_account_with_live_orders():
+    expected_env = "Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/attack_husky"
+    order_stages = {"auction", "sell", "cleanup"}
     for stage in paper.NOTIFICATION_PHASES:
-        lines = Path(f"deploy/systemd/attack-husky-{stage}.service").read_text().splitlines()
+        lines = Path(f"deploy/systemd/attack-husky/attack-husky-{stage}.service").read_text().splitlines()
         commands = [line for line in lines if line.startswith("ExecStart=")]
-        assert len(commands) == 1 and commands[0].endswith(f" -m scripts.attack_husky_paper {stage}")
-        assert "--account" not in commands[0]
+        assert len(commands) == 1
+        cmd = commands[0]
+        assert f"-m scripts.attack_husky_daily {stage}" in cmd
+        assert "--variant milesone-1" in cmd
+        assert "--account 99021736" in cmd
+        assert "--strategy attack_husky_milesone_1" in cmd
+        assert "--state-dir data/trading/attack_husky_milesone_1" in cmd
+        if stage in order_stages:
+            assert "--enable-orders" in cmd
+        else:
+            assert "--enable-orders" not in cmd
+        if stage == "cleanup":
+            assert "--cancel-unfilled" in cmd
+        assert expected_env in lines
     with pytest.raises(SystemExit):
         paper.main(["auction", "--enable-orders"])
+
+
+def test_paper_main_writes_stage_and_error_logs(tmp_path, monkeypatch, capsys):
+    log_dir = tmp_path / "logs" / "attack_husky"
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("SERVICE_LOG_DIR", str(log_dir))
+    monkeypatch.setattr(paper, "ROOT", state_dir)
+    monkeypatch.setattr(paper, "resolve_tushare_token", lambda **_: "fake-token")
+    monkeypatch.setattr(paper, "DataHubClient", lambda **_: type("C", (), {"close": lambda self: None})())
+    monkeypatch.setattr(paper, "_notify_stage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(paper, "run", lambda stage, root, day, client: "盘前候选 12 只")
+
+    paper.main(["prepare"])
+    assert "盘前候选 12 只" in capsys.readouterr().out
+
+    def boom(stage, root, day, client):
+        raise RuntimeError("竞价行情中断")
+
+    monkeypatch.setattr(paper, "run", boom)
+    with pytest.raises(RuntimeError, match="竞价行情中断"):
+        paper.main(["auction"])
+
+    log_files = list(log_dir.glob("????-??-??.log"))
+    assert len(log_files) == 1
+    text = log_files[0].read_text(encoding="utf-8")
+    assert "attack_husky[prepare] | 启动阶段 prepare" in text
+    assert "attack_husky[prepare] | 阶段结束 prepare" in text
+    assert "outcome=盘前候选 12 只" in text
+    assert "attack_husky[auction] | 阶段异常 auction" in text
+    assert "RuntimeError: 竞价行情中断" in text

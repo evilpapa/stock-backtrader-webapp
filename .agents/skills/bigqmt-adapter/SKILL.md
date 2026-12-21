@@ -26,11 +26,12 @@ description: "通过统一 CLI 脚本驱动大 QMT 迅投量化交易端的全�
 ### 第 1 步：客户端安装包
 
 ```bash
-pip install "bigqmt-adapter[valkey]"
+pip install "bigqmt-adapter"
 ```
 
+> `valkey` 是可选 extra；客户端要走 VK 桥接就必须带上 `[valkey]`，否则 `vk_client_class()` 会报 `Install bigqmt-adapter to use VK.`。
 
-> 没发布到 PyPI 的私有 fork 用源码安装：`git clone <repo> && cd bigqmt-adapter && pip install -e .[valkey]`
+> 没发布到 PyPI 的私有 fork 用源码安装：`git clone <repo> && cd bigqmt-adapter && pip install -e "."`
 
 ### 第 2 步：把服务端文件同步到 QMT 的 python 目录
 

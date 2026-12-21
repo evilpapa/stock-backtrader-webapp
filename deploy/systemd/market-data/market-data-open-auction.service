@@ -1,0 +1,15 @@
+[Unit]
+Description=每日全市场集合竞价全推实时录制（09:14–09:26）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/market_data
+ExecStart=/usr/bin/uv run --no-sync python -m scripts.record_open_auction
+TimeoutStartSec=20min

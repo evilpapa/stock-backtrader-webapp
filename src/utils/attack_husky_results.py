@@ -43,7 +43,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R26–R28",
 		"preferred": ("repair", "selected", "night", "inverse", "defensive", "base"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_dynamic_report",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r26_dynamic_report",
 		"description": "检验容量反向步长、盘中提前卖出、隔夜跳空尾部模型与深低开严格修复（量比≥2倍、买压不平衡≥3%）。本轮未通过升级门槛，保留 R23 作为研究基准。",
 	},
 	"R23-25 佣金分批": {
@@ -51,7 +51,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R23–R25",
 		"preferred": ("selected", "night", "pos345_batch", "return", "pay20"),
 		"benchmarks": ("pay20", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_batch_report",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r23_batch_report",
 		"description": "按最低佣金门槛（约 58,548 元）合并卖出分片，并检验隔夜倾斜加权与仓位风控。锁定方案 selected（pay20 + 佣金门槛分批）为当前研究基准。",
 	},
 	"R22 分片复核": {
@@ -59,7 +59,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R22",
 		"preferred": ("K5_deep_pay20", "K5_ens20_pos345", "K5_ml_exit", "K5_deep_sw20"),
 		"benchmarks": ("E0_base_take", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_r17_audit",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r22_audit",
 		"description": "修正前一根已完成分钟封板、炸板两分钟后卖出、分片按单计费（最低 5 元）、卖出滑点 15 bp、参与率上限 1% 及深低开预测全覆盖后的同口径复核。",
 	},
 	"R17-21 卖出融合": {
@@ -67,7 +67,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R17–R21",
 		"preferred": ("K5_ml_exit", "K5_deep_sw20", "K5_deep_pay20"),
 		"benchmarks": ("E0_base_take", BENCHMARK_NAME),
-		"rerun_hint": "# 旧版归档见 ROUND17_RESULTS.md。按修正口径重放 R22\nuv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_r17_audit",
+		"rerun_hint": "# 旧版归档见 ROUND17_RESULTS.md。按修正口径重放 R22\nuv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r22_audit",
 		"description": "历史归档。该轮使用同分钟收盘价判断封板，按上午和下午合并计费。R22 已修正时序、分片佣金和深低开预测覆盖。",
 	},
 	"R12-16 路径替补": {
@@ -75,7 +75,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R12–R16",
 		"preferred": ("strict", "base", "strict_q80"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_path_review",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r16_path_review",
 		"description": "使用 09:20 至 09:24:51 的竞价路径，检验深低开替补、隔夜风险过滤与弱市减仓。",
 	},
 	"R8-11 漂移限价": {
@@ -83,7 +83,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R8–R11",
 		"preferred": ("adjusted_fixed_vol", "adjusted_three", "price15"),
 		"benchmarks": ("anchor", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_retention_review",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r11_retention_review",
 		"description": "用 81 项特征估计竞价漂移、流动性、当日收盘、次日开盘和隔夜下行。对照预测价限价和逆波动预算分配。",
 	},
 	"R4-7 修复卖出": {
@@ -91,7 +91,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R4–R7",
 		"preferred": ("blend5_take", "blend5_buffer", "blend5_learned"),
 		"benchmarks": ("blend5_old", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_repair_review",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r07_repair_review",
 		"description": "用 54 秒和 57 秒的报价变化估计修复幅度，在 229 根分钟线上对照次日规则退出与模型卖出。",
 	},
 	"R2-3 量价混合": {
@@ -99,7 +99,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R2–R3",
 		"preferred": ("consensus_blend", "volume_annual"),
 		"benchmarks": ("volume_annual", BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_volume_review",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r03_volume_review",
 		"description": "在活跃回调池对比 67 项量价和资金流特征，检验 09:24:54 和 09:24:57 双快照排序。",
 	},
 	"R1 首轮复现": {
@@ -107,7 +107,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R1",
 		"preferred": ("union_fast", "union_depth", "union_daily"),
 		"benchmarks": ("union_daily", R1_BENCHMARK_NAME),
-		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.research_attack_husky audit",
+		"rerun_hint": "uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r01_research audit",
 		"description": "每年独立以 100 万元空仓起步，逐年核对日线模型、盘口资金流和动态退出。",
 	},
 }

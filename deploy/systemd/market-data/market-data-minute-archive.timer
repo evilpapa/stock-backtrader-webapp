@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 15:40 启动盘后 1m 批量下载与本地解析归档
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:40:00 Asia/Shanghai
+Persistent=false
+AccuracySec=5s
+Unit=market-data-minute-archive.service
+
+[Install]
+WantedBy=timers.target

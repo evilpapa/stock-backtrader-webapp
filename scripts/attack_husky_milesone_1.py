@@ -8,15 +8,15 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_batch import AUDIT_DIR, METHOD, RATE, load_book, replay
-from scripts.attack_husky_batch_report import nights
-from scripts.attack_husky_batch_review import STRESSES, stress_picks
-from scripts.attack_husky_combine import build_portfolio, read_deep_pool
-from scripts.attack_husky_exit import load_sell_signals
+from scripts.attack_husky.r23_batch import AUDIT_DIR, METHOD, RATE, load_book, replay
+from scripts.attack_husky.r23_batch_report import nights
+from scripts.attack_husky.r23_batch_review import STRESSES, stress_picks
+from scripts.attack_husky.r21_combine import build_portfolio, read_deep_pool
+from scripts.attack_husky.r17_exit import load_sell_signals
 from scripts.attack_husky_panel import CACHE, KEY
-from scripts.attack_husky_path_review import drawdown
-from scripts.attack_husky_retention_review import verify
-from scripts.attack_husky_sell import market
+from scripts.attack_husky.r16_path_review import drawdown
+from scripts.attack_husky.r11_retention_review import verify
+from scripts.attack_husky.r05_sell import market
 from src.datahub.duckdb_frames import file_sha256, read_frame
 
 VERSION = "milesone-1"

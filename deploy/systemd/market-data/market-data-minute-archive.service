@@ -1,0 +1,17 @@
+[Unit]
+Description=盘后 1m 历史批量下载、qmt-parser 本地解析校验与 Parquet 落盘
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/data1/stock-backtrader-webapp
+Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/market_data
+ExecStart=/usr/bin/uv run --no-sync python -m scripts.sync_minute_archive
+TimeoutStartSec=45min
+Restart=on-failure
+RestartSec=5min

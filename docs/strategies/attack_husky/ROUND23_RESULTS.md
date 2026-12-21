@@ -77,10 +77,10 @@ pay20 从原分片到按门槛分批，未卖完的批次累计占用从 1,578 �
 research() {
     PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
 }
-research scripts.attack_husky_batch
-research scripts.attack_husky_batch_review
-research scripts.attack_husky_batch_report
+research scripts.attack_husky.r23_batch
+research scripts.attack_husky.r23_batch_review
+research scripts.attack_husky.r23_batch_report
 sha256sum --quiet --check data/attack_husky/r23/sha256.txt
 ```
 
-归档在 data/attack_husky/r23/。development.csv 和 choice.json 记录选择，comparison.csv 和 paired.csv 记录完整复核，fixed.csv、nights.csv、drawdowns.csv 和 runoff.csv 分别记录固定股数、逐夜、回撤及期末余仓。各方案子目录有选股、订单、成交和每日净值。订单表按买入和上下午卖出窗口汇总，卖出分片数另见汇总表。本轮给 attack_husky_exit.py 增加可传入卖出目标函数的接口，R22 清单保留当时的源码摘要，当前代码和数据以 R23 清单校验。
+归档在 data/attack_husky/r23/。development.csv 和 choice.json 记录选择，comparison.csv 和 paired.csv 记录完整复核，fixed.csv、nights.csv、drawdowns.csv 和 runoff.csv 分别记录固定股数、逐夜、回撤及期末余仓。各方案子目录有选股、订单、成交和每日净值。订单表按买入和上下午卖出窗口汇总，卖出分片数另见汇总表。本轮给 scripts/attack_husky/r17_exit.py 增加可传入卖出目标函数的接口，R22 清单保留当时的源码摘要，当前代码和数据以 R23 清单校验。

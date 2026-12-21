@@ -26,9 +26,9 @@
   },
   "deployment": {
     "version": "0.3.78",
-    "package_dir": "D:\\gjzq_qmt_new\\bigqmt_signal_trader",
-    "qmt_python_dir": "D:\\gjzq_qmt_new",
-    "strategy_dir": "D:\\gjzq_qmt_new",
+    "package_dir": "D:\\gjzqqmt_ceshi\\bigqmt_signal_trader",
+    "qmt_python_dir": "D:\\gjzqqmt_ceshi",
+    "strategy_dir": "D:\\gjzqqmt_ceshi",
     "python_version": "3.12.10",
     "rpc_revision": "20260715-execution-snapshot-v1"
   },

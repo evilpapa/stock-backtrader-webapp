@@ -9,8 +9,8 @@ import pytest
 pytest.importorskip("lightgbm")
 
 from scripts.attack_husky_execution import Lot
-from scripts.attack_husky_sell import MINUTES, MinuteBook, allocate, schedule
-from scripts.attack_husky_ten import features
+from scripts.attack_husky.r05_sell import MINUTES, MinuteBook, allocate, schedule
+from scripts.attack_husky.r07_ten import features
 
 
 def test_10am_features_and_sell_trigger_cannot_see_later_minutes():

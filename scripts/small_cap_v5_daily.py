@@ -27,9 +27,12 @@ from datetime import datetime
 import fcntl
 import hashlib
 import json
+import logging
+import os
 from pathlib import Path
 from subprocess import CalledProcessError, SubprocessError, run as run_command
 import sys
+import time
 from typing import Iterator
 
 import pandas as pd
@@ -46,6 +49,7 @@ from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.trading.replay import read_targets
 from src.trading.targets import target_weights
 from src.utils.datahub_client import DataHubClient
+from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import (
 	DEFAULT_LEDGER_PATH,
 	DEFAULT_SIM_ACCOUNT_ID,
@@ -74,9 +78,14 @@ NOTIFICATION_PHASES = {
 	"reconcile": "盘后对账",
 }
 
+DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "small_cap"
+_SERVICE_LOGGER = get_service_logger("small_cap")
+
 
 def _dump(payload: dict) -> None:
-	print(json.dumps(payload, ensure_ascii=False, indent=2, default=str), flush=True)
+	text = json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+	print(text, flush=True)
+	_SERVICE_LOGGER.info("输出报告:\n%s", text)
 
 
 def _holdings_report(ledger: PortfolioLedger, broker, strategy_id: str) -> dict:
@@ -106,7 +115,9 @@ def _notify_stage(phase: str, trade_day: str, outcome: str, exit_code: int) -> N
 		)
 	except (OSError, SubprocessError) as exc:
 		detail = exc.stderr.strip() if isinstance(exc, CalledProcessError) and exc.stderr else type(exc).__name__
-		print(f"Small Cap V5 {phase}桌面通知发送失败：{detail}", file=sys.stderr, flush=True)
+		message = f"Small Cap V5 {phase}桌面通知发送失败：{detail}"
+		_SERVICE_LOGGER.warning("%s", message)
+		print(message, file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -229,6 +240,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument("--capital", type=float, default=DEFAULT_SIM_CAPITAL, help="首次建账策略初始资金预算（默认 100 万）")
 	parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH, help="共享 SQLite 持仓账本路径")
 	parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="信号、运行快照与日志目录")
+	parser.add_argument("--log-dir", type=Path, default=None, help="服务运行日志目录（默认读取 SERVICE_LOG_DIR 或 logs/small_cap）")
 	parser.add_argument("--datahub-config", type=Path, default=DEFAULT_TRADING_CONFIG, help="执行行情 DataHub 配置")
 	parser.add_argument("--trade-date", default=None, help="目标交易日 YYYY-MM-DD（默认北京时间今日）")
 	parser.add_argument("--launch-date", default=None, help="模拟盘起点日期 YYYY-MM-DD（用于 50/50 季调起点）")
@@ -244,23 +256,65 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	return args
 
 
+def _resolve_log_dir(args: argparse.Namespace) -> Path | None:
+	if args.log_dir is not None:
+		return args.log_dir
+	env_dir = os.environ.get("SERVICE_LOG_DIR", "").strip()
+	if env_dir:
+		return Path(env_dir)
+	return DEFAULT_LOG_DIR if args.state_dir == DEFAULT_STATE_DIR else None
+
+
 def main(argv: list[str] | None = None) -> int:
 	args = parse_args(argv)
-	phase = NOTIFICATION_PHASES.get(args.command)
+	stage = args.command
+	phase = NOTIFICATION_PHASES.get(stage)
 	if args.command == "resume":
 		args.command = "execute"
 	target_day = datetime.now(SHANGHAI).date().isoformat()
-	try:
-		if args.trade_date:
-			target_day = iso_day(args.trade_date)
-		exit_code, outcome = _run_daily(args, target_day)
-	except (Exception, SystemExit):
+	started = time.monotonic()
+	with service_log_session(_resolve_log_dir(args), "small_cap", stage) as log:
+		log.info(
+			"启动阶段 %s | trade_date=%s pid=%d account=%s strategy=%s state_dir=%s enable_orders=%s",
+			stage,
+			args.trade_date or target_day,
+			os.getpid(),
+			args.account,
+			args.strategy,
+			args.state_dir,
+			bool(args.enable_orders),
+		)
+		try:
+			if args.trade_date:
+				target_day = iso_day(args.trade_date)
+			exit_code, outcome = _run_daily(args, target_day)
+		except SystemExit as exc:
+			elapsed = time.monotonic() - started
+			if exc.code not in (None, 0):
+				log.error("阶段退出 %s | trade_date=%s code=%r elapsed=%.2fs", stage, target_day, exc.code, elapsed)
+			if phase:
+				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+			raise
+		except Exception:
+			elapsed = time.monotonic() - started
+			log.exception("阶段异常 %s | trade_date=%s elapsed=%.2fs", stage, target_day, elapsed)
+			if phase:
+				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+			raise
+		elapsed = time.monotonic() - started
+		level = logging.INFO if exit_code == 0 else logging.WARNING
+		log.log(
+			level,
+			"阶段结束 %s | trade_date=%s exit_code=%d outcome=%s elapsed=%.2fs",
+			stage,
+			target_day,
+			exit_code,
+			outcome,
+			elapsed,
+		)
 		if phase:
-			_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
-		raise
-	if phase:
-		_notify_stage(phase, target_day, outcome, exit_code)
-	return exit_code
+			_notify_stage(phase, target_day, outcome, exit_code)
+		return exit_code
 
 
 def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:

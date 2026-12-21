@@ -16,7 +16,7 @@ description: 直接解析 MiniQMT / QMT 本地数据目录下的二进制 .dat �
 - Python 3.10+（结构化解析无需第三方库）。
 - 需要 DataFrame 输出时：`pip install pandas`。
 - 需要查询分红 LevelDB 时：`pip install plyvel`。
-- 本机 QMT 本地缓存默认绑定在 `/mnt/gjzq_qmt/datadir`（见项目 AGENTS.md）。
+- 本机 QMT 本地缓存默认绑定在 `/mnt/gjzqqmt_ceshi/datadir`（见项目 AGENTS.md）。
 
 ## 快速开始
 
@@ -43,7 +43,7 @@ python scripts/qmt_parser_cli.py schema 7008
 python scripts/qmt_parser_cli.py dividend-value <hex>
 
 # 从 datadir 根目录自动发现并解析
-python scripts/qmt_parser_cli.py datadir /mnt/gjzq_qmt/datadir --code 000001.SZ --tick 20250529 --min --day --holidays
+python scripts/qmt_parser_cli.py datadir /mnt/gjzqqmt_ceshi/datadir --code 000001.SZ --tick 20250529 --min --day --holidays
 ```
 
 所有命令默认输出 JSON（`ok` / `total` / `rows` 或 `error` / `detail`），加 `--table` 输出人类可读表格。
@@ -68,7 +68,7 @@ for name, value in records[0].named_values():
     print(name, value)
 
 # datadir 自动发现
-qmt = qp.QmtDataDir("/mnt/gjzq_qmt/datadir")
+qmt = qp.QmtDataDir("/mnt/gjzqqmt_ceshi/datadir")
 market, symbol = qmt.parse_security_code("000001.SZ")
 daily = qmt.parse_daily_file_to_structs(market, symbol)
 ```

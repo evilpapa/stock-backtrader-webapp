@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import pandas as pd
 
+from .exceptions import ProviderUnavailable
 from .models import DataKind, DataRequest, DataResult
 from .normalizer import Normalizer
+from .provider import Callback
 from .router import DataRouter
 from .resource_lifecycle import close_resources
 from .storage import DataRepository, MemoryCache
@@ -106,6 +110,64 @@ class MarketDataService:
         """查询 DataHub 扩展能力，保持与标准数据相同的路由/缓存流程。"""
 
         return self.get(data_kind, request, **kwargs)
+
+    def _provider_with(self, method_name: str, kind: DataKind = DataKind.REALTIME) -> Any:
+        policy = self.router.policies.get(kind)
+        candidates: list[str] = list(policy.providers) if policy else []
+        for name in self.router.providers:
+            if name not in candidates:
+                candidates.append(name)
+        for name in candidates:
+            provider = self.router.providers.get(name)
+            if provider is not None and callable(getattr(provider, method_name, None)):
+                return provider
+        raise ProviderUnavailable(f"当前 DataHub 未配置支持 {method_name} 的数据源")
+
+    def subscribe_whole_quote(self, symbols: Sequence[str], callback: Callback | None = None) -> str:
+        """经 DataHub 订阅全推实时行情（支持 SH/SZ/BJ 市场代码或股票代码）。"""
+        provider = self._provider_with("subscribe_whole_quote", DataKind.REALTIME)
+        return provider.subscribe_whole_quote(symbols, callback=callback)
+
+    def unsubscribe_quote(self, subscription_id: str) -> None:
+        """释放经 DataHub 建立的实时/全推订阅。"""
+        provider = self._provider_with("unsubscribe_quote", DataKind.REALTIME)
+        provider.unsubscribe_quote(subscription_id)
+
+    def get_whole_tick(
+        self,
+        symbols: Sequence[str],
+        *,
+        types: Sequence[str] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """经 DataHub 拉取全推 tick 原始快照（适合市场级全量兜底）。"""
+        provider = self._provider_with("get_whole_tick", DataKind.REALTIME)
+        return provider.get_whole_tick(symbols, types=types, timeout_seconds=timeout_seconds)
+
+    def download_history(
+        self,
+        symbols: Sequence[str],
+        period: str,
+        start: Any = "",
+        end: Any = "",
+        *,
+        chunk_size: int | None = None,
+        download_timeout_seconds: float | None = None,
+        data_wait_seconds: float | None = None,
+        incrementally: bool | None = None,
+    ) -> dict[str, Any]:
+        """经 DataHub 触发底层行情源批量历史数据下载（如填充 QMT 本地 DAT）。"""
+        provider = self._provider_with("download_history", DataKind.MINUTE)
+        return provider.download_history(
+            symbols,
+            period,
+            start,
+            end,
+            chunk_size=chunk_size,
+            download_timeout_seconds=download_timeout_seconds,
+            data_wait_seconds=data_wait_seconds,
+            incrementally=incrementally,
+        )
 
     def close(self) -> None:
         """Attempt every distinct close before reporting the first failure."""

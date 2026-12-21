@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.attack_husky_dynamic import (
+from scripts.attack_husky.r26_dynamic import (
     CLOCK,
     PHASES,
     adjust,
@@ -14,8 +14,8 @@ from scripts.attack_husky_dynamic import (
     mean_capacity,
     orders,
 )
-from scripts.attack_husky_exit import ExtendedMinuteBook
-from scripts.attack_husky_intraday import (
+from scripts.attack_husky.r17_exit import ExtendedMinuteBook
+from scripts.attack_husky.r26_intraday import (
     OBS,
     OPEN_FIELDS,
     clock_features,

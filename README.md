@@ -4,7 +4,7 @@ Streamlit 应用提供 A 股策略回测、持仓风险查看和策略组合账�
 
 ## 启动与验证
 
-运行应用需要 Python 3.12 或更新版本。`uv sync` 按项目锁文件安装依赖，其中 `bigqmt-adapter` 使用相邻的 `../bigqmt-adapter` 源码目录。
+运行应用需要 Python 3.12 或更新版本。`uv sync` 按项目锁文件安装依赖，其中 `bigqmt-adapter` 使用相邻的 `../bigqmt-adapter` 源码目录，并以 `bigqmt-adapter` 声明 Valkey 传输依赖，锁文件里保留 `valkey` 客户端。
 
 ```bash
 uv sync

@@ -7,13 +7,13 @@
 ## 依据与复现边界
 
 - **stated**　`readme.md` 记录原作者 11 月 19 日原话“高开特征点上午加速卖出，反弹特征点正常 VWAP 退出，每天 10 点根据前半小时特征判断后续卖出路径”，并提示“强势连板单独测试是否延长一天”。用户本轮补充三笔近期操作线索：国光电器 `002045.SZ`（2026-12-15 落入 `u2`、09:24:57 跌 −3.46% / 9.50 元、量比 9.54、买盘不平衡 +0.119，09:25 跳涨 +4.00% 至 **9.88 元**，12-16 一字涨停 11.13 元延持未卖、12-17 涨停价 12.24 元卖出 +23.89%）；电科网安 `002268.SZ`（12-16 深低开 −5.32% 收 23.65）与三未信安 `688489.SH`（12-16 `u3` 池收 43.31）因本地行情止于 12-16，不进入历史训练与回测。
-- **inferred**　与 `pi` 副手联合诊断定位三项结构性事实：① 现行 `attack_husky_sell.py` L32–37 的 10:00 分流符号与实证相反（弱势破均价组午后反抽 `+12.12bp`，高开冲高组午后回落 `−14.93bp`）；② 全段 379 笔 T+1 14:50 封死涨停的持仓，在 2021–2026 连续 6 年均产生正向 T+2 溢价（T+2 开盘均值 `+2.06%`，上午 `+2.65%`；其中 87 笔连板股 T+3 开盘 `+3.58%`），而现行 `take` 规则在触及 +9%/+18% 后强平；③ `attack_husky_path.py` L134 将训练限价封顶于 `indicative × 1.03`，截断了 72,356 笔深低开中的 9,191 笔（12.8%），且 `pi` 无截断重放证实 `drift 0–2%` 为连续 6 年全正甜区（均值 `+0.64% / +0.51%`），`drift > 3%` 为 2022–2026 连续 5 年中位数 `−1.06%` 的透支彩票区。
+- **inferred**　与 `pi` 副手联合诊断定位三项结构性事实：① 现行 `r05_sell.py` L32–37 的 10:00 分流符号与实证相反（弱势破均价组午后反抽 `+12.12bp`，高开冲高组午后回落 `−14.93bp`）；② 全段 379 笔 T+1 14:50 封死涨停的持仓，在 2021–2026 连续 6 年均产生正向 T+2 溢价（T+2 开盘均值 `+2.06%`，上午 `+2.65%`；其中 87 笔连板股 T+3 开盘 `+3.58%`），而现行 `take` 规则在触及 +9%/+18% 后强平；③ `r12_path.py` L134 将训练限价封顶于 `indicative × 1.03`，截断了 72,356 笔深低开中的 9,191 笔（12.8%），且 `pi` 无截断重放证实 `drift 0–2%` 为连续 6 年全正甜区（均值 `+0.64% / +0.51%`），`drift > 3%` 为 2022–2026 连续 5 年中位数 `−1.06%` 的透支彩票区。
 - **proposed**　详见预登记计划 [ROUND17_PLAN.md](ROUND17_PLAN.md)。先固定 E0 买单做 R17–18 卖出消融，再做 R19–20 深低开独立模型与甜区限价对照，最后在 R21 融合并由 `pi` 副手独立终审。
 - **unknown**　2021-01 至 2026-12-16 全部历史区间已在 R1–R21 多轮查看，缺少独立未见新交易日与真实柜台延迟/排队撮合证据；尾盘 14:51–15:00 未纳入分钟网格。
 
 ## R17–R18　次日卖出模型（固定 E0 买单）
 
-在 [attack_husky_exit.py](../../../scripts/attack_husky_exit.py) 中提取全部候选在 T+2 与 T+3 的 66,880 个股日完整 229 分钟网格（100% 完备，无缺失），构建 `ExtendedMinuteBook` 统一管理 T+1/T+2/T+3 同股跨批共享 1% 分钟容量（彻底杜绝不同卖法混用导致的负成交/幻影股）。卖出侧 10:00 LightGBM 模型融合 T0 买入特征 + T+1 09:31–10:00 分钟特征 + T+1 10:00 组合广度，严格逐年扩张训练（`max(train.date) < min(pred.date)`），2022–2026 五年样本外预测 `pm_vs_am` 秩 IC 全部为正，依次为 `+0.0612, +0.0481, +0.1187, +0.0935, +0.0759`（均值 `+0.0795`）；2021 年无历史训练年，按规则回退。
+在 [r17_exit.py](../../../scripts/attack_husky/r17_exit.py) 中提取全部候选在 T+2 与 T+3 的 66,880 个股日完整 229 分钟网格（100% 完备，无缺失），构建 `ExtendedMinuteBook` 统一管理 T+1/T+2/T+3 同股跨批共享 1% 分钟容量（彻底杜绝不同卖法混用导致的负成交/幻影股）。卖出侧 10:00 LightGBM 模型融合 T0 买入特征 + T+1 09:31–10:00 分钟特征 + T+1 10:00 组合广度，严格逐年扩张训练（`max(train.date) < min(pred.date)`），2022–2026 五年样本外预测 `pm_vs_am` 秩 IC 全部为正，依次为 `+0.0612, +0.0481, +0.1187, +0.0935, +0.0759`（均值 `+0.0795`）；2021 年无历史训练年，按规则回退。
 
 | 卖出方案 | 核心改动 | DEV 年化 | DEV 回撤 | DEV 夏普 | 全段年化 | 全段回撤 | 全段夏普 | 期末净值 | 全段 t 值 | 95% 块抽样 CI (bp) | 2026-12 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
@@ -32,7 +32,7 @@
 
 ## R19–R20　深低开独立模型与甜区限价
 
-在 [attack_husky_deep.py](../../../scripts/attack_husky_deep.py) 中取消 `indicative × 1.03` 训练截断，仅在 `gap < −3%` 独立子池上构造 25 项深低开专属特征（含 16 项深低开池内截面分位与跌停撬板/买压交互），以 5 年滚动（`end_date < year`）训练 7 个独立 LightGBM 模型，并补齐 23,884 个深低开候选 T+1/T+2/T+3 分钟网格。
+在 [r19_deep.py](../../../scripts/attack_husky/r19_deep.py) 中取消 `indicative × 1.03` 训练截断，仅在 `gap < −3%` 独立子池上构造 25 项深低开专属特征（含 16 项深低开池内截面分位与跌停撬板/买压交互），以 5 年滚动（`end_date < year`）训练 7 个独立 LightGBM 模型，并补齐 23,884 个深低开候选 T+1/T+2/T+3 分钟网格。
 
 - **跳涨透支识别能力显著**：独立模型预测 `drift > 3%` 透支陷阱的样本外 AUC 在 2021–2026 及 12 月依次为 `0.796, 0.887, 0.864, 0.854, 0.878, 0.854, 0.888`（提前 3 秒 cutoff 54 仍保持 `0.769–0.841`）；预测 `drift` 秩 IC 达 `0.611–0.752`。
 - **2026 年与 12 月秩 IC 反超旧混合模型**：独立 `deep_ret` 在 2021–2025 因训练样本量为混合池的 1/16，秩 IC 略低于全市场 `payoff`；但在 2026 年 54 秒（`+0.0214` vs 旧模型 `−0.0072`）与 2026-12（`+0.0636` vs `+0.0331`）明显反超，因此采用“独立模型 + 广域 `payoff`”等权集成。
@@ -41,7 +41,7 @@
 
 ## R21　融合对照、压力测试与回撤归因
 
-在 [attack_husky_combine.py](../../../scripts/attack_husky_combine.py) 与 [attack_husky_r17_audit.py](../../../scripts/attack_husky_r17_audit.py) 中锁定 6 个代表性方案（已证伪放弃的探索：`K=3/4` 缩容、`lu_payoff` 混入核心排序、核心池与 `payoff` 线性混合）。所有 6 个方案均通过 `reconcile()`、`verify()` 现金/预算/成交独立复核及零负成交断言，期末未平仓 `inventory = 0`。
+在 [r21_combine.py](../../../scripts/attack_husky/r21_combine.py) 与 [r22_audit.py](../../../scripts/attack_husky/r22_audit.py) 中锁定 6 个代表性方案（已证伪放弃的探索：`K=3/4` 缩容、`lu_payoff` 混入核心排序、核心池与 `payoff` 线性混合）。所有 6 个方案均通过 `reconcile()`、`verify()` 现金/预算/成交独立复核及零负成交断言，期末未平仓 `inventory = 0`。
 
 ### 全段主指标与分年度表现（2021-01 至 2026-11 连续复投）
 
@@ -113,22 +113,22 @@
 
 ```bash
 run_husky() {
-    local module="scripts.attack_husky_$1"
+    local module="scripts.attack_husky.$1"
     shift
     uv run --no-sync --with lightgbm==4.6.0 python -m "$module" "$@"
 }
-run_husky exit bars
-run_husky exit train
-run_husky exit dev
-run_husky exit full
-run_husky deep train
-run_husky deep fit
-run_husky deep score
-run_husky deep bars
-run_husky combine deep_dev --exit ml_sell_t2late
-run_husky combine r21_dev
-run_husky combine r21_full
-run_husky r17_audit
+run_husky r17_exit bars
+run_husky r17_exit train
+run_husky r17_exit dev
+run_husky r17_exit full
+run_husky r19_deep train
+run_husky r19_deep fit
+run_husky r19_deep score
+run_husky r19_deep bars
+run_husky r21_combine deep_dev --exit ml_sell_t2late
+run_husky r21_combine r21_dev
+run_husky r21_combine r21_full
+run_husky r22_audit
 ```
 
 交付目录：`data/attack_husky/exit/`（T+2/T+3 分钟网格、10:00 扩张卖出模型及对照）、`data/attack_husky/deep/`（深低开无截断训练集、7 头独立模型及披露案例排名）、`data/attack_husky/r17_combine/`（`comparison.csv`、`drawdowns.csv`、`paired.csv`、`comparison.png`、`sha256.txt` 及各候选逐笔订单与净值账）。

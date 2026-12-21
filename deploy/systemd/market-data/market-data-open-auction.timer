@@ -1,0 +1,11 @@
+[Unit]
+Description=交易日北京时间 09:14 启动全市场集合竞价全推录制
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 09:14:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1s
+Unit=market-data-open-auction.service
+
+[Install]
+WantedBy=timers.target
