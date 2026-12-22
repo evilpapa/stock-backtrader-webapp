@@ -58,6 +58,9 @@ def test_reconcile_timer_refreshes_simulation_and_skips_closed_days(monkeypatch,
 	assert "OnCalendar=*-*-* 16:00:00 Asia/Shanghai" in timer
 	assert "Unit=small-cap-v5-reconcile.service" in timer
 	service = (units / "small-cap-v5-reconcile.service").read_text().splitlines()
+	assert "After=network-online.target market-data-minute-archive.service" in service
+	husky = (units.parent / "attack-husky/attack-husky-reconcile.service").read_text().splitlines()
+	assert "After=network-online.target market-data-minute-archive.service small-cap-v5-reconcile.service" in husky
 	[command] = [line.removeprefix("ExecStart=") for line in service if line.startswith("ExecStart=")]
 	_, script, *argv = shlex.split(command)
 	assert Path(script).name == "small_cap_v5_daily.py"
@@ -70,6 +73,40 @@ def test_reconcile_timer_refreshes_simulation_and_skips_closed_days(monkeypatch,
 	                   "--trade-date", "2026-12-12"]) == 0
 	assert json.loads(capsys.readouterr().out)["status"] == "non_trading_day"
 	assert not (tmp_path / "daily_nav_log.csv").exists()
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_reconcile_connection_timeout(monkeypatch, tmp_path, desktop_notifications, failures):
+	attempts = []
+	waits = []
+
+	def connect(**kwargs):
+		assert not kwargs["enable_orders"]
+		attempts.append(kwargs)
+		if len(attempts) <= failures:
+			raise TimeoutError("ping")
+		ledger = PortfolioLedger(kwargs["ledger_path"])
+		broker = QmtTradingProvider("test", trader=FakeTrader(), enable_orders=False)
+		return ledger, broker, None, ExecutionEngine(ledger, broker, STRATEGY_ID)
+
+	monkeypatch.setattr(daily, "create_v5_trading_context", connect)
+	monkeypatch.setattr(daily.time, "sleep", waits.append)
+	argv = ["reconcile", "--account", "test", "--capital", "10000", "--trade-date", "2026-12-22",
+	        "--skip-calendar-check", "--ledger", str(tmp_path / "ledger.sqlite"), "--state-dir", str(tmp_path)]
+	nav = tmp_path / "daily_nav_log.csv"
+	if failures == 1:
+		assert daily.main(argv) == 0
+		assert len(attempts) == 2 and waits == [10]
+		assert pd.read_csv(nav)["trade_date"].tolist() == ["2026-12-22"]
+		outcome = "对账完成，净值已归档"
+	else:
+		with pytest.raises(TimeoutError, match="ping"):
+			daily.main(argv)
+		assert len(attempts) == 3 and waits == [10, 20]
+		assert not nav.exists()
+		outcome = "对账超时，详情见日志"
+	[notice] = desktop_notifications
+	assert notice[-8:-6] == ["Small Cap V5 · 盘后对账", f"2026-12-22  {outcome}"]
 
 
 @pytest.mark.parametrize(

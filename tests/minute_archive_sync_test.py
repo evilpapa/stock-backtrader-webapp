@@ -218,6 +218,7 @@ def test_sync_minute_archive_parses_dat_repairs_missing_and_publishes_parquet(tm
         output_dir=output_dir,
         max_repair_rounds=1,
         repair_wait_seconds=0.0,
+        inter_chunk_sleep=0.0,
     )
     assert summary["status"] == "published"
     assert summary["active_symbols"] == 3
@@ -225,6 +226,10 @@ def test_sync_minute_archive_parses_dat_repairs_missing_and_publishes_parquet(tm
     assert summary["rows"] == 3 * 241
     assert summary["repaired_via_dat"] == 1
     assert summary["repaired_via_rpc"] == 1
+    # 已有完整 1d/1m 的 000001.SZ 与停牌的 000002.SZ 不得被重复触发批量下载
+    downloaded_1m_codes = {code for period, codes in api.download_calls if period == "1m" for code in codes}
+    assert downloaded_1m_codes == {"600000.SH", "920001.BJ"}
+    assert not [codes for period, codes in api.download_calls if period == "1d"]
 
     target = partition_path(output_dir, day)
     assert target.is_file()
@@ -246,3 +251,109 @@ def test_sync_minute_archive_parses_dat_repairs_missing_and_publishes_parquet(tm
     # 幂等跳过
     again = sync_minute_archive_day(service, day, datadir=datadir, output_dir=output_dir)
     assert again["status"] == "skipped"
+
+
+def test_sync_minute_archive_cli_disables_bigqmt_local_cache(monkeypatch, tmp_path):
+    import os
+    from scripts import sync_minute_archive
+
+    monkeypatch.delenv("BIGQMT_LOCAL_CACHE_ENABLED", raising=False)
+    observed: dict[str, object] = {}
+
+    class _DummyService:
+        def close(self):
+            return None
+
+    def _fake_create_service(config_path=None):
+        observed["cache_env"] = os.environ.get("BIGQMT_LOCAL_CACHE_ENABLED")
+        return _DummyService()
+
+    def _fake_sync(service, target_day, **kwargs):
+        observed["chunk_size"] = kwargs["download_chunk_size"]
+        return {"status": "skipped", "reason": "test"}
+
+    monkeypatch.setattr(sync_minute_archive, "create_service", _fake_create_service)
+    monkeypatch.setattr(sync_minute_archive, "sync_minute_archive_day", _fake_sync)
+    monkeypatch.setattr(sync_minute_archive, "DEFAULT_LOCK_PATH", tmp_path / "archive.lock")
+    monkeypatch.setenv("SERVICE_LOG_DIR", str(tmp_path / "logs"))
+
+    rc = sync_minute_archive.main(["--date", "2026-12-21", "--skip-calendar-check"])
+    assert rc == 0
+    assert observed["cache_env"] == "0"
+    assert observed["chunk_size"] == 50
+
+
+def test_fetch_daily_reference_confirms_suspended_and_unlisted_zero_trade_via_tick():
+    from src.utils.qmt_minute_archive import fetch_daily_reference_via_rpc
+
+    day = date(2026, 12, 22)
+
+    class _FakeTickApi:
+        def get_market_data_ex(self, field_list, stock_list, period, start_time="", end_time="", **kwargs):
+            # 绝不能传入 fill_data=True，避免未上市标的返回 0 值 OHLC 触发校验报错
+            assert kwargs.get("fill_data") is False
+            return {}
+
+        def get_full_tick(self, targets, **kwargs):
+            return {
+                "301073.SZ": {"lastPrice": 17.09, "open": 0.0, "volume": 0, "amount": 0.0},
+                "301639.SZ": {"lastPrice": 28.08, "open": 28.08, "volume": 0, "amount": 0.0},
+                # 有成交但缺日线的标的不得被误判为零成交停牌
+                "600001.SH": {"lastPrice": 10.0, "open": 10.0, "volume": 100, "amount": 100000.0},
+            }
+
+    provider = XtQuantProvider(xtdata_client=_FakeTickApi())
+    router = DataRouter({"xtquant": provider}, {"daily": RoutePolicy(("xtquant",), retries=0)})
+    svc = MarketDataService(router)
+
+    df = fetch_daily_reference_via_rpc(
+        svc,
+        day,
+        ["301073.SZ", "301639.SZ", "600001.SH"],
+        download=False,
+        confirm_zero_trade_via_tick=True,
+    )
+    assert set(df["ts_code"]) == {"301073.SZ", "301639.SZ"}
+    assert (df["vol"] == 0.0).all()
+    assert (df["amount"] == 0.0).all()
+
+
+def test_validate_day_minutes_tolerates_bj_odd_lot_amount_delta_but_rejects_large_gap():
+    from src.utils.qmt_minute_archive import validate_day_minutes
+
+    day = date(2026, 12, 22)
+    slots = sorted(REGULAR_MINUTES)
+    rows = []
+    for idx, slot in enumerate(slots):
+        dt = datetime.combine(day, time(slot // 60, slot % 60), SHANGHAI)
+        rows.append(
+            {
+                "ts_code": "920269.BJ",
+                "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                "close": 26.5,
+                "open": 26.5,
+                "high": 26.5,
+                "low": 26.5,
+                "vol": 500.0,
+                "amount": 13250.0,
+            }
+        )
+    minutes = pd.DataFrame(rows, columns=SCHEMA.names)
+    total_vol = 500.0 * len(slots)
+    total_amt = 13250.0 * len(slots)
+
+    # 北交所零股尾差 ~0.18%（且 241 根/OHLC/vol 全一致）应通过校验
+    daily_ok = pd.DataFrame(
+        [{"ts_code": "920269.BJ", "open": 26.5, "high": 26.5, "low": 26.5, "close": 26.5, "vol": total_vol, "amount": total_amt * 1.0018}]
+    )
+    clean, issues, _ = validate_day_minutes(["920269.BJ"], daily_ok, minutes, day)
+    assert not issues
+    assert len(clean) == 241
+
+    # 明显异常的 2% 成交额偏差仍必须拦截
+    daily_bad = pd.DataFrame(
+        [{"ts_code": "920269.BJ", "open": 26.5, "high": 26.5, "low": 26.5, "close": 26.5, "vol": total_vol, "amount": total_amt * 1.02}]
+    )
+    _, bad_issues, _ = validate_day_minutes(["920269.BJ"], daily_bad, minutes, day)
+    assert "920269.BJ" in bad_issues
+    assert "amount" in bad_issues["920269.BJ"]

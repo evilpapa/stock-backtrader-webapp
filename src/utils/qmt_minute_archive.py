@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 import json
 import logging
@@ -201,30 +202,45 @@ def read_symbol_daily_from_datadir(datadir: qp.QmtDataDir, symbol: str, day: dat
     }
 
 
-def parse_minutes_from_datadir(datadir: Path, symbols: Sequence[str], day: date) -> pd.DataFrame:
+def parse_minutes_from_datadir(datadir: Path, symbols: Sequence[str], day: date, *, max_workers: int = 16) -> pd.DataFrame:
     """批量从本地 QMT datadir 解析指定交易日 1 分钟 K 线。"""
     if not datadir.is_dir():
         return pd.DataFrame(columns=SCHEMA.names)
     qmt_dir = qp.QmtDataDir(str(datadir))
+    symbol_list = list(symbols)
     rows: list[dict[str, Any]] = []
-    for symbol in symbols:
-        rows.extend(read_symbol_minutes_from_datadir(qmt_dir, symbol, day))
+    workers = min(max(1, int(max_workers)), len(symbol_list)) if symbol_list else 1
+    if workers > 1 and len(symbol_list) > 16:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for item_rows in pool.map(lambda sym: read_symbol_minutes_from_datadir(qmt_dir, sym, day), symbol_list):
+                rows.extend(item_rows)
+    else:
+        for symbol in symbol_list:
+            rows.extend(read_symbol_minutes_from_datadir(qmt_dir, symbol, day))
     if not rows:
         return pd.DataFrame(columns=SCHEMA.names)
     return pd.DataFrame(rows, columns=SCHEMA.names)
 
 
-def parse_daily_from_datadir(datadir: Path, symbols: Sequence[str], day: date) -> pd.DataFrame:
+def parse_daily_from_datadir(datadir: Path, symbols: Sequence[str], day: date, *, max_workers: int = 16) -> pd.DataFrame:
     """批量从本地 QMT datadir 解析指定交易日日线参考。"""
     cols = ["ts_code", *VALUE_FIELDS]
     if not datadir.is_dir():
         return pd.DataFrame(columns=cols)
     qmt_dir = qp.QmtDataDir(str(datadir))
+    symbol_list = list(symbols)
     rows: list[dict[str, Any]] = []
-    for symbol in symbols:
-        record = read_symbol_daily_from_datadir(qmt_dir, symbol, day)
-        if record is not None:
-            rows.append(record)
+    workers = min(max(1, int(max_workers)), len(symbol_list)) if symbol_list else 1
+    if workers > 1 and len(symbol_list) > 16:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for record in pool.map(lambda sym: read_symbol_daily_from_datadir(qmt_dir, sym, day), symbol_list):
+                if record is not None:
+                    rows.append(record)
+    else:
+        for symbol in symbol_list:
+            record = read_symbol_daily_from_datadir(qmt_dir, symbol, day)
+            if record is not None:
+                rows.append(record)
     if not rows:
         return pd.DataFrame(columns=cols)
     return pd.DataFrame(rows, columns=cols).drop_duplicates("ts_code", keep="last")
@@ -269,8 +285,9 @@ def fetch_daily_reference_via_rpc(
     *,
     batch_size: int = 100,
     download: bool = True,
+    confirm_zero_trade_via_tick: bool | None = None,
 ) -> pd.DataFrame:
-    """经 DataHub RPC 拉取缺失日线参考（用于本地 86400/*.DAT 尚未覆盖的标的）。"""
+    """经 DataHub RPC 拉取缺失日线参考（不启用 fill_data 伪造 0 值 OHLC；当日缺失标的用全推快照确认零成交停牌/待上市）。"""
     cols = ["ts_code", *VALUE_FIELDS]
     if not symbols:
         return pd.DataFrame(columns=cols)
@@ -283,7 +300,7 @@ def fetch_daily_reference_via_rpc(
             end=tag,
             frequency="1d",
             adjust="none",
-            options={"download": download, "fill_data": True},
+            options={"download": download, "fill_data": False},
         )
         df = service.get_daily(req, use_cache=False)
         if df is None or df.empty:
@@ -305,9 +322,40 @@ def fetch_daily_reference_via_rpc(
                 }
             )
         )
-    if not frames:
-        return pd.DataFrame(columns=cols)
-    return pd.concat(frames, ignore_index=True).drop_duplicates("ts_code", keep="last")
+    resolved = pd.concat(frames, ignore_index=True).drop_duplicates("ts_code", keep="last") if frames else pd.DataFrame(columns=cols)
+    remaining = sorted(set(symbols) - set(resolved["ts_code"]))
+    use_tick = (day == datetime.now(SHANGHAI).date()) if confirm_zero_trade_via_tick is None else bool(confirm_zero_trade_via_tick)
+    if remaining and use_tick and callable(getattr(service, "get_whole_tick", None)):
+        ticks = service.get_whole_tick(remaining) or {}
+        zero_rows: list[dict[str, Any]] = []
+        for symbol in remaining:
+            quote = ticks.get(symbol)
+            if not isinstance(quote, dict):
+                continue
+            vol = quote.get("volume")
+            amt = quote.get("amount")
+            ref_price = float(quote.get("lastPrice") or quote.get("lastClose") or 0.0)
+            if vol is not None and amt is not None and float(vol) == 0.0 and float(amt) == 0.0 and ref_price > 0.0:
+                zero_rows.append(
+                    {
+                        "ts_code": symbol,
+                        "open": ref_price,
+                        "high": ref_price,
+                        "low": ref_price,
+                        "close": ref_price,
+                        "vol": 0.0,
+                        "amount": 0.0,
+                    }
+                )
+        if zero_rows:
+            zero_frame = pd.DataFrame(zero_rows, columns=cols)
+            if resolved.empty:
+                resolved = zero_frame.drop_duplicates("ts_code", keep="last")
+            else:
+                resolved = pd.concat([resolved, zero_frame], ignore_index=True).drop_duplicates(
+                    "ts_code", keep="last"
+                )
+    return resolved
 
 
 def fetch_minutes_via_rpc(
@@ -452,7 +500,10 @@ def validate_day_minutes(
         columns=PRICE_FIELDS,
     )
     vol_tol = traded["vol"].mul(0.0005).clip(lower=100.0)
-    amt_tol = traded["amount"].mul(0.0005).clip(lower=300.0)
+    is_bj = traded.index.to_series().str.endswith(".BJ")
+    rel_amt_tol = pd.Series(np.where(is_bj, 0.005, 0.001), index=traded.index)
+    lot_amt_floor = traded["high"].mul(np.where(is_bj, 200.0, 100.0)).clip(lower=np.where(is_bj, 1000.0, 500.0))
+    amt_tol = traded["amount"].mul(rel_amt_tol).clip(lower=lot_amt_floor)
     fields_ok["vol"] = (turnover["vol"] - traded["vol"]).abs().le(vol_tol)
     fields_ok["amount"] = (turnover["amount"] - traded["amount"]).abs().le(amt_tol)
     for symbol in fields_ok.index[~fields_ok.all(axis=1) & ~missing_slots]:
@@ -513,6 +564,47 @@ def _merge_by_symbol(base: pd.DataFrame, replacement: pd.DataFrame, replaced_sym
     return pd.concat([kept[columns], replacement[columns]], ignore_index=True)
 
 
+def _download_in_chunks(
+    service: Any,
+    symbols: Sequence[str],
+    *,
+    period: str,
+    start: str,
+    end: str,
+    chunk_size: int,
+    inter_chunk_sleep: float,
+    logger: logging.Logger,
+    stage: str,
+) -> None:
+    total = len(symbols)
+    if total == 0:
+        return
+    chunks = list(_batched(list(symbols), chunk_size))
+    done = 0
+    for idx, chunk in enumerate(chunks, 1):
+        service.download_history(
+            chunk,
+            period=period,
+            start=start,
+            end=end,
+            chunk_size=chunk_size,
+            incrementally=False,
+        )
+        done += len(chunk)
+        if idx == 1 or idx % 10 == 0 or idx == len(chunks):
+            logger.info(
+                "批量下载进度 | stage=%s period=%s done=%d/%d chunks=%d/%d",
+                stage,
+                period,
+                done,
+                total,
+                idx,
+                len(chunks),
+            )
+        if inter_chunk_sleep > 0 and idx < len(chunks):
+            time_mod.sleep(inter_chunk_sleep)
+
+
 def sync_minute_archive_day(
     service: Any,
     day: date,
@@ -520,13 +612,14 @@ def sync_minute_archive_day(
     datadir: Path = DEFAULT_QMT_DATADIR,
     output_dir: Path = DEFAULT_MINUTE_OUTPUT_DIR,
     universe: Sequence[str] | None = None,
-    download_chunk_size: int = 300,
+    download_chunk_size: int = 50,
     max_repair_rounds: int = 2,
     repair_wait_seconds: float = 1.5,
+    inter_chunk_sleep: float = 0.05,
     overwrite: bool = False,
     log: logging.Logger | None = None,
 ) -> dict[str, Any]:
-    """执行单交易日 1m 数据完整闭环：批量下载 -> qmt-parser 解析 -> 校验 -> 自动补下/兜底 -> 原子落盘。"""
+    """执行单交易日 1m 数据完整闭环：本地预检 -> 差量批量下载 -> qmt-parser 解析 -> 校验 -> 自动补下/兜底 -> 原子落盘。"""
     logger = log or LOGGER
     target = partition_path(output_dir, day)
     if not overwrite and is_valid_published_parquet(target, day):
@@ -538,29 +631,78 @@ def sync_minute_archive_day(
     tag = day.strftime("%Y%m%d")
     min_start, min_end = f"{tag}093000", f"{tag}160000"
 
-    # 1. 通过 bigqmt-adapter 批量触发 1d 和 1m 服务端下载
-    for period, start, end in (("1d", tag, tag), ("1m", min_start, min_end)):
-        for chunk in _batched(symbols, download_chunk_size):
-            service.download_history(
-                chunk,
-                period=period,
-                start=start,
-                end=end,
-                chunk_size=download_chunk_size,
-                incrementally=False,
-            )
-    logger.info("批量下载触发完成 | day=%s symbols=%d", day, len(symbols))
-
-    # 2. 通过 qmt-parser 解析本地 datadir 中的 1d 参考和 1m 分钟线
+    # 1. 本地 1d 预检：已落地 86400/*.DAT 的标的跳过重复下载，仅对缺失标的触发 1d 批量下载
     daily_ref = parse_daily_from_datadir(datadir, symbols, day)
     missing_daily = sorted(set(symbols) - set(daily_ref["ts_code"]))
+    logger.info(
+        "1d 本地预检完成 | day=%s total=%d cached=%d missing=%d",
+        day,
+        len(symbols),
+        len(symbols) - len(missing_daily),
+        len(missing_daily),
+    )
     if missing_daily:
-        rpc_daily = fetch_daily_reference_via_rpc(service, day, missing_daily, download=True)
-        daily_ref = _merge_by_symbol(daily_ref, rpc_daily, set(missing_daily), ["ts_code", *VALUE_FIELDS])
-    minutes = parse_minutes_from_datadir(datadir, symbols, day)
+        _download_in_chunks(
+            service,
+            missing_daily,
+            period="1d",
+            start=tag,
+            end=tag,
+            chunk_size=download_chunk_size,
+            inter_chunk_sleep=inter_chunk_sleep,
+            logger=logger,
+            stage="initial",
+        )
+        if repair_wait_seconds > 0:
+            time_mod.sleep(repair_wait_seconds)
+        downloaded_daily = parse_daily_from_datadir(datadir, missing_daily, day)
+        daily_ref = _merge_by_symbol(daily_ref, downloaded_daily, set(missing_daily), ["ts_code", *VALUE_FIELDS])
+        still_missing_daily = sorted(set(symbols) - set(daily_ref["ts_code"]))
+        if still_missing_daily:
+            rpc_daily = fetch_daily_reference_via_rpc(service, day, still_missing_daily, download=True)
+            daily_ref = _merge_by_symbol(daily_ref, rpc_daily, set(still_missing_daily), ["ts_code", *VALUE_FIELDS])
+
+    # 2. 本地 1m 预检：跳过零成交/停牌及已完整通过校验的标的，仅差量触发 1m 批量下载（支持断点续传）
+    traded_symbols = sorted(
+        daily_ref.loc[daily_ref["vol"].gt(0) & daily_ref["amount"].gt(0), "ts_code"].astype(str).unique()
+    )
+    minutes = parse_minutes_from_datadir(datadir, traded_symbols, day)
+    validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
+    need_1m = [s for s in sorted(issues) if issues.get(s) != "缺少日线参考"]
+    logger.info(
+        "1m 本地预检完成 | day=%s traded=%d valid=%d need_download=%d inactive=%d",
+        day,
+        len(traded_symbols),
+        int(validated["ts_code"].nunique()) if not validated.empty else 0,
+        len(need_1m),
+        len(inactive),
+    )
+    if need_1m:
+        _download_in_chunks(
+            service,
+            need_1m,
+            period="1m",
+            start=min_start,
+            end=min_end,
+            chunk_size=download_chunk_size,
+            inter_chunk_sleep=inter_chunk_sleep,
+            logger=logger,
+            stage="initial",
+        )
+        if repair_wait_seconds > 0:
+            time_mod.sleep(repair_wait_seconds)
+        downloaded_minutes = parse_minutes_from_datadir(datadir, need_1m, day)
+        minutes = _merge_by_symbol(minutes, downloaded_minutes, set(need_1m), SCHEMA.names)
+        validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
+    logger.info(
+        "首轮下载校验完成 | day=%s valid=%d issues=%d inactive=%d",
+        day,
+        int(validated["ts_code"].nunique()) if not validated.empty else 0,
+        len(issues),
+        len(inactive),
+    )
 
     # 3. 逐只校验，并对缺失或异常标的自动通过 bigqmt-adapter 补下载 + 重解析
-    validated, issues, inactive = validate_day_minutes(symbols, daily_ref, minutes, day)
     repaired_via_dat = 0
     repaired_via_rpc = 0
 
@@ -577,8 +719,17 @@ def sync_minute_archive_day(
         )
         need_daily = [s for s in bad_symbols if issues.get(s) == "缺少日线参考"]
         if need_daily:
-            for chunk in _batched(need_daily, download_chunk_size):
-                service.download_history(chunk, period="1d", start=tag, end=tag, incrementally=False)
+            _download_in_chunks(
+                service,
+                need_daily,
+                period="1d",
+                start=tag,
+                end=tag,
+                chunk_size=download_chunk_size,
+                inter_chunk_sleep=inter_chunk_sleep,
+                logger=logger,
+                stage=f"repair_{round_idx}",
+            )
             local_daily = parse_daily_from_datadir(datadir, need_daily, day)
             daily_ref = _merge_by_symbol(daily_ref, local_daily, set(need_daily), ["ts_code", *VALUE_FIELDS])
             still_no_daily = sorted(set(need_daily) - set(daily_ref["ts_code"]))
@@ -586,8 +737,17 @@ def sync_minute_archive_day(
                 rpc_daily = fetch_daily_reference_via_rpc(service, day, still_no_daily, download=True)
                 daily_ref = _merge_by_symbol(daily_ref, rpc_daily, set(still_no_daily), ["ts_code", *VALUE_FIELDS])
 
-        for chunk in _batched(bad_symbols, download_chunk_size):
-            service.download_history(chunk, period="1m", start=min_start, end=min_end, incrementally=False)
+        _download_in_chunks(
+            service,
+            bad_symbols,
+            period="1m",
+            start=min_start,
+            end=min_end,
+            chunk_size=download_chunk_size,
+            inter_chunk_sleep=inter_chunk_sleep,
+            logger=logger,
+            stage=f"repair_{round_idx}",
+        )
         if repair_wait_seconds > 0:
             time_mod.sleep(repair_wait_seconds)
 

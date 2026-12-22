@@ -1,6 +1,7 @@
 [Unit]
 Description=Small Cap V5 (V5_Blend50_QE) 模拟盘盘后对账与净值归档
-After=network-online.target
+# 与盘后分钟归档共用 QMT RPC 队列，只等待正在运行的归档。
+After=network-online.target market-data-minute-archive.service
 Wants=network-online.target
 
 [Service]

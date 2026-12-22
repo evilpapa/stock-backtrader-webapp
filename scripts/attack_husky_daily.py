@@ -102,7 +102,7 @@ from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, StreamingAuctio
 from src.utils.commission import ChinaStockCommission
 from src.utils.datahub_client import DataHubClient
 from src.utils.logs import get_service_logger, service_log_session
-from src.utils.small_cap_live import resolve_exchange_trade_dates, run_v5_live_quotes
+from src.utils.small_cap_live import open_daily_trading_context, resolve_exchange_trade_dates, run_v5_live_quotes
 
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "attack_husky"
 _SERVICE_LOGGER = get_service_logger("attack_husky")
@@ -1135,11 +1135,14 @@ def main(argv: list[str] | None = None) -> int:
 				if phase:
 					_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
 			raise
-		except Exception:
+		except Exception as exc:
 			elapsed = time_mod.monotonic() - started
 			log.exception("阶段异常 %s | trade_date=%s elapsed=%.2fs", args.command, target_day, elapsed)
 			if phase:
-				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+				message = "运行失败，详情见日志"
+				if args.command == "reconcile" and isinstance(exc, TimeoutError):
+					message = "对账超时，详情见日志"
+				_notify_stage(phase, target_day, message, 1)
 			raise
 		elapsed = time_mod.monotonic() - started
 		log.info(
@@ -1277,12 +1280,15 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				_dump({"command": args.command, "status": "non_trading_day", "trade_date": trade_day})
 				return 0, "非交易日，已跳过"
 
-		ledger, broker, service, engine = create_attack_husky_trading_context(
+		ledger, broker, service, engine = open_daily_trading_context(
+			create_attack_husky_trading_context,
+			command=args.command,
+			logger=_SERVICE_LOGGER,
 			account_id=args.account,
 			strategy_id=args.strategy,
 			ledger_path=args.ledger,
 			datahub_config=args.datahub_config,
-			enable_orders=bool(args.enable_orders),
+			enable_orders=args.enable_orders,
 		)
 		try:
 			engine.sync()

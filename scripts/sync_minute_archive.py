@@ -53,11 +53,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--datadir", type=Path, default=DEFAULT_QMT_DATADIR, help="本地 QMT datadir 根目录")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_MINUTE_OUTPUT_DIR, help="1m Parquet 根目录")
     parser.add_argument("--config", type=Path, default=DEFAULT_QMT_ARCHIVE_CONFIG, help="DataHub 配置文件")
-    parser.add_argument("--chunk-size", type=int, default=300, help="批量下载单批股票数")
+    parser.add_argument("--chunk-size", type=int, default=50, help="批量下载单批股票数")
     parser.add_argument("--repair-rounds", type=int, default=2, help="缺失标的自动补下载轮次")
     parser.add_argument("--skip-calendar-check", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
+
+    # 盘后归档直接用 qmt-parser 读服务端 datadir，关闭 bigqmt-adapter 客户端本地缓存
+    # 以跳过 download_history_data2 的重复全量 RPC 拉取与缓存写盘，避免阻塞 RPC 队列。
+    os.environ.setdefault("BIGQMT_LOCAL_CACHE_ENABLED", "0")
 
     target_day = date.fromisoformat(args.date.strip()) if args.date.strip() else now().date()
     started = time.monotonic()

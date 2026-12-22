@@ -6,7 +6,7 @@ from datetime import datetime
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import numpy as np
 import pandas as pd
@@ -49,6 +49,15 @@ from src.utils.attack_husky_live import (
 )
 
 
+@pytest.fixture(autouse=True)
+def desktop_notifications(monkeypatch, tmp_path):
+	"""所有 CLI 测试均隔离桌面通知与服务日志，包括预期的失败分支。"""
+	calls = []
+	monkeypatch.setenv("SERVICE_LOG_DIR", str(tmp_path / "logs"))
+	monkeypatch.setattr(attack_husky_daily, "run_command", lambda command, **kwargs: calls.append(command))
+	return calls
+
+
 class _ConstBooster:
 	"""确定性测试桩：按标的返回预置得分字典，否则返回常数。"""
 
@@ -66,7 +75,7 @@ class _RowFuncBooster:
 	def __init__(self, fn) -> None:
 		self.fn = fn
 
-	def predict(self, matrix: pd.DataFrame, **_kwargs) -> np.ndarray:
+	def predict(self, matrix: pd.DataFrame) -> np.ndarray:
 		return np.asarray([float(self.fn(row)) for _, row in matrix.iterrows()], dtype=float)
 
 
@@ -464,7 +473,7 @@ def test_sell10_features_and_causal_lock_state_machine(tmp_path: Path) -> None:
 	assert enriched[0]["t0_day_ret"] == pytest.approx(0.05)
 
 
-def test_load_attack_husky_daily_profit_and_cli_guards(tmp_path: Path, capsys) -> None:
+def test_load_attack_husky_daily_profit_and_cli_guards(tmp_path: Path, capsys, desktop_notifications) -> None:
 	state_dir = tmp_path / "state"
 	state_dir.mkdir(parents=True)
 	assert load_attack_husky_daily_profit(state_dir).empty
@@ -506,6 +515,8 @@ def test_load_attack_husky_daily_profit_and_cli_guards(tmp_path: Path, capsys) -
 		attack_husky_daily.main([
 			"cleanup", "--cancel-unfilled", "--ledger", str(ledger_path), "--state-dir", str(state_dir),
 		])
+	[notice] = desktop_notifications
+	assert notice[-8] == "Attack Husky · 盘尾清理" and notice[-2] == "2"
 
 	# CLI auction 超过 --max-buy-date 2026-12-31 优雅跳过（不触发下单）
 	fake_ledger = PortfolioLedger(ledger_path)
@@ -539,6 +550,46 @@ def test_load_attack_husky_daily_profit_and_cli_guards(tmp_path: Path, capsys) -
 	rec_out = json.loads(capsys.readouterr().out)
 	assert rec_out["nav_row"]["equity"] == pytest.approx(1_000_000.0)
 	assert rec_out["nav_row"]["reconciliation_ok"] is True
+
+
+def test_reconcile_retries_connection_before_single_archive(tmp_path):
+	ledger = PortfolioLedger(tmp_path / "portfolios.sqlite")
+	broker = _StubLiveBroker(cash=1_000_000.0, requires_fresh_quotes=False)
+	engine = ExecutionEngine(ledger, broker, STRATEGY_ID)
+	with (
+		patch.object(attack_husky_daily, "create_attack_husky_trading_context",
+			side_effect=[TimeoutError("ping"), (ledger, broker, None, engine)]) as connect,
+		patch.object(attack_husky_daily.time_mod, "sleep") as sleep,
+		patch.object(attack_husky_daily, "_notify_stage") as notify,
+		patch.object(attack_husky_daily, "_append_daily_nav_log", wraps=attack_husky_daily._append_daily_nav_log) as archive,
+	):
+		assert attack_husky_daily.main([
+			"reconcile", "--skip-calendar-check", "--trade-date", "2026-12-22", "--state-dir", str(tmp_path),
+		]) == 0
+	assert connect.call_count == 2
+	sleep.assert_called_once_with(10)
+	archive.assert_called_once()
+	notify.assert_called_once_with("盘后对账", "2026-12-22", "对账完成，净值已归档", 0)
+
+
+@pytest.mark.parametrize(("command", "error", "waits"), [
+	("reconcile", TimeoutError("ping"), [10, 20]),
+	("reconcile", ValueError("configuration"), []),
+	("auction", TimeoutError("ping"), []),
+])
+def test_trading_context_failure_notifies_once(tmp_path, command, error, waits):
+	with (
+		patch.object(attack_husky_daily, "create_attack_husky_trading_context", side_effect=error) as connect,
+		patch.object(attack_husky_daily.time_mod, "sleep") as sleep,
+		patch.object(attack_husky_daily, "_notify_stage") as notify,
+		pytest.raises(type(error)),
+	):
+		attack_husky_daily.main([command, "--skip-calendar-check", "--state-dir", str(tmp_path)])
+	assert connect.call_count == len(waits) + 1
+	assert sleep.call_args_list == [call(delay) for delay in waits]
+	notify.assert_called_once()
+	assert notify.call_args.args[-1] == 1
+	assert not (tmp_path / "daily_nav_log.csv").exists()
 
 
 def test_verify_frozen_models_local_archive() -> None:

@@ -60,6 +60,7 @@ from src.utils.small_cap_live import (
 	STRATEGY_ID,
 	cleanup_v5_unfilled_orders,
 	create_v5_trading_context,
+	open_daily_trading_context,
 	execute_v5_rebalance_session,
 	export_v5_run_snapshot,
 	migrate_legacy_strategy_identity,
@@ -295,11 +296,12 @@ def main(argv: list[str] | None = None) -> int:
 			if phase:
 				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
 			raise
-		except Exception:
+		except Exception as exc:
 			elapsed = time.monotonic() - started
 			log.exception("阶段异常 %s | trade_date=%s elapsed=%.2fs", stage, target_day, elapsed)
 			if phase:
-				_notify_stage(phase, target_day, "运行失败，详情见日志", 1)
+				message = "对账超时，详情见日志" if stage == "reconcile" and isinstance(exc, TimeoutError) else "运行失败，详情见日志"
+				_notify_stage(phase, target_day, message, 1)
 			raise
 		elapsed = time.monotonic() - started
 		level = logging.INFO if exit_code == 0 else logging.WARNING
@@ -443,7 +445,10 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
 			)
 
-		ledger, broker, service, engine = create_v5_trading_context(
+		ledger, broker, service, engine = open_daily_trading_context(
+			create_v5_trading_context,
+			command=args.command,
+			logger=_SERVICE_LOGGER,
 			account_id=args.account,
 			strategy_id=args.strategy,
 			ledger_path=args.ledger,

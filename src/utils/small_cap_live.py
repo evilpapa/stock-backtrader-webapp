@@ -20,6 +20,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import time as time_mod
@@ -1010,6 +1011,25 @@ def run_v5_live_quotes(service: Any, symbols: set[str], now: datetime) -> dict[s
 	if not symbols:
 		return {}
 	return live_quotes(service, symbols, now)
+
+
+def open_daily_trading_context(
+	factory: Callable,
+	*,
+	command: str,
+	logger: logging.Logger,
+	enable_orders: bool,
+	**kwargs,
+) -> tuple[PortfolioLedger, Any, Any, ExecutionEngine]:
+	"""仅在未启用委托的盘后对账建连超时时重试，绝不重放同步或归档。"""
+	delays = (10, 20) if command == "reconcile" and not enable_orders else ()
+	for delay in delays:
+		try:
+			return factory(enable_orders=enable_orders, **kwargs)
+		except TimeoutError as exc:
+			logger.warning("对账连接超时，%d 秒后重试 | %s", delay, exc)
+			time_mod.sleep(delay)
+	return factory(enable_orders=enable_orders, **kwargs)
 
 
 def create_v5_trading_context(

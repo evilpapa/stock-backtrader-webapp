@@ -11,7 +11,8 @@ Environment=TZ=Asia/Shanghai
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=/data1/stock-backtrader-webapp
 Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/market_data
+Environment=BIGQMT_LOCAL_CACHE_ENABLED=0
 ExecStart=/usr/bin/uv run --no-sync python -m scripts.sync_minute_archive
-TimeoutStartSec=45min
+TimeoutStartSec=90min
 Restart=on-failure
 RestartSec=5min
