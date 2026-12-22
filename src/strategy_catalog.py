@@ -109,6 +109,10 @@ STRATEGY_CATALOG = {
             "Attack Husky R17-21 低回撤均衡版：双时点竞价量价与深低开确认替补（ind20/pos345），叠加 T+1 10:00 卖出模型与因果涨停锁仓。",
             "targets",
         ),
+        StrategyDefinition(
+            "cycle_agnostic", "全天候多资产配置", "按风险桶分配多资产权重，结合波动率目标和相对漂移带调仓。",
+            kind="backtrader", class_name="CycleAgnosticStrategy", app_key="CycleAgnostic", app_title="周期无关全天候",
+        ),
     )
 }
 

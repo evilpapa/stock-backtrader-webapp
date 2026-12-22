@@ -127,7 +127,7 @@ def run_backtrader_signals(strategy_id, price_data, calendar, *, params=None, in
     if not math.isfinite(initial_cash) or initial_cash <= 0 or stake <= 0:
         raise ValueError("positive initial cash and stake are required")
     days = trading_calendar(calendar)
-    cerebro = bt.Cerebro(stdstats=False, cheat_on_open=strategy_id == "mysterious_spiral")
+    cerebro = bt.Cerebro(stdstats=False, cheat_on_open=strategy_id in {"mysterious_spiral", "cycle_agnostic"})
     for name, raw in price_data.items():
         frame = to_backtrader_ohlcv(raw)
         if not frame.index.isin(days).all():

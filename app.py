@@ -15,6 +15,7 @@ from src.frames import (
 	market_data_source_ui,
 	params_selector_ui,
 	render_attack_husky_page,
+	render_cycle_agnostic_page,
 	render_free_cash_flow_page,
 	render_index_timing_page,
 	render_intraday_all_factor_page,
@@ -547,6 +548,7 @@ def render_single_symbol_strategy(name: str) -> None:
 
 CUSTOM_STRATEGY_RENDERERS = {
 	"EtfMomentum": render_etf_momentum_page,
+	"CycleAgnostic": render_cycle_agnostic_page,
 	**{key: partial(render_rotation_page, spec) for key, spec in ROTATION_SPECS.items()},
 	"TurtleTrading": render_turtle_page,
 	"SmallCap": render_small_cap_page,

@@ -11,6 +11,7 @@ from .sector_rotation import SectorRotationStrategy
 from .small_cap import SmallCapParams, SmallCapPandasData, SmallCapStrategy
 from .mysterious_spiral import MysteriousSpiralStrategy
 from .turtle_trading import TurtleTradingStrategy
+from .cycle_agnostic import CycleAgnosticStrategy
 
 __all__ = [
 	"BaseStrategy",
@@ -28,4 +29,5 @@ __all__ = [
 	"SmallCapStrategy",
 	"MysteriousSpiralStrategy",
 	"TurtleTradingStrategy",
+	"CycleAgnosticStrategy",
 ]

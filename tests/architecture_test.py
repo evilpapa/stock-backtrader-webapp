@@ -82,7 +82,7 @@ def test_persisted_backtest_pages_share_session_result_ownership():
         SOURCE_ROOT / "frames" / "strategy_pages.py": {
             "render_small_cap_page", "render_mysterious_spiral_page", "render_sector_rotation_dual_page",
             "render_free_cash_flow_page", "render_micro_cap_timing_page", "render_turnover_stability_page",
-            "render_intraday_all_factor_page", "render_attack_husky_page",
+            "render_intraday_all_factor_page", "render_attack_husky_page", "render_cycle_agnostic_page",
         },
     }
     for path, names in consumers.items():
@@ -208,6 +208,9 @@ def test_backtest_archive_writers_use_atomic_file_batch():
         SOURCE_ROOT / "utils" / "turtle_backtest.py": {"save_outputs"},
         SOURCE_ROOT / "utils" / "small_cap_backtest.py": {"run_small_cap_page_backtest"},
         SOURCE_ROOT / "utils" / "mysterious_spiral_backtest.py": {"run_mysterious_spiral_backtest"},
+        SOURCE_ROOT / "utils" / "cycle_agnostic_backtest.py": {
+            "run_cycle_agnostic_backtest", "run_cycle_agnostic_ablation",
+        },
         SOURCE_ROOT / "trading" / "replay.py": {"run_replay"},
     }
     for path, names in writers.items():

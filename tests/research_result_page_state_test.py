@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 import app
 from src.frames import strategy_pages
+from src.utils.cycle_agnostic_backtest import CycleAgnosticFrames
 from src.utils.etf_momentum_backtest import EtfMomentumFrames
 from src.utils.mysterious_spiral_backtest import MysteriousSpiralFrames
 from src.utils.research_strategy_backtest import (
@@ -29,6 +30,7 @@ PAGES = [
     (app, "render_rotation_page(ROTATION_SPECS['SectorRotation'])", "rotation", RotationFrames, "SectorRotation"),
     (app, "render_turtle_page()", "turtle", TurtleFrames, "turtle"),
     (strategy_pages, "render_mysterious_spiral_page()", "mysterious_spiral", MysteriousSpiralFrames, "mysterious_spiral"),
+    (strategy_pages, "render_cycle_agnostic_page()", "cycle_agnostic", CycleAgnosticFrames, "cycle_agnostic"),
     (strategy_pages, "render_sector_rotation_dual_page()", "sector_rotation_dual", SectorRotationDualFrames, "sector_rotation_dual"),
     (strategy_pages, "render_free_cash_flow_page()", "free_cash_flow", FreeCashFlowFrames, "free_cash_flow"),
     (strategy_pages, "render_micro_cap_timing_page()", "micro_cap_timing", MicroCapTimingFrames, "micro_cap_timing"),

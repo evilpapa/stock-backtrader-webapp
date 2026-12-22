@@ -30,6 +30,17 @@ from src.utils.attack_husky_results import (
 	read_attack_husky_trades,
 )
 from src.utils.attack_husky_results import DEFAULT_OUTPUT_DIR as ATTACK_HUSKY_OUTPUT_DIR
+from src.utils.cycle_agnostic_backtest import (
+	DEFAULT_BAND as CYCLE_AGNOSTIC_BAND,
+	DEFAULT_CYCLE_AGNOSTIC_ASSETS,
+	DEFAULT_INITIAL_CASH as CYCLE_AGNOSTIC_INITIAL_CASH,
+	DEFAULT_OUTPUT_DIR as CYCLE_AGNOSTIC_OUTPUT_DIR,
+	DEFAULT_START_DATE as CYCLE_AGNOSTIC_START_DATE,
+	DEFAULT_TARGET_VOL as CYCLE_AGNOSTIC_TARGET_VOL,
+	STRATEGY_NAME as CYCLE_AGNOSTIC_STRATEGY_NAME,
+	load_cycle_agnostic_results,
+	run_cycle_agnostic_backtest,
+)
 from src.utils.logs import logger
 from src.utils.mysterious_spiral_backtest import (
 	DEFAULT_ASSETS as MYSTERIOUS_DEFAULT_ASSETS,
@@ -1423,3 +1434,179 @@ def _render_attack_husky_profit() -> None:
 		"净值": st.column_config.NumberColumn(format="%.6f"),
 		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
 	})
+
+
+# ---------------------------------------------------------------------------
+# 10. 周期无关全天候多资产配置 (CycleAgnostic)
+# ---------------------------------------------------------------------------
+
+_CYCLE_RATES_PRESETS: dict[str, list[dict[str, str]]] = {
+	"5Y 国债 (511010.SH)": [{"symbol": "511010.SH", "name": "国债ETF", "bucket": "rates"}],
+	"5Y+30Y 久期拼盘 (511010+511090)": [
+		{"symbol": "511010.SH", "name": "国债ETF", "bucket": "rates"},
+		{"symbol": "511090.SH", "name": "30年国债ETF", "bucket": "rates"},
+	],
+	"30Y 国债 (511090.SH)": [{"symbol": "511090.SH", "name": "30年国债ETF", "bucket": "rates"}],
+}
+
+_CYCLE_EQUITY_PRESETS: dict[str, dict[str, str]] = {
+	"标普500 (513500.SH)": {"symbol": "513500.SH", "name": "标普500ETF", "bucket": "growth_equity"},
+	"纳指100 (159941.SZ)": {"symbol": "159941.SZ", "name": "纳指100ETF", "bucket": "growth_equity"},
+	"沪深300 (510300.SH)": {"symbol": "510300.SH", "name": "沪深300ETF", "bucket": "growth_equity"},
+}
+
+
+def _cycle_agnostic_assets_for_presets(rates_preset: str, equity_preset: str) -> list[dict[str, str]]:
+	"""按利率久期与进攻权益预设拼装六类全天候 ETF 池。"""
+	rates_items = _CYCLE_RATES_PRESETS.get(rates_preset, _CYCLE_RATES_PRESETS["5Y 国债 (511010.SH)"])
+	equity_item = _CYCLE_EQUITY_PRESETS.get(equity_preset, _CYCLE_EQUITY_PRESETS["标普500 (513500.SH)"])
+	result: list[dict[str, str]] = [dict(item) for item in rates_items]
+	for asset in DEFAULT_CYCLE_AGNOSTIC_ASSETS:
+		if asset["bucket"] == "rates":
+			continue
+		if asset["bucket"] == "growth_equity":
+			result.append(dict(equity_item))
+		else:
+			result.append(dict(asset))
+	return result
+
+
+def render_cycle_agnostic_page() -> None:
+	"""渲染周期无关全天候多资产配置（CycleAgnostic）研究页。"""
+	st.sidebar.markdown("# 周期无关全天候 配置")
+	data_source_params = market_data_source_ui("CycleAgnostic")
+	start_default = datetime.date.fromisoformat(CYCLE_AGNOSTIC_START_DATE)
+	start_date = st.sidebar.date_input("开始日期", start_default, key="cycle_agnostic_start")
+	end_date = st.sidebar.date_input("结束日期", datetime.date.today(), key="cycle_agnostic_end")
+	initial_cash = st.sidebar.number_input(
+		"起始资金", min_value=10_000.0, value=float(CYCLE_AGNOSTIC_INITIAL_CASH), step=100_000.0, key="cycle_agnostic_cash"
+	)
+	allocator = st.sidebar.selectbox(
+		"配置器",
+		("risk_budget", "hrp", "inv_vol", "fixed"),
+		index=0,
+		key="cycle_agnostic_allocator",
+	)
+	cov_method = st.sidebar.selectbox(
+		"协方差估计",
+		("ledoit_wolf_cc", "sample", "ewma"),
+		index=0,
+		key="cycle_agnostic_cov_method",
+	)
+	rates_preset = st.sidebar.selectbox(
+		"利率债久期预设",
+		tuple(_CYCLE_RATES_PRESETS),
+		index=0,
+		key="cycle_agnostic_rates_preset",
+	)
+	equity_preset = st.sidebar.selectbox(
+		"进攻权益腿预设",
+		tuple(_CYCLE_EQUITY_PRESETS),
+		index=0,
+		key="cycle_agnostic_equity_preset",
+	)
+	lookback_days = st.sidebar.number_input(
+		"协方差回看天数", min_value=20, max_value=504, value=126, step=21, key="cycle_agnostic_lookback"
+	)
+	band = st.sidebar.number_input(
+		"相对漂移带 (band)", min_value=0.05, max_value=0.95, value=float(CYCLE_AGNOSTIC_BAND), step=0.05, key="cycle_agnostic_band"
+	)
+	target_vol = st.sidebar.number_input(
+		"目标年化波动（0 关闭）", min_value=0.0, max_value=0.30, value=float(CYCLE_AGNOSTIC_TARGET_VOL), step=0.01, key="cycle_agnostic_target_vol"
+	)
+	trigger_scope = st.sidebar.selectbox(
+		"漂移触发粒度",
+		("bucket", "asset"),
+		index=0,
+		key="cycle_agnostic_trigger_scope",
+	)
+	risk_config = risk_control_ui("CycleAgnostic")
+
+	current_assets = _cycle_agnostic_assets_for_presets(rates_preset, equity_preset)
+
+	frames = None
+	if st.sidebar.button("重新运行周期无关全天候回测", type="primary", width="stretch"):
+		try:
+			with st.spinner("正在经 DataHub 拉取 ETF 行情并运行周期无关全天候回测..."):
+				frames = run_cycle_agnostic_backtest(
+					assets=current_assets,
+					start_date=start_date.isoformat(),
+					end_date=end_date.isoformat(),
+					initial_cash=float(initial_cash),
+					output_dir=CYCLE_AGNOSTIC_OUTPUT_DIR,
+					data_source_params=data_source_params,
+					risk_config=risk_config,
+					strategy_kwargs={"lookback_days": int(lookback_days)},
+					allocator=allocator,
+					cov_method=cov_method,
+					target_vol=float(target_vol) if float(target_vol) > 0 else None,
+					band=float(band),
+					trigger_scope=trigger_scope,
+				)
+			st.success(f"周期无关全天候回测已更新: {CYCLE_AGNOSTIC_OUTPUT_DIR}")
+		except Exception as exc:
+			logger.exception("CycleAgnostic backtest failed")
+			st.error(f"周期无关全天候回测失败: {exc}")
+
+	frames = render_backtest_result(
+		"cycle_agnostic_result",
+		partial(load_cycle_agnostic_results, CYCLE_AGNOSTIC_OUTPUT_DIR),
+		result=frames,
+	)
+
+	if frames is None:
+		st.subheader("周期无关全天候多资产配置 (CycleAgnostic)")
+		st.info(f"未找到周期无关全天候回测结果，请点击左侧按钮运行回测生成 {CYCLE_AGNOSTIC_OUTPUT_DIR} 下的归档文件。")
+		return
+
+	summary_row, summary_name = (
+		_select_summary_row(frames.metrics, "策略", (CYCLE_AGNOSTIC_STRATEGY_NAME,))
+		if not frames.metrics.empty
+		else (None, "")
+	)
+	vol_label = f"{float(target_vol) * 100:.1f}%" if float(target_vol) > 0 else "关闭"
+	config = StrategyTemplateConfig(
+		key="cycle_agnostic",
+		title="周期无关全天候多资产配置",
+		category="全天候配置",
+		version="1.0.0",
+		subtitle=(
+			f"六大经济风险源（{len(current_assets)} 只 ETF），采用 {allocator} + {cov_method} 协方差、"
+			f"目标波动 {vol_label} 与 {trigger_scope} 级 ±{float(band) * 100:.0f}% 相对漂移带，次日开盘整手执行。"
+		),
+		description_md=(
+			"- **跨周期六桶框架**：覆盖利率债、货币现金缓冲、现金流权益（红利低波）、进攻权益、贵金属（黄金）与三商品等权篮子。\n"
+			f"- **风险预算与防债券过载**：现金桶独立保留缓冲，其余五风险桶按 **{allocator}**（**{cov_method}**，窗口 **{int(lookback_days)}** 日）分配并施加单桶上下限（利率债上限 40%）。\n"
+			f"- **事前降波与低换手**：纯多头目标波动 **{vol_label}**（超标自动转入货币桶，拒绝机械回撤止损），结合 **{trigger_scope}** 级 **±{float(band) * 100:.0f}%** 相对漂移带与严格 T-1 收盘 → T 开盘显式估值整手执行。\n"
+			"- **研究文档**：`docs/strategies/cycle_agnostic/RESEARCH_PLAN.md`。"
+		),
+		universe_items=[{"symbol": a["symbol"], "name": f"{a['name']} ({a['bucket']})"} for a in current_assets],
+		strategy_col=summary_name or None,
+	)
+	detail_tabs: list[tuple[str, pd.DataFrame | None]] = [
+		("连续三段切片", frames.segment_metrics),
+		("9组消融对比", frames.ablation),
+		("调仓记录", frames.rebalance_history),
+		("交易明细", frames.trades),
+		("每日收益", frames.returns),
+		("累计净值", frames.cumulative),
+		("每日权重", frames.weights),
+		("风控统计", frames.risk_summary),
+		("风控事件", frames.risk_events),
+	]
+	trades_view = (
+		frames.trades.rename(columns={"date": "Date", "symbol": "标的", "action": "买卖", "size": "数量", "price": "成交价"})
+		if frames.trades is not None and not frames.trades.empty
+		else frames.trades
+	)
+	render_strategy_dashboard(
+		config,
+		metrics=frames.metrics,
+		cumulative=frames.cumulative,
+		drawdown=frames.drawdown,
+		summary_row=summary_row,
+		weights=frames.weights,
+		records=frames.positions,
+		trades=trades_view,
+		detail_tabs=detail_tabs,
+	)
