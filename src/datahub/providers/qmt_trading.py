@@ -5,6 +5,7 @@ Callbacks enqueue normalized events; polling repairs missed pub/sub messages.
 """
 from __future__ import annotations
 
+import inspect
 import math
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,6 +23,16 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 STATUSES = {48: "submitted", 49: "submitted", 50: "submitted", 51: "cancel_pending",
             52: "cancel_pending", 53: "canceled", 54: "canceled", 55: "partial",
             56: "filled", 57: "rejected", 255: "unknown"}
+_ASYNC_DISPATCH_STATUSES = frozenset({"SUBMITTED", "ACCEPTED", "DISPATCHED", "PENDING"})
+_REJECTED_DISPATCH_STATUSES = frozenset({"REJECTED", "FAILED", "ERROR", "CANCELED", "CANCELLED"})
+
+
+def _accepts_keyword(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 def field(obj, key, default=None):
@@ -170,7 +181,7 @@ class QmtTradingProvider:
             raise
         self.started = True
 
-    def submit(self, order: OrderRequest) -> str:
+    def submit(self, order: OrderRequest, *, wait_settlement: bool = True) -> str:
         if not self.enable_orders:
             raise OrderDisabled("client order dispatch disabled")
         if order.account_id != self.account_id:
@@ -180,22 +191,31 @@ class QmtTradingProvider:
         if not math.isfinite(order.limit_price) or order.limit_price <= 0:
             raise ValueError("invalid limit price")
         self._ensure_clock()
+        call_kwargs = {}
+        if not wait_settlement and _accepts_keyword(self.trader.order_stock_result, "wait_settlement"):
+            call_kwargs["wait_settlement"] = False
         try:
             # Structured result retains the actual broker string id across restart.
             result = self.trader.order_stock_result(
                 self.account, TickerMapper.to_xtquant(order.symbol), 23 if order.side == "buy" else 24,
-                order.quantity, 11, order.limit_price, order.strategy_id, order.client_id)
+                order.quantity, 11, order.limit_price, order.strategy_id, order.client_id, **call_kwargs)
         except Exception as exc:
             if "ORDER_DISABLED" in str(exc) or "rpc method is not allowed" in str(exc):
                 raise OrderDisabled("server order dispatch disabled") from exc
             raise  # Timeout is unknown; never resubmit.
         result = result if isinstance(result, dict) else {}
-        broker_id = str(result.get("order_sys_id") or "").strip()
-        if not broker_id or broker_id in {"0", "-1"}:
-            detail = str(result.get("message") or "").strip()
-            message = "QMT returned no confirmed broker order id; reconcile by remark"
+        status = str(result.get("status") or "").strip().upper()
+        detail = str(result.get("message") or "").strip()
+        if status in _REJECTED_DISPATCH_STATUSES:
+            message = f"QMT rejected order submission (status={status})"
             raise RuntimeError(f"{message}. {detail}" if detail else message)
-        return broker_id
+        broker_id = str(result.get("order_sys_id") or "").strip()
+        if broker_id and broker_id not in {"0", "-1"}:
+            return broker_id
+        if not wait_settlement and status in _ASYNC_DISPATCH_STATUSES:
+            return ""
+        message = "QMT returned no confirmed broker order id; reconcile by remark"
+        raise RuntimeError(f"{message}. {detail}" if detail else message)
 
     def cancel(self, order, broker_id):
         if not self.enable_orders:

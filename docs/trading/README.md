@@ -14,4 +14,5 @@ uv run python -m examples.intraday_execution paper --help
 同一调仓先等卖出确认再推进买入。观察期后仍未知的订单保留冻结，恢复使用同一委托身份。已受理、全成、部分成交及撤单结果的含义见 [订单状态与恢复](order_lifecycle.md)。
 
 - [策略目标输入](strategies.md)
+- [集合竞价冷热解耦与低延迟报单](open_auction_execution.md)
 - [46 因子历史回放](../strategies/intraday_factors/execution_20261116.md)

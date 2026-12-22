@@ -11,6 +11,7 @@ import argparse
 from contextlib import closing
 from datetime import datetime
 from datetime import time as clock
+import logging
 import os
 from pathlib import Path
 import time
@@ -31,6 +32,7 @@ from src.utils.logs import service_log_session
 
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "market_data"
 DEFAULT_LOCK_PATH = Path("data/trading/.market_data_open_auction.lock")
+_LOGGER = logging.getLogger(__name__)
 
 
 def now() -> datetime:
@@ -70,7 +72,12 @@ def _existing_archive_valid(output_dir: Path, day: str) -> bool:
         )
     except Exception:
         return False
-    return result is not None and not result.data.empty
+    if result is None or result.data.empty:
+        return False
+    md_time = result.data["md_time"]
+    has_cutoff = bool(md_time.between(92442000, 92457000).any())
+    has_open = bool(((md_time >= 92500000) & (result.data["open"] > 0)).any())
+    return has_cutoff or has_open
 
 
 def record_open_auction(
@@ -94,6 +101,7 @@ def record_open_auction(
             "outcome": "已有有效竞价归档，跳过",
         }
     supplemented = False
+    supplement_error: Exception | None = None
     with WholeQuoteAuctionStream(
         service,
         target_date=day,
@@ -103,13 +111,30 @@ def record_open_auction(
     ) as stream:
         while now().time() < end_time:
             if not supplemented and now().time() >= supplement_time:
-                stream.supplement_snapshot(types=("stock",), timeout_seconds=30.0)
+                try:
+                    stream.supplement_snapshot(types=("stock",), timeout_seconds=30.0)
+                    supplement_error = None
+                except Exception as exc:  # noqa: BLE001 - 记日志并在结束前再次兜底校验覆盖度
+                    supplement_error = exc
+                    _LOGGER.warning("09:25 竞价兜底快照拉取失败 | trade_date=%s error=%s", day, exc)
                 supplemented = True
             time.sleep(poll_interval)
-        if not supplemented:
-            stream.supplement_snapshot(types=("stock",), timeout_seconds=30.0)
+        if not supplemented or supplement_error is not None:
+            try:
+                stream.supplement_snapshot(types=("stock",), timeout_seconds=30.0)
+                supplement_error = None
+            except Exception as exc:  # noqa: BLE001
+                supplement_error = exc
+                _LOGGER.warning("结束前竞价兜底快照拉取失败 | trade_date=%s error=%s", day, exc)
         frame = stream.collector.to_dataframe(min_md_time=91500000, max_md_time=92605000)
         stats = stream.collector.stats
+    has_cutoff = bool(not frame.empty and frame["md_time"].between(92442000, 92457000).any())
+    has_open = bool(not frame.empty and ((frame["md_time"] >= 92500000) & (frame["open"] > 0)).any())
+    if not (has_cutoff or has_open):
+        detail = f"（兜底快照错误: {supplement_error}）" if supplement_error is not None else ""
+        raise ValueError(f"{day} 集合竞价采集不完整：缺少 09:24:42–09:24:57 关键窗口与 09:25 开盘终值，拒绝发布{detail}")
+    if supplement_error is not None and not has_open:
+        raise ValueError(f"{day} 集合竞价缺少 09:25 开盘终值且兜底快照失败: {supplement_error}")
     tag = day.replace("-", "")[:8]
     output_path = AuctionTickRepository(root=output_dir, storage="csv").csv_path(tag)
     summary = write_auction_csv(frame, output_path, day)

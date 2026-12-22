@@ -200,6 +200,15 @@ class DispatchClockGateTest(unittest.TestCase):
             provider.submit(self.order)
         self.assertEqual(trader.calls, [])
 
+    def test_failed_warmup_skew_is_not_cached_for_subsequent_submit(self):
+        provider, trader = self.build(5.0)
+        with self.assertRaises(ClockSkewError):
+            provider.clock_skew(force=True, correct=True)
+        # 17s 后仍在 60s TTL 内，但失败结果绝不能被缓存放行
+        with self.assertRaises(ClockSkewError):
+            provider.submit(self.order)
+        self.assertEqual(trader.calls, [])
+
     def test_corrected_skew_lets_the_order_through(self):
         provider, trader = self.build(5.0, correction=lambda c: setattr(c, "ahead", 0.0))
         self.assertEqual(provider.submit(self.order), "0000123")

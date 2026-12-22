@@ -207,18 +207,20 @@ class ClockGuard:
         problem = describe_skew(reading, tolerance, self.tz)
         if problem is not None and correct:
             if self.resync is None:
+                self.reading, self._checked_at = reading, None
                 raise ClockSkewError(f"{problem}；未启用校时")
             try:
                 self.correction = self.resync()
             except RuntimeError as exc:
                 self.correction = None
-                self.reading, self._checked_at = reading, self.monotonic()
+                self.reading, self._checked_at = reading, None
                 raise ClockSkewError(f"{problem}；{exc}") from exc
             if self.settle:
                 self.sleep(self.settle)
             reading = self._measure()  # 校时后复测，必要时允许由改正后的读数放行
             problem = describe_skew(reading, tolerance, self.tz)
-        self.reading, self._checked_at = reading, self.monotonic()
         if problem is not None:
+            self.reading, self._checked_at = reading, None
             raise ClockSkewError(f"{problem}；已执行校时（{self.correction or '未执行'}）后仍超差，拒发本次委托")
+        self.reading, self._checked_at = reading, self.monotonic()
         return reading

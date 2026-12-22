@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -318,7 +319,9 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         market = request.exchange or "SH"
         getter = getattr(api, "get_trading_calendar", None) or getattr(api, "get_trading_dates")
         values = getter(market, _date(request.start), _date(request.end))
-        frame = pd.DataFrame({"exchange": market, "trade_date": list(values or []), "is_open": 1})
+        normalized = [_normalize_calendar_day(v) for v in (values or [])]
+        normalized = [day for day in normalized if day]
+        frame = pd.DataFrame({"exchange": market, "trade_date": normalized, "is_open": 1})
         return DataResult(frame, self.name, DataKind.TRADE_CALENDAR, request.request_id)
 
     def get_financial(self, request: DataRequest) -> DataResult:
@@ -599,6 +602,40 @@ def _date(value: Any) -> str:
     if hasattr(value, "strftime"):
         return value.strftime("%Y%m%d")
     return str(value).replace("-", "")[:14]
+
+
+def _normalize_calendar_day(value: Any) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    if text.endswith(".0") and text[:-2].isdigit():
+        text = text[:-2]
+    if text.isdigit():
+        if len(text) == 8:
+            try:
+                return datetime.strptime(text, "%Y%m%d").strftime("%Y-%m-%d")
+            except ValueError:
+                return ""
+        if len(text) == 14:
+            try:
+                return datetime.strptime(text, "%Y%m%d%H%M%S").strftime("%Y-%m-%d")
+            except ValueError:
+                return ""
+        num = int(text)
+        # 合法时间戳区间：1990-01-01 .. 2100-01-01
+        if 631_152_000_000 <= num <= 4_102_444_800_000:
+            return pd.Timestamp(num, unit="ms", tz="UTC").tz_convert("Asia/Shanghai").strftime("%Y-%m-%d")
+        if 631_152_000 <= num <= 4_102_444_800:
+            return pd.Timestamp(num, unit="s", tz="UTC").tz_convert("Asia/Shanghai").strftime("%Y-%m-%d")
+        return ""
+    parsed = pd.to_datetime(text, errors="coerce")
+    if pd.isna(parsed):
+        return ""
+    if parsed.tzinfo is not None:
+        parsed = parsed.tz_convert("Asia/Shanghai")
+    return parsed.strftime("%Y-%m-%d")
 
 
 def _as_records(value: Any) -> list[dict[str, Any]]:

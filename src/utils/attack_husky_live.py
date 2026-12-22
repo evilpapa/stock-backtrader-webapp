@@ -275,13 +275,27 @@ def _load_prior_auction_medians(
 	today = pd.Timestamp(iso_day(trade_date))
 	if window < 1:
 		raise ValueError("window must be positive")
-	paths = [cache_dir / f"auction{today.year}.duckdb", cache_dir / "volume/auction_dec.duckdb"]
+	full_paths = [cache_dir / f"auction{today.year}.duckdb", cache_dir / "volume/auction_dec.duckdb"]
 	if today.month <= 2:
-		paths.insert(0, cache_dir / f"auction{today.year - 1}.duckdb")
-	for directory in (state_dir / "auction_history", cache_dir / "r22/auction_history"):
-		if directory.is_dir():
-			paths.extend(path for path in sorted(frame_paths(directory))
-				if len(path.stem) == 8 and path.stem.isdigit() and path.stem < today.strftime("%Y%m%d"))
+		full_paths.insert(0, cache_dir / f"auction{today.year - 1}.duckdb")
+	r22_hist_dir = cache_dir / "r22/auction_history"
+	r22_paths = (
+		[
+			path for path in sorted(frame_paths(r22_hist_dir))
+			if len(path.stem) == 8 and path.stem.isdigit() and path.stem < today.strftime("%Y%m%d")
+		]
+		if r22_hist_dir.is_dir()
+		else []
+	)
+	state_hist_dir = state_dir / "auction_history"
+	state_paths = (
+		[
+			path for path in sorted(frame_paths(state_hist_dir))
+			if len(path.stem) == 8 and path.stem.isdigit() and path.stem < today.strftime("%Y%m%d")
+		]
+		if state_hist_dir.is_dir()
+		else []
+	)
 	fields = ["prior_matched_54", "prior_matched_57"]
 
 	def matched(df):
@@ -296,30 +310,71 @@ def _load_prior_auction_medians(
 		return part.loc[part.date.lt(today)].dropna(subset=fields, how="all")
 
 	frames = []
-	for path in paths:
-		if frame_exists(path):
-			df = read_frame(path)
-			if {"date", "ts_code"}.issubset(df):
-				frames.append(matched(df))
+	full_dates: set[pd.Timestamp] = set()
+	for is_full, group in ((False, state_paths), (True, r22_paths), (True, full_paths)):
+		for path in group:
+			if frame_exists(path):
+				df = read_frame(path)
+				if {"date", "ts_code"}.issubset(df):
+					part = matched(df)
+					frames.append(part)
+					if is_full and not part.empty:
+						full_dates.update(part.date.unique())
 	combined = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["date", "ts_code", *fields])
 	if calendar is None:
 		calendar = pd.DatetimeIndex(combined.date.unique()).sort_values()
 	days = calendar[calendar < today][-window:]
 	recent = combined.loc[combined.date.isin(days)]
-	for day in days.difference(recent.date):
+	missing_days = set(days.difference(recent.date))
+
+	def _csv_cache_needs_rebuild(day_ts: pd.Timestamp, csv_file: Path) -> bool:
+		tag_str = day_ts.strftime("%Y%m%d")
+		cache_file = r22_hist_dir / f"{tag_str}.duckdb"
+		meta_file = r22_hist_dir / f"{tag_str}.meta.json"
+		if not frame_exists(cache_file):
+			return True
+		if not meta_file.is_file():
+			return True
+		try:
+			meta = json.loads(meta_file.read_text(encoding="utf-8"))
+		except Exception:
+			return True
+		return not meta.get("complete") or meta.get("csv_sha256") != file_sha256(csv_file)
+
+	candidate_days = sorted(set(days)) if symbols else sorted(missing_days)
+	for day in candidate_days:
 		tag = day.strftime("%Y%m%d")
+		mandatory = day in missing_days
 		with closing(AuctionTickRepository()) as repo:
-			if not symbols or not repo.csv_path(tag).is_file():
-				raise ValueError(f"缺失竞价交易日 {tag}")
-			request = DataRequest(symbols=symbols, start=tag, end=tag, frequency="tick", adjust="none")
+			csv_file = repo.csv_path(tag)
+			has_csv = bool(symbols and csv_file.is_file())
+			if not has_csv:
+				if mandatory:
+					raise ValueError(f"缺失竞价交易日 {tag}")
+				continue
+			if not mandatory and not _csv_cache_needs_rebuild(day, csv_file):
+				continue
+			csv_sha = file_sha256(csv_file)
+			# 始终解析完整全市场 CSV 分区（symbols=()），避免按子集查询后污染日期级缓存
+			request = DataRequest(symbols=(), start=tag, end=tag, frequency="tick", adjust="none")
 			raw = repo.query(DataKind.TICK, request).data.rename(columns={"security_id": "ts_code"})
 		collector = AuctionCollector(tag)
 		collector.ingest(raw)
 		frozen, _ = collector.build_snapshots()
-		if frozen.empty:
-			raise ValueError(f"无有效历史竞价 {tag}")
-		write_frame(cache_dir / "r22/auction_history" / f"{tag}.duckdb", frozen)
-		recent = pd.concat([recent, matched(frozen)], ignore_index=True)
+		part = matched(frozen) if not frozen.empty else pd.DataFrame(columns=["date", "ts_code", *fields])
+		if part.empty:
+			if mandatory:
+				raise ValueError(f"无有效历史竞价 {tag}")
+			continue
+		r22_hist_dir.mkdir(parents=True, exist_ok=True)
+		write_frame(r22_hist_dir / f"{tag}.duckdb", frozen)
+		with atomic_file(r22_hist_dir / f"{tag}.meta.json") as staged:
+			staged.write_text(
+				json.dumps({"complete": True, "csv_sha256": csv_sha, "symbols": int(part["ts_code"].nunique())}, indent=2) + "\n",
+				encoding="utf-8",
+			)
+		keep = recent.loc[recent.date.ne(day)]
+		recent = part.reset_index(drop=True) if keep.empty else pd.concat([keep, part], ignore_index=True)
 	if recent.empty:
 		return pd.DataFrame(columns=["ts_code", *fields])
 	unique = recent.groupby(["date", "ts_code"], sort=False)[fields].last()
@@ -598,6 +653,8 @@ class AuctionCollector:
 			& ticks["bid1"].eq(ticks["last"])
 			& ticks["bid_size1"].eq(ticks["ask_size1"])
 			& ticks["bid_size1"].gt(0)
+			& ticks["bid_size2"].ge(0)
+			& ticks["ask_size2"].ge(0)
 			& ticks["min"].gt(0)
 			& ticks["last"].between(ticks["min"], ticks["max"])
 		].copy()
@@ -784,20 +841,45 @@ def _add_deep_features(deep_df: pd.DataFrame) -> pd.DataFrame:
 def _predict_booster(model: Any, frame: pd.DataFrame, features: tuple[str, ...]) -> np.ndarray:
 	cols = list(model.feature_name()) if hasattr(model, "feature_name") else list(features)
 	matrix = frame[cols] if hasattr(model, "feature_name") else frame.reindex(columns=cols)
+	arr = matrix.to_numpy(dtype=np.float64, copy=False) if isinstance(matrix, pd.DataFrame) else matrix
 	try:
-		return np.asarray(model.predict(matrix, num_threads=4), dtype=float)
+		return np.asarray(model.predict(arr, num_threads=4, validate_features=False), dtype=float)
 	except TypeError:
-		return np.asarray(model.predict(matrix), dtype=float)
+		try:
+			return np.asarray(model.predict(matrix, num_threads=4), dtype=float)
+		except TypeError:
+			return np.asarray(model.predict(matrix), dtype=float)
 
 
-def score_auction_shortlist(premarket, frozen, path_df, models) -> pd.DataFrame:
-	"""共用竞价打分，保留独立深低开和确认池的重复席位。"""
+def prepare_early_cutoff_panel(
+	premarket: pd.DataFrame,
+	frozen: pd.DataFrame,
+	models: dict[str, Any],
+) -> pd.DataFrame:
+	"""在 09:24:54.5 预计算 54s 截面特征与 volume 打分，减轻 09:24:57 关键路径耗时。"""
 	early = _build_cutoff_panel(premarket, frozen, 54)
+	if early.empty:
+		return early
+	early["score"] = _predict_booster(models["volume"], early, VOLUME_FEATURES)
+	return early
+
+
+def score_auction_shortlist(
+	premarket,
+	frozen,
+	path_df,
+	models,
+	*,
+	precomputed_early: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+	"""共用竞价打分，保留独立深低开和确认池的重复席位。"""
+	early = precomputed_early.copy() if precomputed_early is not None else _build_cutoff_panel(premarket, frozen, 54)
 	late = _build_cutoff_panel(premarket, frozen, 57)
 	if early.empty or late.empty:
 		return pd.DataFrame()
 
-	early["score"] = _predict_booster(models["volume"], early, VOLUME_FEATURES)
+	if "score" not in early.columns:
+		early["score"] = _predict_booster(models["volume"], early, VOLUME_FEATURES)
 	late["score"] = _predict_booster(models["volume"], late, VOLUME_FEATURES)
 	joint = late[["ts_code", "score"]].merge(
 		early[["ts_code", "score"]], on="ts_code", how="inner", suffixes=("", "_early"),
@@ -866,6 +948,7 @@ def score_k5_ens20_pos345_candidates(
 	tight_padding: float = 0.010,
 	deep_margin: float = 0.005,
 	deep_padding: float = 0.020,
+	precomputed_early: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
 	"""执行严格 K5_ens20_pos345 实时打分、深低开确认替补、分层限价与逆波动配权。
 
@@ -873,7 +956,7 @@ def score_k5_ens20_pos345_candidates(
 	- ``picks_df``：最多 5 只最终买入标的（含 ``position``, ``limit``, ``budget_fraction``, ``t0_*``）。
 	- ``shortlist_df``：主池 Top-20 + 深低开 Top-5，供次日 T+1 10:00 卖出广度计算。
 	"""
-	shortlist = score_auction_shortlist(premarket, frozen, path_df, models)
+	shortlist = score_auction_shortlist(premarket, frozen, path_df, models, precomputed_early=precomputed_early)
 	if shortlist.empty:
 		return pd.DataFrame(), shortlist
 	top_core = shortlist.loc[shortlist.slot.gt(0)]
@@ -923,9 +1006,10 @@ def score_milesone_1_candidates(
 	core_padding: float = 0.015,
 	deep_margin: float = 0.005,
 	deep_padding: float = 0.020,
+	precomputed_early: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
 	"""执行 milesone-1（pay20）实时打分：确认深低开按 payoff 替补、全主池 +1.5% 限价、逆波动配权。"""
-	shortlist = score_auction_shortlist(premarket, frozen, path_df, models)
+	shortlist = score_auction_shortlist(premarket, frozen, path_df, models, precomputed_early=precomputed_early)
 	if shortlist.empty:
 		return pd.DataFrame(), shortlist
 	top_core = shortlist.loc[shortlist.slot.gt(0)]
@@ -1482,43 +1566,45 @@ def save_auction_outputs(
 	path_df: pd.DataFrame,
 	picks: pd.DataFrame,
 	shortlist: pd.DataFrame,
+	write_history: bool = True,
 ) -> dict[str, str]:
 	"""原子保存当日竞价历史快照、最终买入名单与 Top-20+深低开备选。"""
 	trade_ts = pd.Timestamp(iso_day(trade_date)).normalize()
 	day_tag = trade_ts.strftime("%Y%m%d")
 	state_dir = Path(state_dir)
 	hist_dir = state_dir / "auction_history"
-	hist_dir.mkdir(parents=True, exist_ok=True)
 	hist_path = hist_dir / f"{day_tag}.duckdb"
 	path_out = hist_dir / f"path_{day_tag}.duckdb"
 
-	for destination, frame in ((hist_path, frozen), (path_out, path_df)):
-		if frame.empty or "ts_code" not in frame:
-			continue
-		incoming = frame.dropna(subset=["ts_code"]).copy()
-		if "date" in incoming and not _trading_dates(incoming.date).eq(trade_ts).all():
-			raise ValueError("竞价归档日期错误")
-		incoming["date"] = trade_ts
-		if destination == hist_path:
-			for suffix in ("base", "54", "57"):
-				price, size = "last" + suffix, "bid_size1" + suffix
-				cols = [c for c in incoming if c.endswith(suffix)]
-				if {price, size}.issubset(incoming):
-					invalid = ~(incoming[price].gt(0) & incoming[size].gt(0))
-					incoming.loc[invalid, cols] = np.nan
-				else:
-					incoming = incoming.drop(columns=cols)
-			incoming = incoming.dropna(subset=[c for c in ("last54", "last57") if c in incoming], how="all")
-		elif "ticks" in incoming:
-			incoming = incoming[incoming.ticks.gt(0)]
-		if incoming.empty:
-			continue
-		incoming = incoming.set_index("ts_code", verify_integrity=True)
-		if frame_exists(destination):
-			previous = read_frame(destination).set_index("ts_code", verify_integrity=True)
-			# Retries may recover a missing symbol or snapshot, never erase a complete one.
-			incoming = previous.combine_first(incoming)
-		write_frame(destination, incoming.reset_index())
+	if write_history:
+		hist_dir.mkdir(parents=True, exist_ok=True)
+		for destination, frame in ((hist_path, frozen), (path_out, path_df)):
+			if frame.empty or "ts_code" not in frame:
+				continue
+			incoming = frame.dropna(subset=["ts_code"]).copy()
+			if "date" in incoming and not _trading_dates(incoming.date).eq(trade_ts).all():
+				raise ValueError("竞价归档日期错误")
+			incoming["date"] = trade_ts
+			if destination == hist_path:
+				for suffix in ("base", "54", "57"):
+					price, size = "last" + suffix, "bid_size1" + suffix
+					cols = [c for c in incoming if c.endswith(suffix)]
+					if {price, size}.issubset(incoming):
+						invalid = ~(incoming[price].gt(0) & incoming[size].gt(0))
+						incoming.loc[invalid, cols] = np.nan
+					else:
+						incoming = incoming.drop(columns=cols)
+				incoming = incoming.dropna(subset=[c for c in ("last54", "last57") if c in incoming], how="all")
+			elif "ticks" in incoming:
+				incoming = incoming[incoming.ticks.gt(0)]
+			if incoming.empty:
+				continue
+			incoming = incoming.set_index("ts_code", verify_integrity=True)
+			if frame_exists(destination):
+				previous = read_frame(destination).set_index("ts_code", verify_integrity=True)
+				# Retries may recover a missing symbol or snapshot, never erase a complete one.
+				incoming = previous.combine_first(incoming)
+			write_frame(destination, incoming.reset_index())
 
 	default_picks_cols = ["ts_code", "position", "is_deep", "indicative", "limit", "budget_fraction"]
 	default_shortlist_cols = ["ts_code", "slot", "gap", "indicative"]
@@ -1543,7 +1629,7 @@ def save_auction_outputs(
 		picks_out.to_csv(batch.path(picks_name), index=False, encoding="utf-8-sig")
 		shortlist_out.to_csv(batch.path(shortlist_name), index=False, encoding="utf-8-sig")
 	return {
-		"auction_history": str(hist_path),
+		"auction_history": str(hist_path) if write_history else "",
 		"picks": str(picks_path),
 		"shortlist": str(shortlist_path),
 	}
@@ -1573,6 +1659,8 @@ def load_prev_nav(
 	df = pd.read_csv(log_path, dtype={"account_id": str})
 	rows = df.loc[df.account_id.eq(account) & df.strategy_id.eq(strategy)]
 	if rows.empty:
+		if not require_history:
+			return float(default_capital)
 		raise ValueError("净资产归档与账户或策略不匹配")
 	row = rows.sort_values("trade_date", kind="stable").iloc[-1]
 	if signal_day and row.trade_date != signal_day:
@@ -1698,9 +1786,33 @@ def execute_auction_buy_orders(
 	*,
 	now: datetime,
 	allow_call_auction: bool = True,
+	wait_settlement: bool = False,
 ) -> list[dict[str, Any]]:
 	"""Submit serially with a fresh clock and an absolute auction-only deadline."""
 	deadline = now.astimezone(SHANGHAI).replace(hour=9, minute=25, second=0, microsecond=0)
+	if isinstance(engine, ExecutionEngine):
+		current = datetime.now(SHANGHAI)
+		if current >= deadline or current.date() != deadline.date() or current.time() < dt_time(9, 24, 57):
+			return [{"client_id": item.client_id, "symbol": item.symbol, "status": "skipped_deadline"} for item in planned]
+		batch = [
+			{
+				"client_id": item.client_id,
+				"symbol": item.symbol,
+				"side": "buy",
+				"quantity": item.quantity,
+				"limit_price": item.limit_price,
+			}
+			for item in planned
+		]
+		return engine.submit_order_batch(
+			batch,
+			quotes,
+			now=current,
+			allow_call_auction=allow_call_auction,
+			allow_concurrent_same_day=True,
+			deadline=deadline,
+			wait_settlement=wait_settlement,
+		)
 	results: list[dict[str, Any]] = []
 	for item in planned:
 		current = datetime.now(SHANGHAI)
@@ -1811,6 +1923,7 @@ __all__ = [
 	"plan_auction_buy_orders",
 	"plan_sell_slice_quantity",
 	"prepare_attack_husky_daily_pipeline",
+	"prepare_early_cutoff_panel",
 	"save_auction_outputs",
 	"save_lots_state",
 	"score_k5_ens20_pos345_candidates",

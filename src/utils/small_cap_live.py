@@ -844,18 +844,39 @@ def cleanup_v5_unfilled_orders(
 	unresolved = engine.ledger.unresolved(engine.account_id, engine.strategy_id)
 	canceled_ids: list[str] = []
 	cancel_errors: dict[str, str] = {}
-	if cancel_unfilled:
-		for row in unresolved:
+	attempted: set[str] = set()
+
+	def _cancel_ready(rows: list[dict[str, Any]]) -> None:
+		if not cancel_unfilled:
+			return
+		for row in rows:
+			cid = row["client_id"]
+			if cid in attempted:
+				continue
+			# 若账本已有持久化撤单声明（acknowledged / unknown），则不重复发撤单写操作
+			if engine.ledger.cancellation(cid) is not None:
+				attempted.add(cid)
+				continue
 			if row["status"] in {"submitted", "partial"} and row.get("broker_id"):
 				try:
-					engine.cancel(row["client_id"])
-					canceled_ids.append(row["client_id"])
+					engine.cancel(cid)
+					attempted.add(cid)
+					cancel_errors.pop(cid, None)
+					if cid not in canceled_ids:
+						canceled_ids.append(cid)
 				except Exception as exc:
-					cancel_errors[row["client_id"]] = str(exc)
+					# 若是在 claim_cancel 之前因瞬时读/sync 失败，保留在重试队列中；
+					# 若已经落盘撤单声明（broker.cancel 写操作结果未知），则标记 attempted 防止重复发撤单。
+					if engine.ledger.cancellation(cid) is not None:
+						attempted.add(cid)
+					cancel_errors[cid] = str(exc)
+
+	_cancel_ready(unresolved)
 	deadline = time_mod.monotonic() + max(0.0, float(seconds))
 	while engine.ledger.unresolved(engine.account_id, engine.strategy_id) and time_mod.monotonic() < deadline:
 		sleep_fn(min(float(interval), max(0.0, deadline - time_mod.monotonic())))
 		engine.sync()
+		_cancel_ready(engine.ledger.unresolved(engine.account_id, engine.strategy_id))
 
 	remaining = engine.ledger.unresolved(engine.account_id, engine.strategy_id)
 	return {

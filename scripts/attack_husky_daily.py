@@ -25,6 +25,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import sys
 import time as time_mod
@@ -47,11 +48,12 @@ from src.atomic_file import atomic_file
 from src.broker_contracts import BrokerEvent
 from src.datahub.config import resolve_tushare_token
 from src.datahub.duckdb_frames import read_frame
-from src.datahub.models import DataRequest
+from src.datahub.models import DataKind, DataRequest
 from src.datahub.resource_lifecycle import close_resources
 from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
-from src.trading.market import live_quotes
+from src.trading.market import live_quotes, stock_lot
+from src.trading.models import Quote
 from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.utils.attack_husky_live import (
 	DEFAULT_CACHE_DIR,
@@ -87,6 +89,7 @@ from src.utils.attack_husky_live import (
 	plan_auction_buy_orders,
 	plan_sell_slice_quantity,
 	prepare_attack_husky_daily_pipeline,
+	prepare_early_cutoff_panel,
 	release_fee_batched_target,
 	save_auction_outputs,
 	save_lots_state,
@@ -95,7 +98,7 @@ from src.utils.attack_husky_live import (
 	sell_slice_client_id,
 	sync_filled_lots,
 )
-from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, WholeQuoteAuctionStream
+from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, StreamingAuctionCollector, WholeQuoteAuctionStream
 from src.utils.commission import ChinaStockCommission
 from src.utils.datahub_client import DataHubClient
 from src.utils.logs import get_service_logger, service_log_session
@@ -315,8 +318,135 @@ def _accepted(result: dict) -> bool:
 
 
 def _confirmed_count(engine, events):
-	# A synchronous acknowledgement can still become an asynchronous rejection.
-	return sum(_accepted(event) and _accepted(engine.order_status(event["client_id"])) for event in events)
+	# 核对全部已派单的唯一 client_id（含异步 sending 与曾短暂 unknown 但经 sync 确认为成交/受理的委托），
+	# 仅排除未发送的 skipped_* 项，以对账后的终态为准。
+	seen: set[str] = set()
+	count = 0
+	for event in events:
+		client_id = event.get("client_id")
+		if not client_id or client_id in seen:
+			continue
+		if str(event.get("status") or "").startswith("skipped_"):
+			continue
+		seen.add(client_id)
+		try:
+			latest = engine.order_status(client_id)
+		except Exception:  # noqa: BLE001 - 未落库（如发送前即报错）按未受理计
+			continue
+		if _accepted(latest):
+			count += 1
+	return count
+
+
+def _preload_auction_exchange_controls(
+	service: Any,
+	symbols: list[str],
+	target_day: str,
+) -> tuple[bool, dict[str, dict[str, Any]], dict[str, tuple[float, float]]]:
+	"""在 09:24:57 关键路径之前一次性预加载交易所日历与标的静态合约控制（涨跌停、价差、可交易态）。"""
+	calendar_verified = False
+	meta_map: dict[str, dict[str, Any]] = {}
+	limits_map: dict[str, tuple[float, float]] = {}
+	if not symbols or not hasattr(service, "get_trade_calendar") or not hasattr(service, "query"):
+		return False, meta_map, limits_map
+	try:
+		cal = service.get_trade_calendar(DataRequest(start=target_day, end=target_day, exchange="SH"), use_cache=False)
+		if cal is not None and not cal.empty and {"trade_date", "is_open"}.issubset(cal):
+			dates = pd.to_datetime(cal["trade_date"]).dt.date.astype(str)
+			calendar_verified = bool((dates.eq(target_day) & cal["is_open"].eq(1)).any())
+	except Exception as exc:  # noqa: BLE001 - 失败时留空并由 live_quotes 兜底校验
+		_SERVICE_LOGGER.warning("盘前预校验交易日历失败（报单时回落 live_quotes）: %s", exc)
+	if not calendar_verified:
+		return False, meta_map, limits_map
+	try:
+		details = service.query(
+			DataKind.INSTRUMENT,
+			DataRequest(symbols=tuple(symbols), frequency="tick", adjust="none"),
+			use_cache=False,
+		)
+	except Exception as exc:  # noqa: BLE001
+		_SERVICE_LOGGER.warning("盘前预加载合约元数据失败（报单时回落 live_quotes）: %s", exc)
+		return calendar_verified, meta_map, limits_map
+	if details is None or details.empty or details.attrs.get("source") != "xtquant" or details["symbol"].duplicated().any():
+		return calendar_verified, meta_map, limits_map
+	for row in details.itertuples(index=False):
+		sym = TickerMapper.normalize(str(row.symbol))
+		upper = float(getattr(row, "UpStopPrice", 0.0) or 0.0)
+		lower = float(getattr(row, "DownStopPrice", 0.0) or 0.0)
+		tick = float(getattr(row, "PriceTick", 0.01) or 0.01)
+		raw_trading = getattr(row, "IsTrading", True)
+		is_trading = False if pd.isna(raw_trading) else bool(raw_trading)
+		if math.isfinite(upper) and math.isfinite(lower) and math.isfinite(tick) and lower > 0 and upper >= lower and tick > 0:
+			meta_map[sym] = {
+				"upper": upper,
+				"lower": lower,
+				"tick": tick,
+				"is_trading": is_trading,
+			}
+			limits_map[sym] = (lower, upper)
+	return calendar_verified, meta_map, limits_map
+
+
+def _quotes_from_frozen(
+	planned,
+	frozen: pd.DataFrame,
+	target_day: str,
+	now_submit: datetime,
+	*,
+	instrument_meta: dict[str, dict[str, Any]] | None = None,
+	security_statuses: dict[str, int] | None = None,
+	calendar_verified: bool = False,
+) -> dict[str, Quote]:
+	"""结合预加载的交易所合约元数据与 09:24:57 全推快照构造下单 Quote；信息不全则留空回落 live_quotes。"""
+	if not calendar_verified or not instrument_meta or frozen is None or frozen.empty or "ts_code" not in frozen:
+		return {}
+	by_code = frozen.drop_duplicates("ts_code", keep="last").set_index("ts_code")
+	quotes: dict[str, Quote] = {}
+	day_dt = datetime.fromisoformat(target_day).replace(tzinfo=SHANGHAI)
+	statuses = security_statuses or {}
+	for item in planned:
+		meta = instrument_meta.get(item.symbol)
+		if meta is None or item.symbol not in by_code.index:
+			continue
+		row = by_code.loc[item.symbol]
+		price = float(row.get("last57", np.nan))
+		md_time_raw = row.get("md_time57", np.nan)
+		md_time = int(md_time_raw) if pd.notna(md_time_raw) else 0
+		# 绝不伪造交易所时间戳：必须有真实 09:24:42..09:24:57 盘口时间戳
+		if not (np.isfinite(price) and price > 0 and 92442000 <= md_time <= 92457000):
+			continue
+		lo = float(meta["lower"])
+		hi = float(meta["upper"])
+		tick = float(meta["tick"])
+		if not (lo <= price <= hi):
+			bound = lo if price < lo else hi
+			if not math.isclose(price, bound, rel_tol=0, abs_tol=1e-8):
+				continue
+			price = bound
+		hh = md_time // 10_000_000
+		mm = (md_time // 100_000) % 100
+		ss = (md_time // 1_000) % 100
+		ms = md_time % 1_000
+		stamp = day_dt.replace(hour=hh, minute=mm, second=ss, microsecond=ms * 1000)
+		sec_status = statuses.get(item.symbol)
+		if sec_status is not None:
+			tradable = int(sec_status) in {11, 12, 13}
+		else:
+			tradable = bool(meta["is_trading"])
+		lot, step = stock_lot(item.symbol)
+		quotes[item.symbol] = Quote(
+			item.symbol,
+			round(price, 4),
+			stamp,
+			"xtquant",
+			lot,
+			step,
+			tick,
+			hi,
+			lo,
+			tradable,
+		)
+	return quotes
 
 
 def _run_auction(
@@ -365,11 +495,13 @@ def _run_auction(
 
 	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
 	models = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=ENTRY_MODEL_KEYS)
-	symbols = sorted({TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()})
-	# Keep a market-wide history even as names rotate into the premarket pool.
-	if signal_day:
+	premarket_symbols = {TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()}
+	symbols = sorted(premarket_symbols)
+	# --single-pass 离线补采或无独立全市场录制器时才扩展至全市场；正常全推流只聚焦盘前候选，
+	# 全市场 5500+ 只竞价归档由专职 market-data-open-auction.service 单一真源落盘。
+	if args.single_pass and signal_day:
 		daily = read_frame(args.raw_data_dir / "raw" / "daily" / f"{signal_day.replace('-', '')}.duckdb", columns=["ts_code"])
-		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | set(symbols))
+		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | premarket_symbols)
 
 	if args.enable_orders:
 		ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -384,112 +516,235 @@ def _run_auction(
 		args.state_dir, args.capital, account=args.account, strategy=args.strategy, signal_day=signal_day,
 		require_history=args.enable_orders and bool(ledger.orders(broker.account_id, args.strategy) or ledger.positions(broker.account_id, args.strategy)),
 	)
-	collector = AuctionCollector(target_day)
 	polls = 0
-	if args.single_pass:
-		ticks = fetch_batched_realtime_ticks(service, symbols, batch_size=args.batch_size)
-		collector.ingest(ticks)
-		polls = 1
-	else:
-		cutoff_clock = dt_time(9, 24, 57)
-		with WholeQuoteAuctionStream(
-			service,
-			target_date=target_day,
-			markets=DEFAULT_WHOLE_MARKETS,
-			symbols=set(symbols),
-			min_md_time=92000000,
-			max_md_time=92457000,
-		) as stream:
+	stream = None
+	streaming_collector: StreamingAuctionCollector | None = None
+	precomputed_path: pd.DataFrame | None = None
+	precomputed_path_ver = -1
+	precomputed_early: pd.DataFrame | None = None
+	precomputed_early_ver = -1
+	clock_warmup_attempted = False
+	clock_warmed = False
+	calendar_verified = False
+	instrument_meta: dict[str, dict[str, Any]] = {}
+	verified_limits: dict[str, tuple[float, float]] = {}
+	security_statuses: dict[str, int] = {}
+	if args.enable_orders and not args.single_pass:
+		calendar_verified, instrument_meta, verified_limits = _preload_auction_exchange_controls(
+			service, symbols, target_day
+		)
+	t_critical_start = time_mod.monotonic()
+	try:
+		if args.single_pass:
+			collector = AuctionCollector(target_day)
+			ticks = fetch_batched_realtime_ticks(service, symbols, batch_size=args.batch_size)
+			collector.ingest(ticks)
+			polls = 1
+			t_critical_start = time_mod.monotonic()
+			frozen, path_df = collector.build_snapshots()
+			t_collect_end = time_mod.monotonic()
+			path_reused = False
+			early_reused = False
+			early_panel = None
+		else:
+			cutoff_clock = dt_time(9, 24, 57)
+			clock_warmup_at = dt_time(9, 24, 40)
+			path_prebuild_at = dt_time(9, 24, 51, 500_000)
+			early_prebuild_at = dt_time(9, 24, 54, 500_000)
+			streaming_collector = StreamingAuctionCollector(
+				target_day,
+				premarket_symbols,
+				limits=verified_limits or None,
+				min_md_time=92000000,
+				max_md_time=92457000,
+			)
+			stream = WholeQuoteAuctionStream(
+				service,
+				target_date=target_day,
+				markets=DEFAULT_WHOLE_MARKETS,
+				collector=streaming_collector,
+			)
+			stream.__enter__()
 			_sleep_until(dt_time(9, 20, 0))
-			while datetime.now(SHANGHAI).time() < cutoff_clock:
-				time_mod.sleep(0.05)
-			raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
-			if raw.empty and datetime.now(SHANGHAI).time() < dt_time(9, 25, 0):
+			while True:
+				now_t = datetime.now(SHANGHAI).time()
+				if now_t >= cutoff_clock:
+					break
+				# 09:24:40 预热 ClockGuard（仅成功检测才会缓存 60s TTL）与账本连接，避免首单现做 3 次 ping
+				if not clock_warmup_attempted and args.enable_orders and now_t >= clock_warmup_at:
+					clock_warmup_attempted = True
+					if hasattr(broker, "clock_skew"):
+						try:
+							broker.clock_skew(force=True, correct=True)
+							clock_warmed = True
+						except Exception as exc:  # noqa: BLE001 - ClockGuard 不缓存失败，submit() 仍会复测拦截
+							_SERVICE_LOGGER.error("盘前时钟预热失败（发单时仍会严格复核）: %s", exc)
+					if hasattr(engine, "sync"):
+						try:
+							engine.sync()
+						except Exception as exc:  # noqa: BLE001
+							_SERVICE_LOGGER.warning("盘前账本预同步失败（发单时仍复核）: %s", exc)
+				# 09:24:51.5 路径窗口封口，单锁原子获取版本戳与 path_df
+				if precomputed_path is None and now_t >= path_prebuild_at:
+					precomputed_path_ver, precomputed_path = streaming_collector.snapshot_path_with_version()
+				# 09:24:54.5 54s 窗口封口，单锁原子获取版本戳与 base+54s 截面，提前完成 early 推理
+				if precomputed_early is None and now_t >= early_prebuild_at:
+					precomputed_early_ver, frozen_early = streaming_collector.snapshot_early_with_version()
+					if not frozen_early.empty:
+						precomputed_early = prepare_early_cutoff_panel(premarket, frozen_early, models)
+				time_mod.sleep(0.02 if now_t >= early_prebuild_at else 0.05)
+
+			t_critical_start = time_mod.monotonic()
+			if streaming_collector.stats["accepted_rows"] == 0 and datetime.now(SHANGHAI).time() < dt_time(9, 25, 0):
 				stream.supplement_snapshot(types=("stock",), timeout_seconds=1.0)
-				raw = stream.collector.to_attack_husky_frame(min_md_time=92000000, max_md_time=92457000)
-			stats = stream.collector.stats
+			bundle = streaming_collector.extract_freeze_bundle(
+				expected_path_version=precomputed_path_ver if precomputed_path is not None else None,
+				expected_early_version=precomputed_early_ver if (precomputed_early is not None and not precomputed_early.empty) else None,
+			)
+			frozen = bundle["frozen"]
+			path_reused = bool(bundle["path_reused"])
+			path_df = precomputed_path if path_reused else bundle["path_df"]
+			early_reused = bool(bundle["early_reused"])
+			early_panel = precomputed_early if early_reused else None
+			security_statuses = bundle["security_statuses"]
+			stats = bundle["stats"]
 			polls = int(stats["pushes"])
+			t_collect_end = time_mod.monotonic()
 			_SERVICE_LOGGER.info(
-				"竞价全推采集完成 | trade_date=%s variant=%s pushes=%d raw_events=%d accepted=%d symbols=%d",
+				"竞价流式采集完成 | trade_date=%s variant=%s pushes=%d raw_events=%d accepted=%d matched=%d extract_ms=%.1f path_reused=%s early_reused=%s clock_warmed=%s",
 				target_day,
 				getattr(args, "variant", "k5_ens20_pos345"),
 				stats["pushes"],
 				stats["raw_events"],
 				stats["accepted_rows"],
-				int(raw["security_id"].nunique()) if not raw.empty else 0,
+				stats["matched_symbols"],
+				(t_collect_end - t_critical_start) * 1000.0,
+				path_reused,
+				early_reused,
+				clock_warmed,
 			)
-		if not raw.empty:
-			collector.ingest(raw.rename(columns={"security_id": "ts_code"}))
 
-	frozen, path_df = collector.build_snapshots()
-	variant = getattr(args, "variant", "k5_ens20_pos345")
-	if variant == "milesone-1":
-		picks, shortlist = score_milesone_1_candidates(premarket, frozen, path_df, models)
-	else:
-		picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models)
-	def save_outputs():
-		return save_auction_outputs(args.state_dir, target_day, frozen=frozen, path_df=path_df, picks=picks, shortlist=shortlist)
+		t_score_start = time_mod.monotonic()
+		variant = getattr(args, "variant", "k5_ens20_pos345")
+		score_kwargs = {"precomputed_early": early_panel} if early_panel is not None else {}
+		if variant == "milesone-1":
+			picks, shortlist = score_milesone_1_candidates(premarket, frozen, path_df, models, **score_kwargs)
+		else:
+			picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models, **score_kwargs)
+		t_score_end = time_mod.monotonic()
 
-	if args.enable_orders:
-		avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
-	else:
-		try:
+		def save_outputs():
+			# 流式模式仅采集盘前候选子集（~1800 只），全市场 5500+ 只竞价归档由专职
+			# market-data-open-auction.service 在 09:26 单一真源落盘；仅 --single-pass 全市场
+			# 模式写入 state_dir/auction_history，避免部分候选覆盖全市场 20 日竞价中位数。
+			return save_auction_outputs(
+				args.state_dir,
+				target_day,
+				frozen=frozen,
+				path_df=path_df,
+				picks=picks,
+				shortlist=shortlist,
+				write_history=bool(args.single_pass),
+			)
+
+		if args.enable_orders:
 			avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
-		except (KeyError, ValueError):
-			avail_cash = float(args.capital)
+		else:
+			try:
+				avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
+			except (KeyError, ValueError):
+				avail_cash = float(args.capital)
 
-	planned = plan_auction_buy_orders(
-		picks,
-		trade_date=target_day,
-		prev_nav=prev_nav,
-		available_cash=avail_cash,
-		fee_fn=_commission_fee_fn,
-	)
+		planned = plan_auction_buy_orders(
+			picks,
+			trade_date=target_day,
+			prev_nav=prev_nav,
+			available_cash=avail_cash,
+			fee_fn=_commission_fee_fn,
+		)
 
-	if not args.enable_orders:
-		saved = save_outputs()
-		preview = {
-			"command": "auction",
-			"mode": "dry_run_no_dispatch",
-			"trade_date": target_day,
-			"variant": VARIANT_NAME,
-			"polls": polls,
-			"candidate_count": len(symbols),
-			"picks_count": len(picks),
-			"planned_count": len(planned),
-			"prev_nav": prev_nav,
-			"available_cash": avail_cash,
-			"artifacts": saved,
-			"planned_orders": [
-				{
-					"client_id": p.client_id, "symbol": p.symbol, "position": p.position,
-					"is_deep": p.is_deep, "quantity": p.quantity, "limit_price": p.limit_price,
-					"budget_fraction": round(p.budget_fraction, 6), "allocated_cash": p.allocated_cash,
-				}
-				for p in planned
-			],
-		}
-		run_dir.mkdir(parents=True, exist_ok=True)
-		with atomic_file(run_dir / "auction_preview.json") as staged:
-			staged.write_text(json.dumps(preview, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
-		_dump(preview)
-		return 0, f"竞价试算完成（规划 {len(planned)} 笔，未派单）"
+		if not args.enable_orders:
+			saved = save_outputs()
+			preview = {
+				"command": "auction",
+				"mode": "dry_run_no_dispatch",
+				"trade_date": target_day,
+				"variant": variant,
+				"polls": polls,
+				"candidate_count": len(symbols),
+				"picks_count": len(picks),
+				"planned_count": len(planned),
+				"prev_nav": prev_nav,
+				"available_cash": avail_cash,
+				"artifacts": saved,
+				"planned_orders": [
+					{
+						"client_id": p.client_id, "symbol": p.symbol, "position": p.position,
+						"is_deep": p.is_deep, "quantity": p.quantity, "limit_price": p.limit_price,
+						"budget_fraction": round(p.budget_fraction, 6), "allocated_cash": p.allocated_cash,
+					}
+					for p in planned
+				],
+			}
+			run_dir.mkdir(parents=True, exist_ok=True)
+			with atomic_file(run_dir / "auction_preview.json") as staged:
+				staged.write_text(json.dumps(preview, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+			_dump(preview)
+			return 0, f"竞价试算完成（规划 {len(planned)} 笔，未派单）"
 
-	if not planned:
-		saved = save_outputs()
-		_dump({
-			"command": "auction", "status": "no_planned_orders", "trade_date": target_day,
-			"polls": polls, "picks_count": len(picks), "artifacts": saved,
-		})
-		return 0, "当日无合格竞价买单"
+		if not planned:
+			saved = save_outputs()
+			_dump({
+				"command": "auction", "status": "no_planned_orders", "trade_date": target_day,
+				"polls": polls, "picks_count": len(picks), "artifacts": saved,
+			})
+			return 0, "当日无合格竞价买单"
 
-	now_submit = datetime.now(SHANGHAI)
-	if now_submit.date().isoformat() != target_day or not dt_time(9, 24, 57) <= now_submit.time() < dt_time(9, 25):
-		save_outputs()
-		return 5, "已错过集合竞价申报窗口"
-	pick_symbols = {p.symbol for p in planned}
-	quotes = live_quotes(service, pick_symbols, now=now_submit, allow_call_auction=True)
-	submitted = execute_auction_buy_orders(engine, planned, quotes, now=now_submit, allow_call_auction=True)
+		now_submit = datetime.now(SHANGHAI)
+		if now_submit.date().isoformat() != target_day or not dt_time(9, 24, 57) <= now_submit.time() < dt_time(9, 25):
+			save_outputs()
+			return 5, "已错过集合竞价申报窗口"
+		pick_symbols = {p.symbol for p in planned}
+		# 优先复用带预校验合约控制（日历/涨跌停/价差/交易态）的 09:24:57 全推快照构造 Quote（0 RPC），
+		# 缺失或未通过合约预校验的标的回落 live_quotes 补齐。
+		quotes = _quotes_from_frozen(
+			planned,
+			frozen,
+			target_day,
+			now_submit,
+			instrument_meta=instrument_meta,
+			security_statuses=security_statuses,
+			calendar_verified=calendar_verified,
+		)
+		missing_quote_syms = pick_symbols - set(quotes)
+		if missing_quote_syms:
+			quotes.update(live_quotes(service, missing_quote_syms, now=now_submit, allow_call_auction=True))
+		t_dispatch_start = time_mod.monotonic()
+		submitted = execute_auction_buy_orders(
+			engine,
+			planned,
+			quotes,
+			now=now_submit,
+			allow_call_auction=True,
+			wait_settlement=False,
+		)
+		t_dispatch_end = time_mod.monotonic()
+		_SERVICE_LOGGER.info(
+			"竞价报单结束 | trade_date=%s planned=%d extract_ms=%.1f score_ms=%.1f dispatch_ms=%.1f total_ms=%.1f finished_at=%s",
+			target_day,
+			len(planned),
+			(t_collect_end - t_critical_start) * 1000.0,
+			(t_score_end - t_score_start) * 1000.0,
+			(t_dispatch_end - t_dispatch_start) * 1000.0,
+			(t_dispatch_end - t_critical_start) * 1000.0,
+			datetime.now(SHANGHAI).strftime("%H:%M:%S.%f")[:-3],
+		)
+	finally:
+		if stream is not None:
+			try:
+				stream.__exit__(None, None, None)
+			except Exception as exc:  # noqa: BLE001 - 退订失败绝不可阻断已发委托的盘后撤单与对账
+				_SERVICE_LOGGER.warning("集合竞价全推退订失败（不影响后续撤单与对账）: %s", exc)
 
 	# 09:25 撮合完成后立即同步并撤销全部未成交残单；09:30:05 复查确保无挂单漏入连续竞价
 	if not args.single_pass:
@@ -509,7 +764,7 @@ def _run_auction(
 		extra_report={
 			"phase": "auction",
 			"trade_date": target_day,
-			"variant": VARIANT_NAME,
+			"variant": variant,
 			"polls": polls,
 			"artifacts": saved,
 			"submitted": submitted,

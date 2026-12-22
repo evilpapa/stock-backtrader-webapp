@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import math
 from datetime import datetime, time, timedelta
@@ -37,6 +38,20 @@ def order_request(row: dict) -> OrderRequest:
 
 def rebalance_client_id(batch_id, side, symbol):
     return hashlib.sha256(f"{batch_id}:{side}:{symbol}".encode()).hexdigest()[:24]
+
+
+def _accepts_keyword(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+def _submit_to_broker(broker, request: OrderRequest, *, wait_settlement: bool = True) -> str:
+    if not wait_settlement and _accepts_keyword(broker.submit, "wait_settlement"):
+        return broker.submit(request, wait_settlement=False)
+    return broker.submit(request)
 
 
 class ExecutionEngine:
@@ -95,17 +110,22 @@ class ExecutionEngine:
         if not reconciliation["ok"]:
             raise AccountReconciliationBlocked(reconciliation)
 
-    def _dispatch(self, request, *, deadline=None):
+    def _dispatch(self, request, *, deadline=None, wait_settlement: bool = True):
         """Reserve once, commit locally, then dispatch once; never retry a write."""
         if not self.ledger.reserve(request):
             return
         try:
             if deadline is not None and datetime.now(SHANGHAI) >= deadline:
                 raise OrderDisabled("order dispatch deadline expired")
-            broker_id = self.broker.submit(request)
-            if not broker_id or str(broker_id) in {"-1", "0"}:
+            broker_id = _submit_to_broker(self.broker, request, wait_settlement=wait_settlement)
+            if broker_id and str(broker_id) not in {"-1", "0"}:
+                self.ledger.update_status(request.client_id, "submitted", str(broker_id))
+            elif not wait_settlement and broker_id == "":
+                self.ledger.update_status(
+                    request.client_id, "sending", detail="dispatched awaiting broker order id"
+                )
+            else:
                 raise RuntimeError("broker returned no confirmed order identity")
-            self.ledger.update_status(request.client_id, "submitted", str(broker_id))
         except OrderDisabled as exc:
             self.ledger.update_status(request.client_id, "rejected", detail=str(exc))
         except Exception as exc:
@@ -162,6 +182,119 @@ class ExecutionEngine:
             self.broker.set_quotes({symbol: quote})
         self._dispatch(request, deadline=deadline)
         return self.order_status(client_id)
+
+    def submit_order_batch(
+        self,
+        orders: list[dict],
+        quotes: dict[str, Quote],
+        *,
+        now: datetime,
+        allow_call_auction: bool = False,
+        allow_concurrent_same_day: bool = False,
+        deadline: datetime | None = None,
+        wait_settlement: bool = True,
+    ) -> list[dict]:
+        """Validate once and dispatch a batch of explicit limit orders under a tight auction deadline."""
+        if now.tzinfo is None:
+            raise ValueError("now must be timezone aware")
+        if not orders:
+            return []
+        day = now.astimezone(SHANGHAI).date().isoformat()
+        self.sync()
+        batch_quotes = {}
+        prepared = []
+        seen_client_ids: set[str] = set()
+        seen_new_pairs: set[tuple[str, str]] = set()
+        for item in orders:
+            client_id = item["client_id"]
+            if not client_id or len(client_id) > 24 or not client_id.isascii() or not client_id.isalnum():
+                raise ValueError("client_id must be 1..24 ASCII letters/digits")
+            if client_id in seen_client_ids:
+                raise ValueError(f"duplicate client_id in batch: {client_id}")
+            seen_client_ids.add(client_id)
+            symbol = TickerMapper.normalize(item["symbol"])
+            side = item["side"]
+            quantity = item["quantity"]
+            limit_price = item["limit_price"]
+            request = OrderRequest(
+                client_id, self.account_id, self.strategy_id, "explicit",
+                symbol, side, quantity, positive(limit_price, "limit price"), day,
+            )
+            # 先解析已有订单身份（幂等恢复/只读查询不得被行情缺失或未结闸门阻断）
+            existing = self.ledger.order(client_id)
+            if existing:
+                self.ledger.validate_identity(request, existing)
+                prepared.append((item, None, self.order_status(client_id)))
+                continue
+            if side not in {"buy", "sell"} or type(quantity) is not int or quantity <= 0:
+                raise ValueError("invalid side/quantity")
+            pair = (symbol, side)
+            if pair in seen_new_pairs:
+                raise ValueError(f"duplicate (symbol, side) in batch: {symbol}/{side}")
+            seen_new_pairs.add(pair)
+            quote = quotes.get(symbol)
+            if quote is None or quote.symbol != symbol or not quote.tradable:
+                prepared.append((item, None, {"client_id": client_id, "symbol": symbol, "status": "skipped_missing_quote"}))
+                continue
+            ticks = limit_price / quote.price_tick
+            if not math.isclose(ticks, round(ticks), rel_tol=0, abs_tol=1e-7):
+                raise ValueError("limit price violates exchange tick")
+            if quote.lower_limit is not None and limit_price < quote.lower_limit - 1e-8 or quote.upper_limit is not None and limit_price > quote.upper_limit + 1e-8:
+                raise ValueError("limit price outside exchange limits")
+            if side == "buy" and quote.buy_quantity(quantity) != quantity:
+                raise ValueError("buy quantity violates exchange lot")
+            batch_quotes[symbol] = quote
+            prepared.append((item, request, None))
+
+        new_requests = [req for _, req, _ in prepared if req is not None]
+        if new_requests:
+            unresolved = self.ledger.unresolved(self.account_id, self.strategy_id)
+            if unresolved:
+                if not allow_concurrent_same_day:
+                    raise RuntimeError("strategy has unresolved orders; reconcile before another submission")
+                batch_pairs = {(req.symbol, req.side) for req in new_requests}
+                blocking = [
+                    r for r in unresolved
+                    if r["trade_date"] != day
+                    or r["status"] in {"sending", "unknown"}
+                    or (r["symbol"], r["side"]) in batch_pairs
+                ]
+                if blocking:
+                    raise RuntimeError("strategy has blocking unresolved orders; reconcile before another submission")
+            self.ledger.advance_day(self.account_id, self.strategy_id, day)
+            self._validate_live(batch_quotes, None, day, now, allow_call_auction=allow_call_auction)
+            if hasattr(self.broker, "set_quotes"):
+                self.broker.set_quotes(batch_quotes)
+
+        results = []
+        halted_reason: str | None = None
+        for item, request, preset in prepared:
+            if preset is not None:
+                results.append(preset)
+                continue
+            if halted_reason is not None:
+                results.append({
+                    "client_id": request.client_id,
+                    "symbol": request.symbol,
+                    "status": "skipped_unresolved",
+                    "detail": halted_reason,
+                })
+                continue
+            if deadline is not None and datetime.now(SHANGHAI) >= deadline:
+                results.append({"client_id": request.client_id, "symbol": request.symbol, "status": "skipped_deadline"})
+                continue
+            try:
+                self._dispatch(request, deadline=deadline, wait_settlement=wait_settlement)
+                status_row = self.order_status(request.client_id)
+                results.append(status_row)
+                # 仅显式确认异步入柜台（sending）或已确认/已拒单可继续后续新单；
+                # 一旦前序兄弟单因超时/异常落入 unknown，立即停止后续新单避免资金与仓位状态发散。
+                if status_row.get("status") == "unknown":
+                    halted_reason = f"halted after unknown order {request.client_id}"
+            except Exception as exc:  # noqa: BLE001 - expose each failed submission for reconciliation
+                results.append({"client_id": request.client_id, "symbol": request.symbol, "status": "error", "detail": str(exc)})
+                halted_reason = f"halted after dispatch error on {request.client_id}: {exc}"
+        return results
 
     def order_status(self, client_id: str, *, refresh=False):
         if refresh:
