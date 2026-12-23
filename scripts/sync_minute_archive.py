@@ -1,4 +1,4 @@
-"""盘后 15:40 1 分钟 K 线批量下载、qmt-parser 本地解析、校验补数与 Parquet 落盘入口。"""
+"""盘后 1 分钟 K 线批量下载、qmt-parser 本地解析、校验补数与 Parquet 落盘入口。"""
 
 from __future__ import annotations
 

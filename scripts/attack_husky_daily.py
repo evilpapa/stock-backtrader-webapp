@@ -431,8 +431,12 @@ def _quotes_from_frozen(
 		sec_status = statuses.get(item.symbol)
 		if sec_status is not None:
 			tradable = int(sec_status) in {11, 12, 13}
+		elif bool(meta["is_trading"]):
+			tradable = True
 		else:
-			tradable = bool(meta["is_trading"])
+			# Big QMT 静态合约 IsTrading 对现货常返 False；缺少实时交易阶段(openInt)时不盲目返回
+			# tradable=False 屏蔽 live_quotes 兜底，留空由调用方实查盘口阶段。
+			continue
 		lot, step = stock_lot(item.symbol)
 		quotes[item.symbol] = Quote(
 			item.symbol,

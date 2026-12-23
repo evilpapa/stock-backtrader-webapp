@@ -576,6 +576,14 @@ def test_streaming_collector_out_of_order_correction_invalidation_and_zero_denom
     str_frozen, str_path = bundle["frozen"], bundle["path_df"]
 
     assert bundle["security_statuses"] == {sym: 12}
+
+    # Big QMT 真实全推只提供 openInt（如 12=集合竞价，stockStatus=3 为废弃字段），必须优先读取 openInt
+    streaming_qmt = StreamingAuctionCollector(day, {sym}, min_md_time=92000000, max_md_time=92457000)
+    qmt_tick = _tick(9, 24, 57, 9.95, 200.0, bs2=30.0, as2=5.0)
+    qmt_tick["openInt"] = 12
+    qmt_tick["stockStatus"] = 3
+    streaming_qmt.on_push({sym: qmt_tick})
+    assert streaming_qmt.extract_freeze_bundle()["security_statuses"] == {sym: 12}
     assert int(str_path.loc[0, "ticks"]) == int(ref_path.loc[0, "ticks"]) == 2
     for col in ref_path.columns:
         if col in ("ts_code", "date"):

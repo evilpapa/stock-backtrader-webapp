@@ -253,6 +253,16 @@ def test_sync_minute_archive_parses_dat_repairs_missing_and_publishes_parquet(tm
     assert again["status"] == "skipped"
 
 
+def test_minute_archive_timer_runs_once_on_weekday_evenings():
+    timer = Path(__file__).resolve().parents[1] / "deploy/systemd/market-data/market-data-minute-archive.timer"
+    lines = timer.read_text().splitlines()
+    assert [line for line in lines if line.startswith("OnCalendar=")] == [
+        "OnCalendar=Mon..Fri *-*-* 18:45:00 Asia/Shanghai",
+    ]
+    assert "Persistent=false" in lines
+    assert "Unit=market-data-minute-archive.service" in lines
+
+
 def test_sync_minute_archive_cli_disables_bigqmt_local_cache(monkeypatch, tmp_path):
     import os
     from scripts import sync_minute_archive

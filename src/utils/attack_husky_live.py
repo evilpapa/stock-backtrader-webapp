@@ -310,16 +310,16 @@ def _load_prior_auction_medians(
 		return part.loc[part.date.lt(today)].dropna(subset=fields, how="all")
 
 	frames = []
-	full_dates: set[pd.Timestamp] = set()
-	for is_full, group in ((False, state_paths), (True, r22_paths), (True, full_paths)):
+	archive_dates: set[pd.Timestamp] = set()
+	for is_archive, group in ((False, state_paths), (False, r22_paths), (True, full_paths)):
 		for path in group:
 			if frame_exists(path):
 				df = read_frame(path)
 				if {"date", "ts_code"}.issubset(df):
 					part = matched(df)
 					frames.append(part)
-					if is_full and not part.empty:
-						full_dates.update(part.date.unique())
+					if is_archive and not part.empty:
+						archive_dates.update(part.date.unique())
 	combined = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["date", "ts_code", *fields])
 	if calendar is None:
 		calendar = pd.DatetimeIndex(combined.date.unique()).sort_values()
@@ -328,6 +328,8 @@ def _load_prior_auction_medians(
 	missing_days = set(days.difference(recent.date))
 
 	def _csv_cache_needs_rebuild(day_ts: pd.Timestamp, csv_file: Path) -> bool:
+		if day_ts in archive_dates:
+			return False
 		tag_str = day_ts.strftime("%Y%m%d")
 		cache_file = r22_hist_dir / f"{tag_str}.duckdb"
 		meta_file = r22_hist_dir / f"{tag_str}.meta.json"
@@ -355,9 +357,21 @@ def _load_prior_auction_medians(
 			if not mandatory and not _csv_cache_needs_rebuild(day, csv_file):
 				continue
 			csv_sha = file_sha256(csv_file)
-			# 始终解析完整全市场 CSV 分区（symbols=()），避免按子集查询后污染日期级缓存
+			# 始终优先解析完整全市场 CSV 分区（symbols=()），避免按子集查询后污染日期级缓存；
+			# 若外部历史 CSV 含北交所同秒冲突报价，则退化为仅按沪深标的集合读取。
 			request = DataRequest(symbols=(), start=tag, end=tag, frequency="tick", adjust="none")
-			raw = repo.query(DataKind.TICK, request).data.rename(columns={"security_id": "ts_code"})
+			complete_cache = True
+			try:
+				raw = repo.query(DataKind.TICK, request).data.rename(columns={"security_id": "ts_code"})
+			except ValueError as exc:
+				if "同一证券时间戳存在不同报价" not in str(exc) or not symbols:
+					raise
+				sh_sz = tuple(sorted({str(code) for code in symbols if str(code).endswith((".SH", ".SZ"))}))
+				if not sh_sz:
+					raise
+				fallback_req = DataRequest(symbols=sh_sz, start=tag, end=tag, frequency="tick", adjust="none")
+				raw = repo.query(DataKind.TICK, fallback_req).data.rename(columns={"security_id": "ts_code"})
+				complete_cache = len(sh_sz) >= 1000
 		collector = AuctionCollector(tag)
 		collector.ingest(raw)
 		frozen, _ = collector.build_snapshots()
@@ -370,7 +384,7 @@ def _load_prior_auction_medians(
 		write_frame(r22_hist_dir / f"{tag}.duckdb", frozen)
 		with atomic_file(r22_hist_dir / f"{tag}.meta.json") as staged:
 			staged.write_text(
-				json.dumps({"complete": True, "csv_sha256": csv_sha, "symbols": int(part["ts_code"].nunique())}, indent=2) + "\n",
+				json.dumps({"complete": complete_cache, "csv_sha256": csv_sha, "symbols": int(part["ts_code"].nunique())}, indent=2) + "\n",
 				encoding="utf-8",
 			)
 		keep = recent.loc[recent.date.ne(day)]

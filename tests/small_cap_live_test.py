@@ -58,9 +58,14 @@ def test_reconcile_timer_refreshes_simulation_and_skips_closed_days(monkeypatch,
 	assert "OnCalendar=*-*-* 16:00:00 Asia/Shanghai" in timer
 	assert "Unit=small-cap-v5-reconcile.service" in timer
 	service = (units / "small-cap-v5-reconcile.service").read_text().splitlines()
-	assert "After=network-online.target market-data-minute-archive.service" in service
 	husky = (units.parent / "attack-husky/attack-husky-reconcile.service").read_text().splitlines()
-	assert "After=network-online.target market-data-minute-archive.service small-cap-v5-reconcile.service" in husky
+	for line in service + husky:
+		if line.startswith(("After=", "Requires=", "Wants=")):
+			assert "market-data-minute-archive.service" not in line
+	assert "After=network-online.target small-cap-v5-reconcile.service" in husky
+	husky_timer = (units.parent / "attack-husky/attack-husky-reconcile.timer").read_text().splitlines()
+	assert "OnCalendar=Mon..Fri *-*-* 15:15:00 Asia/Shanghai" in husky_timer
+	assert "OnCalendar=Mon..Fri *-*-* 16:05:00 Asia/Shanghai" in husky_timer
 	[command] = [line.removeprefix("ExecStart=") for line in service if line.startswith("ExecStart=")]
 	_, script, *argv = shlex.split(command)
 	assert Path(script).name == "small_cap_v5_daily.py"

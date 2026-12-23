@@ -1,7 +1,7 @@
 [Unit]
 Description=Attack Husky (milesone-1) QMT 模拟账号盘后对账与净值归档
-# 同一 QMT 队列上的两个对账任务在分钟归档结束后依次执行，不主动拉起其他服务。
-After=network-online.target market-data-minute-archive.service small-cap-v5-reconcile.service
+# 共用 QMT 队列，两个对账任务重叠时让 Small Cap V5 先执行。
+After=network-online.target small-cap-v5-reconcile.service
 Wants=network-online.target
 
 [Service]

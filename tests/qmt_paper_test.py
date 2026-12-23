@@ -5,13 +5,13 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from src.trading.qmt_paper import plan_digest, submit_plan, validate_plan
+from src.trading.qmt_paper import SIMULATED_ACCOUNT_ID, plan_digest, submit_plan, validate_plan
 
 NOW = datetime(2026, 11, 6, 10, 0, tzinfo=ZoneInfo('Asia/Shanghai'))
 
 
 def plan():
-    return {'environment': 'broker_simulation', 'account_id': '86962531', 'trade_date': '2026-11-06',
+    return {'environment': 'broker_simulation', 'account_id': SIMULATED_ACCOUNT_ID, 'trade_date': '2026-11-06',
             'signal_date': '2026-11-05', 'orders': [{'symbol': '000001.SZ', 'quantity': 100, 'limit_price': 10.0}]}
 
 
@@ -21,7 +21,7 @@ class FakeBroker:
         self.fail = fail
 
     def snapshot(self):
-        return {'account_id': '86962531', 'cash': 200000, 'positions': [], 'orders': []}
+        return {'account_id': SIMULATED_ACCOUNT_ID, 'cash': 200000, 'positions': [], 'orders': []}
 
     def buy_limit(self, *args):
         self.calls.append(args)

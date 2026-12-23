@@ -675,10 +675,13 @@ class StreamingAuctionCollector:
                 # 保留同毫秒作废信号：仅当该毫秒曾落入历史时才会触发单票重算
                 updates.append((idx, md_time, None))
                 continue
-            raw_status = tick.get("securityStatus")
-            if raw_status is None:
-                raw_status = tick.get("security_status")
-            sec_status = _finite_int(raw_status, -1) if raw_status is not None and raw_status != "" else -1
+            raw_status = None
+            for status_key in ("openInt", "securityStatus", "security_status", "stockStatus"):
+                candidate_status = tick.get(status_key)
+                if candidate_status is not None and candidate_status != "":
+                    raw_status = candidate_status
+                    break
+            sec_status = _finite_int(raw_status, -1) if raw_status is not None else -1
             updates.append((idx, md_time, (last_px, bid_size1, bid_size2, ask_size2, pre_close, lo, hi, sec_status)))
             accepted += 1
 

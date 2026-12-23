@@ -702,6 +702,45 @@ def test_prepare_early_panel_equivalence_and_partial_history_csv_upgrade(tmp_pat
     ).set_index("ts_code")
     assert med_repaired.loc["600001.SH", "prior_matched_54"] == pytest.approx(900000.0)
 
+    # 3. 若某日已在 full_paths（volume/auction_dec.duckdb）归档，即使 CSV 存在北交所同秒冲突也不重扫；
+    #    若未归档但 CSV 含北交所同秒冲突，则自动回退至沪深标的查询不崩溃
+    day2 = pd.Timestamp("2026-12-15")
+    csv_path2 = csv_root / "202612" / "20261215.csv"
+    pd.DataFrame(
+        [
+            {
+                "security_id": "600000.SH", "md_date": 20261215, "md_time": 92454000,
+                "min": 9.0, "max": 11.0, "pre_close": 10.0, "last": 10.0, "open": 0.0,
+                "num_trades": 0, "total_volume_trade": 0.0, "total_value_trade": 0.0,
+                "bid1": 10.0, "bid2": 0.0, "bid_size1": 500.0, "bid_size2": 0.0,
+                "ask1": 10.0, "ask2": 0.0, "ask_size1": 500.0, "ask_size2": 0.0,
+            },
+            {
+                "security_id": "920113.BJ", "md_date": 20261215, "md_time": 92150000,
+                "min": 20.0, "max": 40.0, "pre_close": 34.5, "last": 36.36, "open": 0.0,
+                "num_trades": 0, "total_volume_trade": 0.0, "total_value_trade": 0.0,
+                "bid1": 36.36, "bid2": 0.0, "bid_size1": 289.0, "bid_size2": 0.0,
+                "ask1": 36.36, "ask2": 0.0, "ask_size1": 289.0, "ask_size2": 11.0,
+            },
+            {
+                "security_id": "920113.BJ", "md_date": 20261215, "md_time": 92150000,
+                "min": 20.0, "max": 40.0, "pre_close": 34.5, "last": 36.25, "open": 0.0,
+                "num_trades": 0, "total_volume_trade": 0.0, "total_value_trade": 0.0,
+                "bid1": 36.25, "bid2": 0.0, "bid_size1": 289.0, "bid_size2": 0.0,
+                "ask1": 36.25, "ask2": 0.0, "ask_size1": 289.0, "ask_size2": 7.0,
+            },
+        ]
+    ).to_csv(csv_path2, index=False)
+    med_bj_fallback = live._load_prior_auction_medians(
+        "2026-12-16",
+        cache_dir=tmp_path / "cache3",
+        state_dir=tmp_path / "state3",
+        window=1,
+        calendar=pd.DatetimeIndex([day2]),
+        symbols=("600000.SH", "920113.BJ"),
+    ).set_index("ts_code")
+    assert med_bj_fallback.loc["600000.SH", "prior_matched_54"] == pytest.approx(500000.0)
+
 
 def test_run_auction_staged_clock_warmup_prebuilds_and_skips_partial_history(tmp_path, monkeypatch):
     from src.datahub.router import RoutePolicy
@@ -874,6 +913,17 @@ def test_quotes_from_frozen_enforces_exchange_controls_and_security_status():
         planned, frozen, "2026-12-22", now_submit, instrument_meta=meta, security_statuses={SYMBOL: 10}, calendar_verified=True
     )
     assert q_halted[SYMBOL].tradable is False
+
+    # Big QMT 静态 IsTrading=False 时：若有实时 openInt=12 则 tradable=True；若缺实时阶段则留空回落 live_quotes
+    meta_static_false = {SYMBOL: {**meta[SYMBOL], "is_trading": False}}
+    q_openint = daily._quotes_from_frozen(
+        planned, frozen, "2026-12-22", now_submit, instrument_meta=meta_static_false, security_statuses={SYMBOL: 12}, calendar_verified=True
+    )
+    assert q_openint[SYMBOL].tradable is True
+    q_missing_phase = daily._quotes_from_frozen(
+        planned, frozen, "2026-12-22", now_submit, instrument_meta=meta_static_false, security_statuses={}, calendar_verified=True
+    )
+    assert q_missing_phase == {}
 
 
 def test_submit_order_batch_guards_duplicates_unknown_halts_and_allows_sending_replay(tmp_path):
