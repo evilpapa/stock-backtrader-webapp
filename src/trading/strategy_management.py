@@ -116,6 +116,8 @@ class StrategyPortfolio:
     batches: list[dict]
     orders: list[dict]
     marks: dict[str, PriceMark]
+    units: float
+    net_flow: float
 
 
 def load_portfolio(path: Path, account: str, strategy_id: str) -> StrategyPortfolio:
@@ -133,6 +135,7 @@ def load_portfolio(path: Path, account: str, strategy_id: str) -> StrategyPortfo
                 marks[symbol] = PriceMark(price, day, f"{item['source']} 调仓报价")
     return StrategyPortfolio(
         day, wallet["cash"], wallet["initial_cash"], snapshot.positions, snapshot.batches, snapshot.orders, marks,
+        snapshot.capital["units"], snapshot.capital["net_flow"],
     )
 
 

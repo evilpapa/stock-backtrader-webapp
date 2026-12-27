@@ -2,16 +2,33 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .config import DataHubConfig, load_config
 from .factory import ProviderFactory
 from .normalizer import Normalizer
-from .router import DataRouter
+from .router import DataRouter, RoutePolicy
 from .resource_lifecycle import close_on_error
 from .service import MarketDataService
 from .storage import DataRepository, MemoryCache
+
+if TYPE_CHECKING:
+    from .providers.qmt_bridge import BridgeProfile, SimulationDispatch
+
+
+@contextmanager
+def open_qmt_service(profile: BridgeProfile, *, clock=None, dispatch: SimulationDispatch | None = None):
+    """默认只读的部署入口。执行行情仅使用同一个经身份检查的桥接，不构造备用源或缓存。"""
+    from .providers.qmt_bridge import bridge_providers
+
+    with bridge_providers(profile, clock=clock, dispatch=dispatch) as (broker, quotes):
+        router = DataRouter({quotes.name: quotes}, {
+            kind: RoutePolicy((quotes.name,)) for kind in DataRouter.DEFAULT_POLICIES if quotes.supports(kind)
+        })
+        yield broker, MarketDataService(router)
 
 
 def create_repository_service(repository: DataRepository) -> MarketDataService:

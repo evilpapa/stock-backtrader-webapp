@@ -1,0 +1,12 @@
+[Unit]
+Description=Simulation schedule $job for %i
+
+[Timer]
+$calendar
+Persistent=false
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=$job@%i.service
+
+[Install]
+WantedBy=timers.target

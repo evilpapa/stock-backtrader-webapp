@@ -75,7 +75,7 @@ pay20 从原分片到按门槛分批，未卖完的批次累计占用从 1,578 �
 
 ```bash
 research() {
-    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
+    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m "$@"
 }
 research scripts.attack_husky.r23_batch
 research scripts.attack_husky.r23_batch_review

@@ -1,0 +1,13 @@
+[Unit]
+Description=Simulation $job for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=$project
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+${environment}ExecStart=$interpreter -m scripts.trading_schedule run $job --instance %i --config %h/.config/quant/schedule.toml$permission
+TimeoutStartSec=${timeout}min
+Restart=no

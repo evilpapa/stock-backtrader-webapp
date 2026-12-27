@@ -54,7 +54,29 @@ from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import resolve_exchange_trade_dates, sync_v5_daily_data
 
 ROOT = live.PAPER_STATE_DIR
+SHADOW_ROOT: Path | None = None
+_POST_LOCK_HOOKS: list | None = None
 MINUTES_ROOT = Path("data/tick_1m_parquet")
+
+
+def _shadow_root(root: Path) -> Path:
+    if SHADOW_ROOT is not None:
+        return SHADOW_ROOT
+    return (
+        live.SHADOW_V2_VOL50_STATE_DIR
+        if Path(root).resolve() == live.PAPER_STATE_DIR.resolve()
+        else Path(root) / ".shadow_v2_vol50"
+    )
+
+
+def _dispatch_shadow_hook(fn) -> None:
+    if _POST_LOCK_HOOKS is not None:
+        _POST_LOCK_HOOKS.append(fn)
+    else:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 - shadow hook must never break main paper pipeline
+            _SERVICE_LOGGER.warning("V2_vol50 影子旁路异常（不影响主盘）: %s", exc)
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "attack_husky"
 _SERVICE_LOGGER = get_service_logger("attack_husky")
 
@@ -104,7 +126,7 @@ def prepare(root, day, previous):
     return f"盘前候选 {len(candidates)} 只"
 
 
-def score_ticks(premarket, ticks, day, models):
+def _auction_inputs_from_ticks(premarket, ticks, day):
     # Exclude the opening match before constructing features, even on archived tick replays.
     dates = live._trading_dates(ticks["trade_date"] if "trade_date" in ticks else ticks["md_date"])
     before = ticks.loc[dates.eq(pd.Timestamp(day)) & ticks.md_time.between(92000000, 92457000)].copy()
@@ -113,7 +135,12 @@ def score_ticks(premarket, ticks, day, models):
     path = snapshot_path(before)
     if not premarket.date.eq(pd.Timestamp(day)).all() or path.empty:
         raise ValueError("Missing auction path or stale premarket data")
-    return shortlist(premarket, frozen.drop(columns=["auction", "value", "lots"]), path, models)
+    return frozen.drop(columns=["auction", "value", "lots"]), path
+
+
+def score_ticks(premarket, ticks, day, models):
+    frozen, path = _auction_inputs_from_ticks(premarket, ticks, day)
+    return shortlist(premarket, frozen, path, models)
 
 
 def auction(root, day, previous):
@@ -169,6 +196,13 @@ def auction(root, day, previous):
         )
         picks.to_csv(batch.path("instructions.csv"), index=False)
         pool.to_parquet(batch.path("decision.parquet"), index=False)
+    if day >= rollover.FIRST_SESSION:
+        def _run_shadow_freeze():
+            from scripts import attack_husky_shadow as shadow
+
+            shadow.maybe_freeze_from_ticks(root, _shadow_root(root), day, previous, premarket, raw)
+
+        _dispatch_shadow_hook(_run_shadow_freeze)
     return f"模拟委托 {len(picks)} 笔，等待竞价终值"
 
 
@@ -407,6 +441,19 @@ def run(stage, root, day, client):
         result = publish_nav(root, day)
         if stage == "reconcile" and day == rollover.LAST_LABEL:
             rollover.train(root, client, day)
+            def _train_shadow():
+                from scripts import attack_husky_shadow as shadow
+
+                shadow.maybe_train_2027(root, _shadow_root(root), client, day)
+
+            _dispatch_shadow_hook(_train_shadow)
+        elif stage == "reconcile" and day >= rollover.FIRST_SESSION:
+            def _rec_shadow():
+                from scripts import attack_husky_shadow as shadow
+
+                shadow.maybe_reconcile(root, _shadow_root(root), day, previous, client, base_source="paper")
+
+            _dispatch_shadow_hook(_rec_shadow)
         return result
     if stage == "prepare":
         sync_v5_daily_data(previous, client=client)
@@ -414,6 +461,13 @@ def run(stage, root, day, client):
         opening(root, previous)
         if pd.Timestamp(day).year == rollover.YEAR and not (root / "models" / str(rollover.YEAR)).exists():
             rollover.train(root, client, previous)
+        if pd.Timestamp(day).year == rollover.YEAR:
+            def _prep_shadow():
+                from scripts import attack_husky_shadow as shadow
+
+                shadow.maybe_prepare(root, _shadow_root(root), day, previous, client)
+
+            _dispatch_shadow_hook(_prep_shadow)
         directory.mkdir(parents=True, exist_ok=True)
         return prepare(root, day, previous)
     if stage == "auction":
@@ -436,6 +490,19 @@ def run(stage, root, day, client):
     result = settle(root, day, previous)
     if day == rollover.LAST_LABEL:
         rollover.train(root, client, day)
+        def _train_shadow_end():
+            from scripts import attack_husky_shadow as shadow
+
+            shadow.maybe_train_2027(root, _shadow_root(root), client, day)
+
+        _dispatch_shadow_hook(_train_shadow_end)
+    elif day >= rollover.FIRST_SESSION:
+        def _rec_shadow_end():
+            from scripts import attack_husky_shadow as shadow
+
+            shadow.maybe_reconcile(root, _shadow_root(root), day, previous, client, base_source="paper")
+
+        _dispatch_shadow_hook(_rec_shadow_end)
     return result
 
 
@@ -455,12 +522,21 @@ def main(argv=None):
     started = time.monotonic()
     with service_log_session(_resolve_log_dir(), "attack_husky", stage) as log:
         log.info("启动阶段 %s | trade_date=%s pid=%d root=%s", stage, day, os.getpid(), ROOT)
+        global _POST_LOCK_HOOKS
+        post_lock_hooks = []
         try:
-            with (
-                _exclusive_lock(ROOT / ".lock", wait_seconds=30),
-                closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client,
-            ):
-                result = run(stage, ROOT, day, client)
+            with closing(DataHubClient(token=resolve_tushare_token(dotenv_path=Path(".env")))) as client:
+                _POST_LOCK_HOOKS = post_lock_hooks
+                try:
+                    with _exclusive_lock(ROOT / ".lock", wait_seconds=30):
+                        result = run(stage, ROOT, day, client)
+                finally:
+                    _POST_LOCK_HOOKS = None
+                for hook in post_lock_hooks:
+                    try:
+                        hook()
+                    except Exception as exc:  # noqa: BLE001 - post-lock shadow hook must never fail main exit
+                        log.warning("V2_vol50 影子释锁后钩子异常（不影响主盘）: %s", exc)
         except SystemExit as exc:
             elapsed = time.monotonic() - started
             if exc.code not in (None, 0):

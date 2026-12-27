@@ -223,3 +223,162 @@ def test_qmt_rejects_other_accounts_and_incomplete_positions():
     bridge.positions = None
     with pytest.raises(RuntimeError, match="响应不完整"):
         read_test_account_assets("10001", trader=bridge)
+
+
+def test_qmt_asset_config_defaults_to_current_sim_account_and_reads_dotenv(tmp_path, monkeypatch):
+    from src.asset_qmt_config import SIMULATED_ACCOUNT_ID, QmtAssetConfig
+
+    monkeypatch.delenv("ASSET_QMT_TEST_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("ASSET_QMT_TEST_ORDER_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("ASSET_QMT_TEST_VK_URL", raising=False)
+    monkeypatch.setenv("BIGQMT_ACCOUNT_ID", "40226423")
+
+    missing = tmp_path / "missing.env"
+    default_cfg = QmtAssetConfig.from_env(dotenv_path=missing)
+    assert default_cfg.account_id == SIMULATED_ACCOUNT_ID == "99021736"
+    assert default_cfg.order_account_id == ""
+    assert default_cfg.vk_url is None
+
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        'ASSET_QMT_TEST_ACCOUNT_ID="99021736"\n'
+        'ASSET_QMT_TEST_VK_URL=valkey://127.0.0.1:6379/5\n'
+        'ASSET_QMT_TEST_ORDER_ACCOUNT_ID=99021736\n',
+        encoding="utf-8",
+    )
+    from_dotenv = QmtAssetConfig.from_env(dotenv_path=dotenv)
+    assert from_dotenv.account_id == "99021736"
+    assert from_dotenv.vk_url == "valkey://127.0.0.1:6379/5"
+    assert from_dotenv.order_account_id == ""
+    assert not from_dotenv.permits_orders_for("99021736")
+
+    monkeypatch.setenv("ASSET_QMT_TEST_ACCOUNT_ID", "")
+    assert QmtAssetConfig.from_env(dotenv_path=dotenv).account_id == ""
+
+
+def test_qmt_test_snapshot_handles_object_fallbacks_nonfinite_values_and_negative_cost():
+    class CompatBridge:
+        def __init__(self):
+            self.client = SimpleNamespace(account_id="99021736", call=lambda m: {"pong": True, "account_id": "99021736"})
+            self.stopped = False
+            self.total_asset = 100000.5
+
+        def query_stock_asset(self, account):
+            return SimpleNamespace(
+                account_id="99021736",
+                total_asset=self.total_asset,
+                available_cash=None,
+                cash=50000.25,
+                frozen_cash=float("nan"),
+                market_value=50000.25,
+            )
+
+        def query_stock_positions(self, account):
+            return [
+                SimpleNamespace(
+                    account_id="99021736",
+                    stock_code="600519.SH",
+                    stock_name="贵州茅台",
+                    volume=100,
+                    can_use_volume=100,
+                    cost_price=None,
+                    avg_price=1500.0,
+                    price=float("nan"),
+                    market_value=160000.0,
+                ),
+                SimpleNamespace(
+                    account_id="99021736",
+                    stock_code="000001.SZ",
+                    stock_name="平安银行",
+                    volume=200,
+                    can_use_volume=200,
+                    cost_price=-2.5,
+                    avg_price=-2.5,
+                    price=10.0,
+                    market_value=2000.0,
+                ),
+            ]
+
+        def stop(self):
+            self.stopped = True
+
+    bridge = CompatBridge()
+    account = read_test_account_assets("99021736", trader=bridge)
+    assert bridge.stopped
+    assert account.cash == Decimal("50000.25")
+    assert account.frozen_cash is None
+    assert account.holdings[0].cost_price == Decimal("1500.0")
+    assert account.holdings[0].price is None
+    assert account.holdings[0].profit == Decimal("10000.0")
+    assert account.holdings[1].profit == Decimal("2500.0")
+    assert account.holdings[1].return_rate is None
+
+    bridge.total_asset = float("nan")
+    with pytest.raises(RuntimeError, match="响应不完整"):
+        read_test_account_assets("99021736", trader=bridge)
+
+
+def test_asset_management_test_tab_syncs_default_sim_account_and_renders_holdings(tmp_path, monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    from src.frames import asset_management
+
+    monkeypatch.delenv("ASSET_QMT_TEST_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("ASSET_QMT_TEST_VK_URL", raising=False)
+    monkeypatch.delenv("ASSET_QMT_TEST_ORDER_ACCOUNT_ID", raising=False)
+
+    path = tmp_path / "assets.sqlite3"
+    trader = Mock()
+    trader.client.account_id = "99021736"
+    trader.client.call.return_value = {"pong": True, "account_id": "99021736"}
+    trader.query_stock_asset.return_value = SimpleNamespace(
+        account_id="99021736",
+        total_asset=1_000_000.0,
+        available_cash=200_000.0,
+        cash=200_000.0,
+        frozen_cash=0.0,
+        market_value=800_000.0,
+    )
+    trader.query_stock_positions.return_value = [
+        SimpleNamespace(
+            account_id="99021736",
+            stock_code="000001.SZ",
+            stock_name="平安银行",
+            volume=1000,
+            can_use_volume=1000,
+            cost_price=10.0,
+            avg_price=10.0,
+            price=10.5,
+            market_value=10_500.0,
+        ),
+    ]
+
+    create_trader = Mock(return_value=trader)
+    monkeypatch.setitem(
+        sys.modules,
+        "bigqmt_signal_trader.xtquant_compat",
+        SimpleNamespace(BigQmtXtTrader=create_trader),
+    )
+    monkeypatch.setattr(asset_management, "load_account_assets", lambda source: load_account_assets(source, path))
+    monkeypatch.setattr(asset_management, "save_account_assets", lambda snapshots: save_account_assets(snapshots, path))
+    monkeypatch.setattr(asset_management, "load_holding_protections", lambda account: {})
+    monkeypatch.setattr(asset_management, "liquidation_statuses", lambda account: {})
+
+    page = AppTest.from_string(
+        "from src.frames.asset_management import render_asset_management\nrender_asset_management()"
+    ).run()
+    page.radio[0].set_value("测试盘").run()
+    assert any("99021736" in caption.value for caption in page.caption)
+
+    page.button(key="refresh_assets_test").click().run()
+
+    assert not page.exception
+    assert not page.warning
+    assert page.success[0].value == "资产和持仓已更新。"
+    assert create_trader.call_args.kwargs["account_id"] == "99021736"
+    assert page.metric[0].value == "¥1,000,000.00"
+    assert page.metric[2].value == "¥200,000.00"
+    assert page.metric[3].value == "¥800,000.00"
+    assert len(page.dataframe) == 2
+    trader.stop.assert_called_once_with()

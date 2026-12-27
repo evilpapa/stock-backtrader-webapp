@@ -42,6 +42,6 @@
 在仓库根目录可复核预演包。指定日期的包已经存在时只校验。复跑使用项目的 DataHub 日历入口。
 
 ```bash
-PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_rollover --preview-through 2026-12-18
-PYTHONPATH=. uv run --no-sync --with lightgbm==4.6.0 python -m pytest -q tests/attack_husky_rollover_test.py
+PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m scripts.attack_husky_rollover --preview-through 2026-12-18
+PYTHONPATH=. uv run python -m pytest -q tests/attack_husky_rollover_test.py
 ```

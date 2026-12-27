@@ -12,14 +12,24 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from src.broker_contracts import BrokerEvent, OrderRequest, TERMINAL
 from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
+from src.trading.allocation import UNALLOCATED, AllocationBook, manual_match, manual_pending, protection
 from src.trading.models import positive
+from src.trading.ownership import (
+    AccountReconciliationBlocked, account_buying_power, check_cancel, check_dispatch, classify, needs_review, order_report,
+)
+from src.trading.risk import risk_transaction
 from src.utils.commission import ChinaStockCommission
+
+
+def order_request(row: dict) -> OrderRequest:
+    return OrderRequest(row["client_id"], row["account"], row["strategy"], row["batch_id"],
+                        row["symbol"], row["side"], row["quantity"], row["limit_price"], row["trade_date"])
 
 
 @dataclass(frozen=True)
@@ -29,6 +39,7 @@ class LedgerSnapshot:
     batches: list[dict]
     orders: list[dict]
     latest_rebalance_payload: dict
+    capital: dict
 
 
 @dataclass(frozen=True)
@@ -39,6 +50,10 @@ class LedgerTable:
     @classmethod
     def from_cursor(cls, cursor: sqlite3.Cursor) -> LedgerTable:
         return cls(tuple(column[0] for column in cursor.description or ()), [tuple(row) for row in cursor])
+
+
+class AccountExecutionBusy(RuntimeError):
+    """Another process is executing an account command. No new intent has been reserved."""
 
 
 class UnresolvedRollover(RuntimeError):
@@ -144,22 +159,55 @@ def positions_outside_strategy(snapshot: dict, strategy_positions: dict[str, dic
 
 
 class PortfolioLedger:
-    def __init__(self, path: str | Path, *, read_only: bool = False, rebuildable: bool = False):
+    @classmethod
+    @contextmanager
+    def query_snapshot(cls, path: Path):
+        """Avoid creating WAL sidecars on a closed database. Never ignore a live WAL."""
+        wal, shm = Path(f"{path}-wal"), Path(f"{path}-shm")
+        before = path.stat()
+        active = wal.exists()
+        if active != shm.exists():
+            raise RuntimeError("ledger changing, retry query")
+        ledger = cls(path, read_only=True, _immutable=not active)
+        try:
+            with ledger.transaction(write=False):
+                yield ledger
+            if not active and (wal.exists() or shm.exists() or path.stat().st_ctime_ns != before.st_ctime_ns):
+                raise RuntimeError("ledger changed during query")
+        finally:
+            ledger.close()
+
+    def __init__(self, path: str | Path, *, read_only: bool = False, rebuildable: bool = False,
+                 require_risk: bool = False, existing_only: bool = False, _immutable: bool = False):
         """Use reduced SQLite sync only when the caller can rebuild the ledger."""
         path = Path(path)
-        if not read_only:
+        self._path = path.resolve()
+        self._require_risk = require_risk
+        self._read_only = read_only
+        if not read_only and not existing_only:
             path.parent.mkdir(parents=True, exist_ok=True)
-        target = f"{path.resolve().as_uri()}?mode=ro" if read_only else str(path)
-        self._db = sqlite3.connect(target, uri=read_only, timeout=30, isolation_level=None, check_same_thread=False)
+        uri = read_only or existing_only
+        target = f"{self._path.as_uri()}?mode={'ro' if read_only else 'rw'}" if uri else str(path)
+        if read_only and _immutable:
+            target += "&immutable=1"
+        self._db = sqlite3.connect(target, uri=uri, timeout=30, isolation_level=None, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
         self.commission = ChinaStockCommission()
-        if not read_only:
+        if not read_only and not existing_only:
             try:
                 self._initialize_storage(rebuildable)
             except BaseException:
                 self.close()
                 raise
+
+    @property
+    def risk_required(self):
+        # Registration can finish after a connection opens. Offline replays have no registry.
+        if not self._require_risk and self._path.name == "portfolios.sqlite":
+            registry = self._path.with_name("bindings.json")
+            self._require_risk = registry.exists() or registry.is_symlink()
+        return self._require_risk
 
     def _initialize_storage(self, rebuildable: bool) -> None:
         self._db.execute("PRAGMA journal_mode=WAL")
@@ -192,6 +240,23 @@ class PortfolioLedger:
         """)
 
     @contextmanager
+    def account_command(self, account):
+        """One local command at a time, including RPCs, without holding a SQLite write lock."""
+        import fcntl
+
+        if self._read_only:
+            raise RuntimeError("read-only ledger cannot dispatch orders")
+        identity = hashlib.sha256(account.encode()).hexdigest()[:24]
+        path = self._path.with_name(f".{self._path.name}.{identity}.execution.lock")
+        # Keep the inode stable. Closing the descriptor also releases a crashed process's lock.
+        with path.open("a") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise AccountExecutionBusy("account command already in progress") from exc
+            yield
+
+    @contextmanager
     def transaction(self, *, write: bool = True):
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
@@ -200,6 +265,13 @@ class PortfolioLedger:
 
     def fee(self, notional: float) -> float:
         return self.commission.getcommission(1, notional) if notional > 0 else 0.
+
+    def allocations(self, account: str) -> AllocationBook:
+        return AllocationBook(self, account)
+
+    def _require_legacy_account(self, account):
+        if self.allocations(account).state() is not None:
+            raise ValueError("mixed account requires an explicit allocation posting")
 
     def create_portfolio(self, account: str, strategy: str, cash: float, day: str):
         positive(cash, "initial_cash")
@@ -212,6 +284,7 @@ class PortfolioLedger:
                 if not math.isclose(existing["initial_cash"], cash, abs_tol=1e-8):
                     raise ValueError("existing portfolio capital differs; use a new portfolio")
                 return
+            self._require_legacy_account(account)
             self._db.execute("INSERT INTO wallets VALUES(?,?,?,?,?)", (account, strategy, cash, cash, day))
 
     def wallet(self, account, strategy):
@@ -252,10 +325,11 @@ class PortfolioLedger:
                 self.rebalance_history(account, strategy),
                 self.orders(account, strategy),
                 self.latest_rebalance_payload(account, strategy),
+                self.allocations(account).capital(strategy),
             )
 
     def read_activity(self) -> tuple[LedgerTable, LedgerTable]:
-        """Return the fills and corporate-action proxy rows with their export columns."""
+        """Return the fills and adjustment journal rows with their export columns."""
         with self.transaction(write=False):
             fills = LedgerTable.from_cursor(self._db.execute("SELECT * FROM fills ORDER BY rowid"))
             adjustments = LedgerTable.from_cursor(self._db.execute("SELECT * FROM adjustments ORDER BY rowid"))
@@ -268,12 +342,14 @@ class PortfolioLedger:
 
     def available_cash(self, account, strategy):
         cash = self.wallet(account, strategy)["cash"]
-        for r in self._pending_orders(account, strategy):
-            remaining = self.pending(r)
-            if remaining and r["side"] == "buy":
-                amount = remaining * r["limit_price"]
-                cash -= amount + max(0., self.fee(r["notional"] + amount) - r["fee"])
-        return cash
+        return cash - sum(self.reserved_cash(r) for r in self._pending_orders(account, strategy))
+
+    def reserved_cash(self, row):
+        remaining = self.pending(row)
+        if row["side"] != "buy" or not remaining:
+            return 0.
+        amount = remaining * row["limit_price"]
+        return amount + max(0., self.fee(row["notional"] + amount) - row["fee"])
 
     def available_shares(self, account, strategy, symbol):
         position = self.positions(account, strategy).get(symbol, {})
@@ -284,10 +360,43 @@ class PortfolioLedger:
     def unresolved(self, account, strategy):
         return self._pending_orders(account, strategy)
 
-    def _pending_orders(self, account, strategy):
-        return [dict(r) for r in self._db.execute(
-            """SELECT * FROM orders WHERE account=? AND strategy=? AND
-               (status NOT IN ('filled','canceled','rejected') OR reported>filled)""", (account, strategy))]
+    def _pending_orders(self, account, strategy=None):
+        query = """SELECT * FROM orders WHERE account=? AND
+                   (status NOT IN ('filled','canceled','rejected') OR reported>filled)"""
+        args = [account]
+        if strategy is not None:
+            query += " AND strategy=?"
+            args.append(strategy)
+        return [dict(r) for r in self._db.execute(query, args)]
+
+    def account_unresolved(self, account):
+        """Include terminal reports awaiting trades, even for a different strategy."""
+        return self._pending_orders(account)
+
+    def has_unresolved_cancellation(self, account: str) -> bool:
+        """Check cancellation evidence separately from terminal order and fill status."""
+        return self._db.execute(
+            "SELECT 1 FROM cancel_requests c JOIN orders o ON o.client_id=c.client_id "
+            "WHERE o.account=? AND c.state IN ('sending','unknown') LIMIT 1", (account,)
+        ).fetchone() is not None
+
+    def _check_account_day(self, account, day, pending, state):
+        prior = [r for r in pending if r["trade_date"] < day]
+        if state:
+            for key, order in state.get("manual_orders", {}).items():
+                trade_date = key.split(":", 1)[0]
+                if trade_date < day and manual_pending(order):
+                    prior.append(dict(order, trade_date=trade_date, strategy="@manual"))
+            for event in self.unattributed_events(account):
+                if event.timestamp.date().isoformat() < day:
+                    prior.append(dict(strategy="@unknown", client_id=event.client_id, broker_id=event.broker_id,
+                                      trade_date=event.timestamp.date().isoformat(), status="unknown",
+                                      reported=event.filled_quantity, filled=0))
+        if prior:
+            raise UnresolvedRollover(min(r["trade_date"] for r in prior), prior)
+        latest = self._db.execute("SELECT MAX(day) FROM wallets WHERE account=?", (account,)).fetchone()[0]
+        if latest and latest > day:
+            raise ValueError("account time cannot go backwards")
 
     def advance_day(self, account, strategy, day):
         day = iso_day(day)
@@ -295,10 +404,8 @@ class PortfolioLedger:
             old = self.wallet(account, strategy)["day"]
             if day < old:
                 raise ValueError("portfolio time cannot go backwards")
+            self._check_account_day(account, day, self.account_unresolved(account), self.allocations(account).state())
             if day > old:
-                unresolved = self.unresolved(account, strategy)
-                if unresolved:
-                    raise UnresolvedRollover(old, unresolved)
                 self._db.execute("UPDATE positions SET sellable=quantity WHERE account=? AND strategy=?", (account, strategy))
                 self._db.execute("UPDATE wallets SET day=? WHERE account=? AND strategy=?", (day, account, strategy))
 
@@ -309,6 +416,7 @@ class PortfolioLedger:
             raise ValueError("invalid seed quantity")
         positive(cost, "position cost")
         with self.transaction():
+            self._require_legacy_account(account)
             self.wallet(account, strategy)
             self._db.execute("INSERT INTO positions VALUES(?,?,?,?,?,?)",
                             (account, strategy, symbol, quantity, sellable, cost))
@@ -335,16 +443,73 @@ class PortfolioLedger:
                               (account, strategy, iso_day(trade_date))).fetchone()
         return dict(row) if row else None
 
-    def reserve(self, order: OrderRequest):
+    def _check_conflicts(self, order, pending, dispatch, async_peers):
+        for row in pending:
+            cancel = self.cancellation(row["client_id"]) if row["status"] == "cancel_pending" else None
+            sibling = row["strategy"] == order.strategy_id and row["client_id"] in async_peers
+            if (row["status"] == "unknown" or (dispatch and row["status"] == "sending" and not sibling)
+                    or (cancel and cancel["state"] in {"sending", "unknown"})):
+                raise AccountReconciliationBlocked({"blocked": "unresolved account dispatch or cancellation"})
+            if row["symbol"] == order.symbol and row["side"] != order.side:
+                raise AccountReconciliationBlocked({"blocked": "opposing account order", "symbol": order.symbol})
+
+    def check_batch(self, account, strategy, orders, snapshot):
+        """Reject known conflicts and excess strategy demand before the first RPC."""
+        with risk_transaction(self, account, write=False) as risk:
+            pending = self.account_unresolved(account)
+            state = self.allocations(account).state()
+            report = self.reconciliation(account, snapshot) if snapshot is not None else {}
+            required = 0.
+            eligible = []
+            for order in orders:
+                if (order.account_id, order.strategy_id) != (account, strategy):
+                    raise ValueError("batch wallet mismatch")
+                self._check_conflicts(order, pending, True, ())
+                if state and (protection(state, order.symbol) == "full"
+                              or order.symbol in report["manual_blocked_symbols"]):
+                    continue  # The per-order check returns skipped_protected.
+                eligible.append(order)
+                if order.side == "buy":
+                    amount = order.quantity * order.limit_price
+                    required += amount + self.fee(amount)
+                elif order.quantity > self.available_shares(account, strategy, order.symbol):
+                    raise ValueError("insufficient settled strategy shares for batch")
+            if risk:
+                risk.check(eligible, snapshot, preflight=True)
+            if required > self.available_cash(account, strategy) + 1e-7:
+                raise ValueError("insufficient strategy cash for batch")
+            if (required and report.get("ok") and
+                    required > account_buying_power(self, state, snapshot, pending) + 1e-7):
+                raise AccountReconciliationBlocked({"blocked": "insufficient account cash for batch"})
+
+    def reserve(self, order: OrderRequest, *, snapshot=None, dispatch=False, async_peers=()):
         """Return False for an existing identity; never send it again after restart."""
         if order.side not in {"buy", "sell"} or type(order.quantity) is not int or order.quantity <= 0:
             raise ValueError("invalid order")
         positive(order.limit_price, "limit price")
-        with self.transaction():
+        with risk_transaction(self, order.account_id) as risk:
             existing = self.order(order.client_id)
             if existing:
                 self.validate_identity(order, existing)
                 return False
+            if TickerMapper.normalize(order.symbol) != order.symbol:
+                raise ValueError("canonical symbol required")
+            state = self.allocations(order.account_id).state()
+            pending = self.account_unresolved(order.account_id)
+            self._check_account_day(order.account_id, order.trade_date, pending, state)
+            self._check_conflicts(order, pending, dispatch, async_peers)
+            if snapshot is not None:
+                check_dispatch(self, order, state, snapshot, pending)
+            if state:
+                if dispatch and not isinstance(snapshot, dict):
+                    raise ValueError("mixed dispatch requires an account snapshot")
+                if snapshot is None and protection(state, order.symbol) == "full":
+                    raise ValueError("protected non-strategy holding")
+                for row in state.get("manual_orders", {}).values():
+                    if row["client_id"] and row["client_id"] == order.client_id:
+                        raise ValueError("manual order remark cannot be reused")
+                    if row["symbol"] == order.symbol and manual_pending(row):
+                        raise ValueError("conflicting manual order")
             if self.wallet(order.account_id, order.strategy_id)["day"] != order.trade_date:
                 raise ValueError("order date differs from portfolio date")
             if order.side == "buy":
@@ -353,6 +518,8 @@ class PortfolioLedger:
                     raise ValueError("insufficient strategy cash")
             elif order.quantity > self.available_shares(order.account_id, order.strategy_id, order.symbol):
                 raise ValueError("insufficient settled strategy shares")
+            if risk:
+                risk.check([order], snapshot)
             self._db.execute("""INSERT INTO orders(client_id,account,strategy,batch_id,symbol,side,quantity,
               limit_price,trade_date,status) VALUES(?,?,?,?,?,?,?,?,?,'sending')""",
               (order.client_id, order.account_id, order.strategy_id, order.batch_id, order.symbol,
@@ -368,16 +535,24 @@ class PortfolioLedger:
         if actual != expected:
             raise ValueError("client_id reused with different order parameters")
 
-    def claim_cancel(self, client_id, account, strategy):
+    def claim_cancel(self, client_id, account, strategy, *, snapshot=None):
         """Durably claim one cancellation before making any remote request."""
-        with self.transaction():
+        with risk_transaction(self, account) as risk:
             row = self.order(client_id)
             if not row or row["account"] != account or row["strategy"] != strategy:
                 raise ValueError("order is not owned by this strategy")
-            if row["status"] in TERMINAL:
+            if row["status"] in TERMINAL or self.cancellation(client_id):
                 return False
             if not row["broker_id"]:
                 raise RuntimeError("unknown broker id; reconcile rather than cancel blindly")
+            self._check_contract(row, row["broker_id"])
+            state = self.allocations(account).state()
+            if state or snapshot is not None or risk:
+                if not isinstance(snapshot, dict):
+                    raise ValueError("missing account snapshot for cancellation")
+                check_cancel(self, row, state or {}, snapshot)
+            if risk:
+                risk.check([order_request(row)], snapshot, cancel=True)
             inserted = self._db.execute(
                 "INSERT OR IGNORE INTO cancel_requests(client_id,state) VALUES(?,'sending')",
                 (client_id,)).rowcount
@@ -400,46 +575,135 @@ class PortfolioLedger:
 
     def update_status(self, client_id, status, broker_id="", reported=0, detail=""):
         with self.transaction():
-            row = self.order(client_id)
-            if row is None:
-                return
-            if not 0 <= reported <= row["quantity"]:
-                raise ValueError("invalid reported fill quantity")
-            if row["broker_id"] and broker_id and broker_id != row["broker_id"]:
-                raise ValueError("conflicting broker identity")
-            if row["status"] in TERMINAL and status != "filled":
-                status = row["status"]
-            elif row["status"] in {"partial", "cancel_pending"} and status == "submitted":
-                status = row["status"]  # A delayed acknowledgement cannot undo progress.
-            if row["filled"] == row["quantity"]:
-                status = "filled"
-            self._db.execute("UPDATE orders SET status=?,broker_id=?,reported=?,detail=? WHERE client_id=?",
-                            (status, broker_id or row["broker_id"], max(reported, row["reported"], row["filled"]),
-                             detail or row["detail"], client_id))
+            self._update_status(client_id, status, broker_id, reported, detail)
+
+    def _update_status(self, client_id, status, broker_id="", reported=0, detail=""):
+        row = self.order(client_id)
+        if row is None:
+            return
+        if type(reported) is not int or not 0 <= reported <= row["quantity"]:
+            raise ValueError("invalid reported fill quantity")
+        if status == "filled":
+            reported = row["quantity"]  # The terminal report may omit the cumulative quantity.
+        if status == "sending" and row["status"] != "sending":
+            status = row["status"]  # A callback can beat the asynchronous submit return.
+        if broker_id:
+            self._check_contract(row, broker_id)
+        if row["broker_id"] and broker_id and broker_id != row["broker_id"]:
+            raise ValueError("conflicting broker identity")
+        if row["status"] in TERMINAL and status != "filled":
+            status = row["status"]
+        elif row["status"] == "cancel_pending" and status not in TERMINAL:
+            status = "cancel_pending"
+        elif row["status"] == "partial" and status == "submitted":
+            status = row["status"]  # A delayed acknowledgement cannot undo progress.
+        if row["filled"] == row["quantity"]:
+            status = "filled"
+        self._db.execute("UPDATE orders SET status=?,broker_id=?,reported=?,detail=? WHERE client_id=?",
+                        (status, broker_id or row["broker_id"], max(reported, row["reported"], row["filled"]),
+                         detail or row["detail"], client_id))
+
+    def contract_orders(self, account, day, broker_id):
+        return [dict(r) for r in self._db.execute(
+            "SELECT * FROM orders WHERE account=? AND trade_date=? AND broker_id=?", (account, day, broker_id))]
+
+    def _check_contract(self, row, broker_id):
+        state = self.allocations(row["account"]).state()
+        if (state and f"{row['trade_date']}:{broker_id}" in state.get("manual_orders", {})) or any(
+                match["client_id"] != row["client_id"] for match in
+                self.contract_orders(row["account"], row["trade_date"], broker_id)):
+            raise ValueError("broker identity already bound")
 
     def resolve_event(self, event: BrokerEvent):
         row = self.order(event.client_id) if event.client_id else None
         if not event.client_id and event.broker_id:
             # Broker order ids may repeat across days: constrain by event day.
-            rows = list(self._db.execute("SELECT * FROM orders WHERE account=? AND broker_id=? AND trade_date=?",
-                        (event.account_id, event.broker_id, event.timestamp.date().isoformat())))
-            row = dict(rows[0]) if len(rows) == 1 else None
+            rows = self.contract_orders(event.account_id, event.timestamp.date().isoformat(), event.broker_id)
+            row = rows[0] if len(rows) == 1 else None
         if row and (row["account"] != event.account_id or
                     (event.symbol and row["symbol"] != event.symbol) or
                     (event.side and row["side"] != event.side) or
                     (row["broker_id"] and event.broker_id and row["broker_id"] != event.broker_id) or
                     row["trade_date"] != event.timestamp.date().isoformat()):
             raise ValueError("event identity differs from durable order")
+        if row and event.broker_id:
+            self._check_contract(row, event.broker_id)
         return row
 
     def record_event(self, event: BrokerEvent):
         with self.transaction():
-            self._record_event(event)
+            return self._observe_event(event)
 
-    def _record_event(self, event: BrokerEvent, *, key: str | None = None):
+    def _observe_event(self, event):
+        book = self.allocations(event.account_id)
+        state = book.state()
+        if not state or event.kind not in {"order", "trade"}:
+            self._record_event(event)
+            return
+        owner = classify(self, event.account_id, state, event)
+        # A lost callback must not become permission to dispatch on restart.
+        hold = owner == "unknown" and needs_review(state, event)
+        key = self._record_event(event, unmatched=hold)
+        if owner == "manual":
+            book._observe_manual(state, manual_match(state, event), event, key)
+        return owner
+
+    def ingest_event(self, event: BrokerEvent, strategy: str):
+        """Persist evidence and apply its effects to the bound wallet in one commit."""
+        with self.transaction():
+            owner = self._observe_event(event)
+            if owner not in {"manual", "unknown"}:
+                self._route_strategy_event(event, strategy)
+
+    def _route_strategy_event(self, event, strategy):
+        row = self.resolve_event(event)
+        # Legacy portfolios consume their own poll. Mixed accounts route all known
+        # strategy reports, even when the originating instance is offline.
+        if not row or (row["strategy"] != strategy and not self.allocations(event.account_id).state()):
+            return
+        client_id = row["client_id"]
+        if event.kind == "trade":
+            self._apply_fill(event, client_id)
+        elif event.kind == "order":
+            self._update_status(client_id, event.status, event.broker_id, event.filled_quantity, event.detail)
+        elif event.kind == "order_error":
+            status = "rejected" if event.status == "rejected" and event.broker_id else "unknown"
+            self._update_status(client_id, status, event.broker_id, detail=event.detail)
+        elif event.kind == "cancel_error":
+            self._update_status(client_id, row["status"], detail=event.detail)
+
+    def replay_identified_events(self, account, strategy):
+        """Resolve early, remark-less callbacks after later reports bind their contract."""
+        if not self.allocations(account).state():
+            return
+        for key, event in list(self._held_events(account)):
+            with self.transaction():
+                owner = self._observe_event(event)
+                if owner == "unknown":
+                    continue
+                if owner == "strategy":
+                    self._route_strategy_event(event, strategy)
+                # The canonical event now exists, retire just the pending copy.
+                self._db.execute("DELETE FROM events WHERE id=?", (key,))
+
+    def unattributed_events(self, account):
+        for _, event in self._held_events(account):
+            yield event
+
+    def _held_events(self, account):
+        for key, payload in self._db.execute("SELECT id,payload FROM events WHERE id GLOB 'unmatched:*' ORDER BY rowid"):
+            data = json.loads(payload)
+            if data["account_id"] == account:
+                data["timestamp"] = datetime.fromisoformat(data["timestamp"])
+                yield key, BrokerEvent(**data)
+
+    def _record_event(self, event: BrokerEvent, *, key: str | None = None, unmatched=False):
         payload = json.dumps(asdict(event), sort_keys=True, default=str, allow_nan=False)
         key = key or hashlib.sha256(payload.encode()).hexdigest()
+        if unmatched:
+            key = "unmatched:" + key
         self._db.execute("INSERT OR IGNORE INTO events VALUES(?,?)", (key, payload))
+        return key
 
     def has_verified_non_dispatch(self, order):
         if order["status"] != "rejected" or order["broker_id"] or order["reported"] or order["filled"]:
@@ -456,7 +720,7 @@ class PortfolioLedger:
         if event.broker_id in {"0", "-1", event.client_id} or (not event.broker_id and event.status != "rejected"):
             raise ValueError("a genuine counter order id is required unless explicitly rejected")
 
-        with self.transaction():
+        with self.account_command(event.account_id), self.transaction():
             order = self.order(event.client_id)
             day = event.timestamp.date().isoformat()
             if order is None or (order["account"], order["strategy"], order["trade_date"], order["symbol"], order["side"]) != (
@@ -470,6 +734,8 @@ class PortfolioLedger:
                 raise ValueError("non-dispatch evidence requires an unacknowledged, zero-fill rejection")
             if order["broker_id"] and order["broker_id"] != event.broker_id:
                 raise ValueError("conflicting broker identity")
+            if event.broker_id:
+                self._check_contract(order, event.broker_id)
             if event.broker_id and self._db.execute(
                 "SELECT 1 FROM orders WHERE account=? AND trade_date=? AND broker_id=? AND client_id<>?",
                 (event.account_id, day, event.broker_id, event.client_id),
@@ -508,16 +774,21 @@ class PortfolioLedger:
             raise ValueError("fill needs a stable trade id and positive integer quantity")
         positive(event.price, "fill price")
         day = event.timestamp.date().isoformat()
+        row = self.order(client_id)
+        if (row is None or event.kind != "trade" or row["account"] != event.account_id or row["trade_date"] != day
+                or row["symbol"] != event.symbol or row["side"] != event.side
+                or (event.client_id and event.client_id != client_id)
+                or (not event.client_id and (not event.broker_id or row["broker_id"] != event.broker_id))
+                or (row["broker_id"] and event.broker_id and row["broker_id"] != event.broker_id)):
+            raise ValueError("fill has no matching order/date or broker identity")
+        if event.broker_id:
+            self._check_contract(row, event.broker_id)
         existing = self._db.execute("SELECT * FROM fills WHERE account=? AND trade_date=? AND symbol=? AND trade_id=?",
                                    (event.account_id, day, event.symbol, event.trade_id)).fetchone()
         if existing:
             if existing["client_id"] != client_id or existing["quantity"] != event.quantity or existing["price"] != event.price:
                 raise ValueError("same trade id has conflicting fill payload")
             return False
-        row = self.order(client_id)
-        if (row is None or row["account"] != event.account_id or row["trade_date"] != day
-                or row["symbol"] != event.symbol or row["side"] != event.side):
-            raise ValueError("fill has no matching order/date")
         if self.wallet(row["account"], row["strategy"])["day"] != day:
             raise RuntimeError("late fill after rollover; explicit reconciliation required")
         qty, px = event.quantity, event.price
@@ -544,9 +815,12 @@ class PortfolioLedger:
                         (account, strategy, symbol, new_qty, sellable, cost))
         self._db.execute("UPDATE wallets SET cash=cash+? WHERE account=? AND strategy=?", (cash_delta, account, strategy))
         filled = row["filled"] + qty
-        status = "filled" if filled == row["quantity"] else (row["status"] if row["status"] in TERMINAL else "partial")
+        status = row["status"] if row["status"] in TERMINAL or row["status"] == "cancel_pending" else "partial"
+        if filled == row["quantity"]:
+            status = "filled"
         self._db.execute("""UPDATE orders SET filled=?,reported=MAX(reported,?),notional=notional+?,
-                        fee=fee+?,status=? WHERE client_id=?""", (filled, filled, amount, fee, status, client_id))
+                        fee=fee+?,status=?,broker_id=? WHERE client_id=?""",
+                         (filled, filled, amount, fee, status, event.broker_id or row["broker_id"], client_id))
         self._db.execute("INSERT INTO fills VALUES(?,?,?,?,?,?,?,?)", (account, day, event.trade_id, client_id, qty, px, fee, symbol))
         return True
 
@@ -558,6 +832,7 @@ class PortfolioLedger:
         """
         day = iso_day(day)
         with self.transaction():
+            self._require_legacy_account(account)
             if self.unresolved(account, strategy):
                 raise RuntimeError("cannot adjust positions with pending orders")
             for symbol, (previous, reference) in ratios.items():
@@ -580,6 +855,13 @@ class PortfolioLedger:
     def reconciliation(self, account, snapshot):
         if snapshot.get("account_id") != account:
             raise ValueError("broker account mismatch")
+        state = self.allocations(account).state()
+        if (not math.isfinite(snapshot["cash"]) or snapshot["cash"] < 0
+                or not math.isfinite(snapshot.get("frozen_cash", 0.)) or snapshot.get("frozen_cash", 0.) < 0):
+            raise ValueError("invalid broker cash")
+        if state and (not {"cash", "frozen_cash", "positions", "orders"} <= snapshot.keys()
+                      or not isinstance(snapshot["orders"], list) or not isinstance(snapshot["positions"], list)):
+            raise ValueError("incomplete mixed-account snapshot")
         allocated_cash = self._db.execute("SELECT COALESCE(SUM(cash),0) FROM wallets WHERE account=?", (account,)).fetchone()[0]
         actual = {p["symbol"]: p for p in snapshot["positions"]}
         allocated = {r["symbol"]: int(r["quantity"]) for r in self._db.execute(
@@ -594,12 +876,44 @@ class PortfolioLedger:
         sellable_shortage = {s: qty - actual.get(s, {}).get("sellable", 0) for s, qty in available.items()
                             if qty > actual.get(s, {}).get("sellable", 0)}
         capacity = snapshot["cash"] + snapshot.get("frozen_cash", 0.)
-        unknown = [o for o in snapshot.get("orders", []) if o["status"] not in TERMINAL and not self.resolve_event(o["event"])]
-        return {"ok": not shortage and not sellable_shortage and allocated_cash <= capacity + .02 and not unknown,
-                "position_shortages": shortage, "unallocated_positions": extra,
-                "sellable_shortages": sellable_shortage,
-                "allocated_cash": allocated_cash, "broker_cash_and_frozen": capacity,
-                "unmanaged_open_orders": len(unknown)}
+        mixed = order_report(self, account, state, snapshot) if state else None
+        unknown = mixed["unmanaged_open_orders"] if mixed else sum(
+            o["status"] not in TERMINAL and not self.resolve_event(o["event"]) for o in snapshot.get("orders", []))
+        report = {
+            "ok": not shortage and not sellable_shortage and allocated_cash <= capacity + .02 and not unknown,
+            "position_shortages": shortage, "unallocated_positions": extra,
+            "sellable_shortages": sellable_shortage,
+            "allocated_cash": allocated_cash, "broker_cash_and_frozen": capacity,
+            "unmanaged_open_orders": unknown,
+        }
+
+        if state:
+            report.update(mixed)
+            if any(type(p["sellable"]) is not int or type(p["quantity"]) is not int
+                   or not 0 <= p["sellable"] <= p["quantity"] for p in actual.values()):
+                raise ValueError("invalid broker balances")
+            if len(actual) != len(snapshot["positions"]):
+                raise ValueError("duplicate broker position")
+            expected = dict(allocated)
+            expected_cash = allocated_cash
+            for bucket in state["passive"].values():
+                expected_cash += bucket["cash"]
+                for symbol, qty in bucket["positions"].items():
+                    expected[symbol] = expected.get(symbol, 0) + qty
+            differences = {}
+            for symbol in sorted(set(expected) | set(actual)):
+                delta = actual.get(symbol, {}).get("quantity", 0) - expected.get(symbol, 0)
+                if delta:
+                    differences[symbol] = delta
+            cash_delta = capacity - expected_cash
+            report["passive"] = state["passive"]
+            report["unallocated_positions"] = state["passive"][UNALLOCATED]["positions"]
+            report["unallocated_cash"] = state["passive"][UNALLOCATED]["cash"]
+            report["pending_review"] = {"positions": differences, "cash": cash_delta if abs(cash_delta) > .02 else 0.}
+            report["ok"] = (report["ok"] and not differences and abs(cash_delta) <= .02
+                            and not mixed["unattributed_reports"] and not mixed["manual_share_shortages"]
+                            and mixed["manual_cash_shortage"] <= 1e-7)
+        return report
 
     def non_strategy_holdings(self, account, strategy, snapshot):
         if snapshot.get("account_id") != account:

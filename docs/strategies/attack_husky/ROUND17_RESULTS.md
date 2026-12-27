@@ -115,7 +115,7 @@
 run_husky() {
     local module="scripts.attack_husky.$1"
     shift
-    uv run --no-sync --with lightgbm==4.6.0 python -m "$module" "$@"
+    uv run python -m "$module" "$@"
 }
 run_husky r17_exit bars
 run_husky r17_exit train

@@ -1,0 +1,143 @@
+{
+  "processes": [
+    {
+      "network": "none",
+      "status": "exited",
+      "exit": 0,
+      "restart_count": 1,
+      "started": "2026-12-24T13:40:00.667417000Z",
+      "finished": "2026-12-24T13:40:09.801925000Z"
+    },
+    {
+      "network": "none",
+      "status": "running",
+      "exit": 0,
+      "restart_count": 0,
+      "started": "2026-12-24T13:39:45.725349000Z",
+      "finished": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "close": {
+    "trade_date": "2026-12-18",
+    "accepted": 19,
+    "unknown_before": 1,
+    "pending_before": 14,
+    "frozen_before": 495070.6364,
+    "pending_after": 0,
+    "blocked": [
+      "offline",
+      "unresolved",
+      "clock_skew",
+      "cash_shortage"
+    ],
+    "skipped_late": 5,
+    "mode": "emergency_stop",
+    "balances": {
+      "attack_husky_milesone_1": {
+        "filled": 5,
+        "positions": 5,
+        "cash": 517456.794329,
+        "equity": 999958.79,
+        "initial_cash": 1000000.0,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999959
+      },
+      "small_cap_v5_blend50": {
+        "filled": 14,
+        "positions": 14,
+        "cash": 504929.3636,
+        "equity": 999929.36,
+        "initial_cash": 1000000.0,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999929
+      }
+    },
+    "cash": 1022386.157929,
+    "reference": "958006eb73175c56812bec159ce2dd7e5e077a2221853941c38d472c91b78245"
+  },
+  "alerts": [
+    {
+      "action": "alert",
+      "code": "unknown_orders",
+      "at": "2026-12-24T13:40:04.252550+00:00"
+    },
+    {
+      "action": "alert",
+      "code": "instance_stopped_emergency_stop",
+      "at": "2026-12-24T13:40:09.327571+00:00"
+    },
+    {
+      "action": "alert",
+      "code": "instance_stopped_emergency_stop",
+      "at": "2026-12-24T13:40:09.327571+00:00"
+    },
+    {
+      "action": "alert",
+      "code": "stopped_emergency_stop",
+      "at": "2026-12-24T13:40:09.327571+00:00"
+    },
+    {
+      "action": "recovery",
+      "code": "unknown_orders",
+      "at": "2026-12-24T13:40:09.327571+00:00"
+    },
+    {
+      "action": "alert",
+      "code": "stale",
+      "at": "2026-12-24T13:40:34.755164+00:00"
+    }
+  ],
+  "linux_watch": [
+    {
+      "action": "alert",
+      "code": "instance_stopped_emergency_stop",
+      "at": "2026-12-24T13:41:19.628334+00:00",
+      "detail": {
+        "instance_id": "sim-husky",
+        "mode": "emergency_stop"
+      }
+    },
+    {
+      "action": "alert",
+      "code": "instance_stopped_emergency_stop",
+      "at": "2026-12-24T13:41:19.628334+00:00",
+      "detail": {
+        "instance_id": "sim-small",
+        "mode": "emergency_stop"
+      }
+    },
+    {
+      "action": "alert",
+      "code": "stopped_emergency_stop",
+      "at": "2026-12-24T13:41:19.628334+00:00",
+      "detail": {
+        "mode": "emergency_stop"
+      }
+    },
+    {
+      "action": "alert",
+      "code": "stale",
+      "at": "2026-12-24T13:41:36.976163+00:00",
+      "detail": {
+        "age_seconds": 21,
+        "max_age_seconds": 15
+      }
+    },
+    {
+      "action": "recovery",
+      "code": "stale",
+      "at": "2026-12-24T13:41:37.515541+00:00",
+      "detail": {
+        "age_seconds": 21,
+        "max_age_seconds": 15
+      }
+    }
+  ],
+  "verified_writes": 2000,
+  "release": "app-20261224-r3",
+  "manifest_sha256": "a03396f9adc02e0f3fa54257f04b40d4ced2b7de674f8981289cc8e723d9ad40",
+  "summary_sha256": "983af32c49caa9e9c65ecefe51463e8b44c53f0894ec6f8f532f90f181d51b0c",
+  "runner_sha256": "90622d44d6a487ad37829c1111d04907f4ea2f0b1eeb4423e6e061cd4fa37ef6"
+}

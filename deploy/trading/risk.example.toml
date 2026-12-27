@@ -1,0 +1,55 @@
+# 仅用于离线演练，虚构基准和限额。各层 buy、sell、cancel、cancel_when_stopped 均默认关闭。
+environment = "sim"
+account_alias = "paper-main"
+version = 1
+valid_from = 2026-12-23T09:00:00+08:00
+valid_until = 2026-12-23T15:00:00+08:00
+
+[account]
+buy = false
+sell = false
+cancel = false
+cancel_when_stopped = false
+max_order_yuan = 50000
+max_daily_yuan = 500000
+orders_per_minute = 10
+cancels_per_minute = 5
+min_cash_yuan = 100000
+max_symbol_yuan = 100000
+max_exposure_yuan = 1800000
+reference_equity_yuan = 2000000
+peak_equity_yuan = 2000000
+max_loss_yuan = 100000
+max_drawdown = 0.1
+
+[instances.sim-small]
+strategy_id = "small_cap_v5_blend50"
+release = "small-v5-example"
+capital_yuan = 1000000
+max_order_yuan = 40000
+max_daily_yuan = 300000
+orders_per_minute = 8
+cancels_per_minute = 4
+min_cash_yuan = 50000
+max_symbol_yuan = 80000
+max_exposure_yuan = 900000
+reference_equity_yuan = 1000000
+peak_equity_yuan = 1000000
+max_loss_yuan = 50000
+max_drawdown = 0.1
+
+[instances.sim-husky]
+strategy_id = "attack_husky_milesone_1"
+release = "husky-m1-example"
+capital_yuan = 1000000
+max_order_yuan = 40000
+max_daily_yuan = 200000
+orders_per_minute = 8
+cancels_per_minute = 4
+min_cash_yuan = 50000
+max_symbol_yuan = 80000
+max_exposure_yuan = 900000
+reference_equity_yuan = 1000000
+peak_equity_yuan = 1000000
+max_loss_yuan = 50000
+max_drawdown = 0.1

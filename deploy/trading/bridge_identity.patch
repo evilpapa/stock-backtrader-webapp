@@ -1,0 +1,85 @@
+diff --git a/src/bigqmt_signal_trader_strategy.py b/src/bigqmt_signal_trader_strategy.py
+--- a/src/bigqmt_signal_trader_strategy.py
++++ b/src/bigqmt_signal_trader_strategy.py
+@@ -904,6 +904,12 @@
+         # 空字符串表示让报单来源留空（#154）。
+         default_strategy_name=rpc_config.get("default_strategy_name"),
+     )
++    # Host-local labels only. Never copy an identity from an RPC request.
++    identity = rpc_config.get("bridge_identity")
++    if identity is not None:
++        handlers.bridge_identity = {
++            key: identity[key] for key in ("environment", "qmt_host", "channel")
++        }
+     # 下载任务和委托归属共用已配置的 VK 客户端（#133）。
+     # 串口模式下 _exec_event_vk 返回 None，相关存储功能随之停用。
+     _store_vk                         = response_vk_client or vk_client or _exec_event_vk(config)
+diff --git a/src/bigqmt_signal_trader/rpc_service.py b/src/bigqmt_signal_trader/rpc_service.py
+--- a/src/bigqmt_signal_trader/rpc_service.py
++++ b/src/bigqmt_signal_trader/rpc_service.py
+@@ -772,6 +772,17 @@
+         request_id = str(request.get("request_id") or request.get("id") or uuid.uuid4().hex)
+         account_id = str(request.get("account_id") or self.account_id or "")
+         method = str(request.get("method") or "")
++        wire_method = method
++        identity = getattr(self.handlers, "bridge_identity", None)
++        if method in ("sim_order_stock", "sim_cancel_order_stock_sysid"):
++            # Only unwrap after matching the operator-supplied terminal identity.
++            params = dict(request.get("params") or {})
++            expected = params.pop("expected_bridge", None)
++            if (identity and identity == expected and identity.get("environment") == "sim"
++                    and identity.get("qmt_host") == "192.168.0.100"
++                    and self.account_id and self.account_id == account_id == params.get("account_id")):
++                method = method[4:]
++                request["params"] = params
+         canonical = self._canonical(method)
+ 
+         # 写操作的至多一次（#245）。客户端的 valkey-py 连接在
+@@ -807,7 +818,7 @@
+             "schema_version": 1,
+             "request_id": request_id,
+             "account_id": account_id,
+-            "method": method,
++            "method": wire_method,
+             "ok": False,
+             "data": None,
+             "error": "",
+@@ -822,6 +833,10 @@
+             "_t_recv": time.time(),
+         }
+         params = request.get("params") or {}
++        if identity is not None:
++            response["bridge_identity"] = dict(identity)
++            if identity.get("environment") == "sim" and identity.get("qmt_host") == "192.168.0.100":
++                response["sim_dispatch_v1"] = True
+         audit = begin_order_audit(canonical, request_id, account_id, params)
+         waited = self._expired_before_dispatch(request, method)
+         if waited is not None:
+@@ -829,6 +844,8 @@
+         _t0 = _t1 = _t_json1 = None
+         error = None
+         try:
++            if method in ("sim_order_stock", "sim_cancel_order_stock_sysid"):
++                raise PermissionError("simulation bridge mismatch")
+             if self.account_id and account_id and account_id != self.account_id:
+                 raise PermissionError("account_id 不匹配")
+             _t0 = time.perf_counter()
+diff --git a/src/bigqmt_signal_trader_vk_rpc_runtime.py b/src/bigqmt_signal_trader_vk_rpc_runtime.py
+--- a/src/bigqmt_signal_trader_vk_rpc_runtime.py
++++ b/src/bigqmt_signal_trader_vk_rpc_runtime.py
+@@ -255,6 +255,7 @@
+     ("RPC_SERIAL_CONFIG",   "serial"),
+     ("RPC_PIPE_CONFIG",     "pipe"),
+     ("RPC_COPYDATA_CONFIG", "copydata"),
++    ("RPC_BRIDGE_IDENTITY", "bridge_identity"),
+     ("RPC_SHM_CONFIG",      "shm"),
+     ("SIM_CONFIG",          "sim"),
+ )
+@@ -315,6 +316,7 @@
+         "account_id": account_id,
+         "allow_order_methods": RPC_ALLOW_ORDER_METHODS,
+         "default_strategy_name": RPC_DEFAULT_STRATEGY_NAME,
++        "bridge_identity": RPC_BRIDGE_IDENTITY or None,
+         "request_channel_template": "bigqmt:rpc:req:{account_id}",
+         "response_channel_template": "bigqmt:rpc:resp:{account_id}:{request_id}",
+         "response_key_template": "bigqmt:rpc:resp:{account_id}:{request_id}",

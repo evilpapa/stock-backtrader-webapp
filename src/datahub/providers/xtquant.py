@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import inspect
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -133,6 +134,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         download_timeout_seconds: float | None = None,
         data_wait_seconds: float | None = None,
         incrementally: bool | None = None,
+        server_only: bool = False,
     ) -> dict[str, Any]:
         downloader = getattr(api, "download_history_data2", None)
         if downloader is None:
@@ -157,12 +159,25 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         for key, value in optional.items():
             if value is not None and (accepts_var_kw or key in parameters):
                 kwargs[key] = value
+        env_disable_cache = os.environ.get("BIGQMT_LOCAL_CACHE_ENABLED", "").strip().lower() in {"0", "false", "no", "off"}
+        disable_local_cache = bool(server_only or env_disable_cache)
+        client_obj = getattr(api, "client", None)
+        cache_cfg = getattr(client_obj, "local_cache_config", None) if client_obj is not None else None
+        restore_cache = False
+        prev_cache_enabled: Any = None
+        if disable_local_cache and isinstance(cache_cfg, dict) and cache_cfg.get("enabled", True):
+            prev_cache_enabled = cache_cfg.get("enabled")
+            cache_cfg["enabled"] = False
+            restore_cache = True
         try:
             reply = downloader(**kwargs)
         except (TimeoutError, ConnectionError) as exc:
             raise DataSourceTimeout(f"XtQuant 下载历史数据失败: {exc}") from exc
         except Exception as exc:
             raise ProviderUnavailable(f"XtQuant 下载历史数据失败: {exc}") from exc
+        finally:
+            if restore_cache and isinstance(cache_cfg, dict):
+                cache_cfg["enabled"] = prev_cache_enabled
         if isinstance(reply, dict):
             return reply
         return {"finished": len(symbols), "total": len(symbols)}
@@ -178,6 +193,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
         download_timeout_seconds: float | None = None,
         data_wait_seconds: float | None = None,
         incrementally: bool | None = None,
+        server_only: bool = False,
     ) -> dict[str, Any]:
         """触发 XtQuant / BigQMT 服务端历史数据批量下载，填充本地 QMT 缓存与 DAT 文件。"""
         api = self._api()
@@ -194,6 +210,7 @@ class XtQuantProvider(MarketDataProvider, RealtimeProvider):
             download_timeout_seconds=download_timeout_seconds,
             data_wait_seconds=data_wait_seconds,
             incrementally=incrementally,
+            server_only=server_only,
         )
 
     def _to_realtime_targets(self, symbols: Sequence[str]) -> list[str]:

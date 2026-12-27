@@ -84,7 +84,7 @@ agy 复核版本取舍，pi 复核账本、归档及执行边界。两者均建�
 用以下命令在离线缓存上复核选股、重启和冻结账本。
 
 ```bash
-PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_paper_verify
+PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m scripts.attack_husky_paper_verify
 ```
 
 ## 使用与复核
@@ -94,7 +94,7 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with li
 仓库根目录复跑，第二条用于快速核对已生成文件。
 
 ~~~bash
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky_milesone_1
+uv run python -m scripts.attack_husky_milesone_1
 (cd data/attack_husky/milesone-1 && sha256sum --quiet --check sha256.txt)
 ~~~
 

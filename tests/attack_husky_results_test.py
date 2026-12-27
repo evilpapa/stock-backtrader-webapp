@@ -286,3 +286,35 @@ def test_attack_husky_streamlit_page_switching_and_fallback(tmp_path, monkeypatc
 	show("模拟盘盈亏")
 	assert page.selectbox(key="attack_husky_paper_version").value == "milesone-1"
 	assert any("暂无模拟盘净值记录" in item.value for item in page.info)
+
+
+def test_attack_husky_highlighted_options_match_each_research_view():
+	assert strategy_pages._attack_husky_highlighted_options(
+		"overview",
+		["R2-3 年更量价", "R23-25 锁定方案 (selected)", "R26-28 严格修复 (repair)", "R26-28 分层限价 (defensive)"],
+	) == ["R23-25 锁定方案 (selected)", "R26-28 严格修复 (repair)", "R26-28 分层限价 (defensive)"]
+	assert strategy_pages._attack_husky_highlighted_options(
+		"r26", ["repair", "selected", "base", "defensive", "joint_gap"]
+	) == ["repair", "selected", "defensive"]
+	assert strategy_pages._attack_husky_highlighted_options(
+		"r23", ["selected", "night", "pos345_batch", "pay20"]
+	) == ["selected", "night", "pos345_batch"]
+	assert strategy_pages._attack_husky_highlighted_options(
+		"r22", ["K5_ml_exit", "K5_deep_pay20", "K5_ens20_pos345", "E0_base_take"]
+	) == ["K5_deep_pay20", "K5_ens20_pos345"]
+	assert strategy_pages._attack_husky_highlighted_options(
+		"r1_baseline", ["union_fast", "union_depth", "union_daily", "active"]
+	) == ["union_fast", "union_depth"]
+
+	# 跨版本对比表 Styler 对优胜里程碑整行应用粗体样式，其余行保持常规字重
+	table = pd.DataFrame([
+		{"策略": "R2-3 年更量价", "版本": "R2-3", "年化收益率": 0.48},
+		{"策略": "R23-25 锁定方案 (selected)", "版本": "R23-25", "年化收益率": 0.87},
+		{"策略": "R26-28 分层限价 (defensive)", "版本": "R26-28", "年化收益率": 0.80},
+	])
+	rendered_css = strategy_pages._style_attack_husky_comparison(table).to_html()
+	assert "font-weight: 700" in rendered_css
+	assert "_row0_col0" not in rendered_css.split("</style>")[0]
+	for row_idx in (1, 2):
+		for col_idx in (0, 1, 2):
+			assert f"_row{row_idx}_col{col_idx}" in rendered_css.split("</style>")[0]

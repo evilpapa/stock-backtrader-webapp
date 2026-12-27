@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from deploy.trading.docker.synthetic_market import daily_market as _build_synthetic_v5_market
 from scripts import small_cap_v5_daily as daily
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.clock_sync import ClockGuard, ClockSkewError
@@ -27,7 +28,6 @@ from src.trading.models import Quote
 from src.trading.paper import PaperBroker
 from src.trading.portfolio import PortfolioLedger
 from src.trading.replay import read_targets
-from src.utils.small_cap_fundamentals import SmallCapV5FundamentalData
 from src.utils.small_cap_live import (
 	LEGACY_STRATEGY_IDS,
 	STRATEGY_ID,
@@ -38,7 +38,6 @@ from src.utils.small_cap_live import (
 	pending_legacy_strategy_ids,
 	write_v5_signal_artifacts,
 )
-from src.utils.small_cap_panel import SmallCapV3MarketData
 from tests.trading_execution_test import FakeTrader
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -176,98 +175,6 @@ def test_small_cap_systemd_services_configure_log_dir_and_cli_records_logs(monke
 	assert "small_cap[prepare] | 阶段结束 prepare" in text
 	assert "RuntimeError: 模拟失败" in text
 	assert "Small Cap V5 盘前准备桌面通知发送失败" in text
-
-
-def _build_synthetic_v5_market(
-	*,
-	n_days: int = 80,
-	n_stocks: int = 16,
-	start: str = "2025-10-01",
-	perturb_after: pd.Timestamp | None = None,
-) -> SmallCapV3MarketData:
-	rng = np.random.default_rng(42)
-	dates = pd.bdate_range(start, periods=n_days)
-	cols = pd.Index([f"60{i:04d}.SH" for i in range(n_stocks)])
-	rets = rng.normal(0.0005, 0.015, size=(n_days, n_stocks))
-	close = pd.DataFrame(10.0 * np.cumprod(1.0 + rets, axis=0), index=dates, columns=cols)
-	open_p = close.shift(1).fillna(close.iloc[0]) * (1.0 + rng.normal(0.0, 0.002, size=(n_days, n_stocks)))
-	high = pd.DataFrame(np.maximum(close.to_numpy(), open_p.to_numpy()) * 1.02, index=dates, columns=cols)
-	low = pd.DataFrame(np.minimum(close.to_numpy(), open_p.to_numpy()) * 0.98, index=dates, columns=cols)
-	pre_close = close.shift(1).fillna(close.iloc[0])
-	pct_chg = (close / pre_close - 1.0) * 100.0
-	vol = pd.DataFrame(rng.uniform(2e6, 5e6, size=(n_days, n_stocks)), index=dates, columns=cols)
-	amount = close * vol / 1000.0
-	mv = pd.DataFrame(rng.uniform(12.0, 50.0, size=(n_days, n_stocks)), index=dates, columns=cols)
-	is_st = pd.DataFrame(False, index=dates, columns=cols)
-	list_dates = pd.Series(pd.Timestamp("2020-01-01"), index=cols)
-	main_net = pd.DataFrame(rng.normal(200.0, 800.0, size=(n_days, n_stocks)), index=dates, columns=cols)
-
-	zz1000 = pd.Series(6000.0 * np.cumprod(1.0 + rng.normal(0.0005, 0.01, size=n_days)), index=dates)
-	hs300 = pd.Series(3800.0 * np.cumprod(1.0 + rng.normal(0.0003, 0.008, size=n_days)), index=dates)
-	zz2000 = pd.Series(2200.0 * np.cumprod(1.0 + rng.normal(0.0006, 0.011, size=n_days)), index=dates)
-	nikkei = pd.Series(1.5 * np.cumprod(1.0 + rng.normal(0.0002, 0.008, size=n_days)), index=dates)
-
-	prof = pd.DataFrame(rng.uniform(2e7, 2e8, size=(n_days, n_stocks)), index=dates, columns=cols)
-	fcf = pd.DataFrame(rng.uniform(1e7, 1e8, size=(n_days, n_stocks)), index=dates, columns=cols)
-	roe_m = pd.DataFrame(rng.uniform(0.05, 0.15, size=(n_days, n_stocks)), index=dates, columns=cols)
-	roe_s = pd.DataFrame(rng.uniform(0.01, 0.05, size=(n_days, n_stocks)), index=dates, columns=cols)
-	eq = pd.DataFrame(rng.uniform(-0.02, 0.08, size=(n_days, n_stocks)), index=dates, columns=cols)
-	pe = pd.DataFrame(rng.uniform(10.0, 40.0, size=(n_days, n_stocks)), index=dates, columns=cols)
-	dv = pd.DataFrame(rng.uniform(0.5, 4.0, size=(n_days, n_stocks)), index=dates, columns=cols)
-	ind_names = ["机械", "化工", "电子", "医药", "银行", "有色金属"]
-	ind = pd.DataFrame(
-		np.tile([ind_names[i % len(ind_names)] for i in range(n_stocks)], (n_days, 1)),
-		index=dates,
-		columns=cols,
-	)
-	div_idx = pd.Series(5000.0 * np.cumprod(1.0 + rng.normal(0.0003, 0.006, size=n_days)), index=dates)
-
-	if perturb_after is not None:
-		mask = dates > perturb_after
-		close.loc[mask] *= 3.5
-		high.loc[mask] *= 3.5
-		low.loc[mask] *= 3.5
-		pct_chg.loc[mask] = 9.0
-		mv.loc[mask] *= 4.0
-		pe.loc[mask] *= 5.0
-		dv.loc[mask] = 0.0
-		fcf.loc[mask] = -9e8
-		zz1000.loc[mask] *= 0.3
-		nikkei.loc[mask] *= 0.2
-
-	fund = SmallCapV5FundamentalData(
-		profit_ttm=prof,
-		fcf_ttm=fcf,
-		roe_ttm=roe_m,
-		roe_12q_mean=roe_m,
-		roe_12q_std=roe_s,
-		earnings_quality=eq,
-		pe_ttm=pe,
-		dv_ttm=dv,
-		industry=ind,
-		dividend_index=div_idx,
-		metadata={"source": "synthetic"},
-	)
-	return SmallCapV3MarketData(
-		close=close,
-		high=high,
-		low=low,
-		pre_close=pre_close,
-		pct_chg=pct_chg,
-		vol=vol,
-		amount=amount,
-		total_mv_yi=mv,
-		is_st=is_st,
-		list_dates=list_dates,
-		zz1000=zz1000,
-		hs300=hs300,
-		nikkei=nikkei,
-		open_price=open_p,
-		main_net=main_net,
-		zz2000=zz2000,
-		fundamentals=fund,
-		data_sources={"source": "synthetic"},
-	)
 
 
 class _StickyOpenBroker(PaperBroker):

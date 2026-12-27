@@ -1,0 +1,10 @@
+# 复制到运行用户的 ~/.config/quant/schedule.toml，权限 0600。
+# 同目录独立提供 instances.toml 和 sim.toml。日期使用 TOML 日期类型。
+enabled = false
+enable_orders = false
+role = "sim"
+hostname = "replace-with-simulation-hostname"
+timezone = "Asia/Shanghai"
+valid_from = 2026-12-23
+valid_until = 2026-12-31
+root = "/opt/quant/data/trading"

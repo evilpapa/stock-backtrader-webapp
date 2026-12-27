@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic trading summary (%i)
+
+[Timer]
+OnStartupSec=15s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

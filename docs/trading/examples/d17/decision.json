@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "instance_id": "sim-small",
+  "role": "stable",
+  "source": "simulation",
+  "strategy_id": "small_cap_v5_blend50",
+  "release": "small-v5-example",
+  "model_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "parameters_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "data_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "data_cutoff": "2026-12-23T08:10:00+08:00",
+  "trade_date": "2026-12-23",
+  "previous_trade_date": "2026-12-22",
+  "budget": 1000000,
+  "signals": [
+    {
+      "symbol": "000001.SZ",
+      "rank": 1,
+      "signal": "buy",
+      "target_weight": 0.0505
+    },
+    {
+      "symbol": "600000.SH",
+      "rank": 2,
+      "signal": "sell",
+      "target_weight": 0
+    }
+  ],
+  "orders": [
+    {
+      "symbol": "000001.SZ",
+      "side": "buy",
+      "reference_price": 10,
+      "desired_qty": 5050,
+      "rounded_qty": 5000,
+      "protected_qty": 0,
+      "latency_ms": null
+    },
+    {
+      "symbol": "600000.SH",
+      "side": "sell",
+      "reference_price": 20,
+      "desired_qty": 1000,
+      "rounded_qty": 1000,
+      "protected_qty": 0,
+      "latency_ms": null
+    }
+  ]
+}

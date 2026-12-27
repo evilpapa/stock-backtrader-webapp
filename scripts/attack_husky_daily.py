@@ -54,6 +54,7 @@ from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
 from src.trading.market import live_quotes, stock_lot
 from src.trading.models import Quote
+from src.trading.nav import nav_fields
 from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.utils.attack_husky_live import (
 	DEFAULT_CACHE_DIR,
@@ -65,6 +66,9 @@ from src.utils.attack_husky_live import (
 	DEFAULT_SIM_CAPITAL,
 	DEFAULT_STATE_DIR,
 	DEFAULT_TRADING_CONFIG,
+	MILESONE_STRATEGY_ID,
+	PAPER_STATE_DIR,
+	SHADOW_V2_VOL50_STATE_DIR,
 	SHANGHAI,
 	STRATEGY_ID,
 	VARIANT_NAME,
@@ -294,6 +298,117 @@ def _sleep_until(target_clock: dt_time, *, now_fn=lambda: datetime.now(SHANGHAI)
 		sleep_fn(min(remaining, 1.0))
 
 
+def _resolve_shadow_state_dir(base_state_dir: Path) -> Path:
+	return (
+		SHADOW_V2_VOL50_STATE_DIR
+		if Path(base_state_dir).resolve() == PAPER_STATE_DIR.resolve()
+		else Path(base_state_dir) / ".shadow_v2_vol50"
+	)
+
+
+def _load_daily_models(args: argparse.Namespace, target_day: str, keys: tuple[str, ...]) -> dict[str, Any]:
+	"""Load models by trading year: milesone-1 in 2027 uses verified rollover bundles instead of 2026 files."""
+	if getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR:
+		from scripts import attack_husky_rollover as rollover
+
+		return rollover.load_models(args.state_dir, target_day, keys)
+	return load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=keys)
+
+
+def _milesone_buy_blocked_reason(args: argparse.Namespace, target_day: str) -> str | None:
+	"""Enforce unified milesone-1 year-end buy halts (2026-12-31, 2027-12-31) and 2027 bundle readiness."""
+	if getattr(args, "variant", "") != "milesone-1":
+		return None
+	from scripts import attack_husky_rollover as rollover
+
+	if target_day in {rollover.LAST_LABEL, rollover.LAST_SESSION}:
+		return f"年末交易日({target_day})仅处理旧仓，禁止新开仓"
+	if pd.Timestamp(target_day).year == rollover.YEAR and not rollover.active(args.state_dir, target_day):
+		return f"2027 年度模型包未就绪或不在可开仓期({target_day})，跳过开仓"
+	return None
+
+
+def _hook_shadow_prepare(args: argparse.Namespace, target_day: str) -> None:
+	"""Run post-lock shadow 2027 training/catch-up; fully fault-isolated from main prepare."""
+	if getattr(args, "variant", "") != "milesone-1" or target_day < "2027-01-04":
+		return
+	try:
+		from scripts import attack_husky_shadow as shadow
+
+		token = resolve_tushare_token(dotenv_path=Path(".env"))
+		with closing(DataHubClient(token=token)) as client:
+			is_open, prev, _ = resolve_exchange_trade_dates(client, target_day)
+			if is_open and prev:
+				shadow.maybe_prepare(args.state_dir, _resolve_shadow_state_dir(args.state_dir), target_day, prev, client)
+	except Exception as exc:  # noqa: BLE001 - shadow failure must never break main pipeline
+		_SERVICE_LOGGER.warning("V2_vol50 影子盘前旁路失败（不影响主盘）| day=%s err=%s", target_day, exc)
+
+
+def _hook_shadow_auction(
+	args: argparse.Namespace,
+	target_day: str,
+	signal_day: str | None,
+	premarket: pd.DataFrame,
+	frozen: pd.DataFrame,
+	path_df: pd.DataFrame,
+) -> None:
+	"""Run post-lock shadow freeze ONLY for production streaming auction runs (never dry-run or single-pass)."""
+	if (
+		getattr(args, "variant", "") != "milesone-1"
+		or not getattr(args, "enable_orders", False)
+		or getattr(args, "single_pass", False)
+		or not signal_day
+		or target_day < "2027-01-04"
+	):
+		return
+	try:
+		from scripts import attack_husky_shadow as shadow
+
+		shadow.maybe_freeze_auction(
+			args.state_dir,
+			_resolve_shadow_state_dir(args.state_dir),
+			target_day,
+			signal_day,
+			premarket,
+			frozen,
+			path_df,
+			source="daily",
+		)
+	except Exception as exc:  # noqa: BLE001 - shadow failure must never break main pipeline
+		_SERVICE_LOGGER.warning("V2_vol50 影子竞价旁路失败（不影响主盘）| day=%s err=%s", target_day, exc)
+
+
+def _hook_shadow_reconcile(args: argparse.Namespace, target_day: str, signal_day: str | None) -> None:
+	"""Run post-lock 2027 rollover training or shadow settlement; fully fault-isolated from main reconcile."""
+	if getattr(args, "variant", "") != "milesone-1" or target_day < "2026-12-31":
+		return
+	try:
+		from scripts import attack_husky_rollover as rollover
+		from scripts import attack_husky_shadow as shadow
+
+		token = resolve_tushare_token(dotenv_path=Path(".env"))
+		with closing(DataHubClient(token=token)) as client:
+			prev = signal_day
+			if not prev:
+				_, prev, _ = resolve_exchange_trade_dates(client, target_day)
+			if target_day == rollover.LAST_LABEL and not (args.state_dir / "models" / str(rollover.YEAR)).exists():
+				try:
+					rollover.train(args.state_dir, client, target_day)
+				except Exception as exc:  # noqa: BLE001
+					_SERVICE_LOGGER.warning("milesone-1 2027 主模型年末滚动训练跳过/失败 | day=%s err=%s", target_day, exc)
+			if prev:
+				shadow.maybe_reconcile(
+					args.state_dir,
+					_resolve_shadow_state_dir(args.state_dir),
+					target_day,
+					prev,
+					client,
+					base_source="sim",
+				)
+	except Exception as exc:  # noqa: BLE001 - shadow failure must never break main pipeline
+		_SERVICE_LOGGER.warning("V2_vol50 影子对账旁路失败（不影响主盘）| day=%s err=%s", target_day, exc)
+
+
 def _commission_fee_fn(notional: float) -> float:
 	comm = ChinaStockCommission()
 	return float(comm.order_fee(notional)) if hasattr(comm, "order_fee") else max(5.0, abs(notional) * 0.0000854)
@@ -475,11 +590,47 @@ def _run_auction(
 		_dump(report)
 		return 0, f"已过买单截止日({iso_day(max_buy)})，跳过开仓"
 
+	if blocked_reason := _milesone_buy_blocked_reason(args, target_day):
+		report = {
+			"command": "auction",
+			"status": "buy_window_ended",
+			"trade_date": target_day,
+			"message": blocked_reason,
+		}
+		_dump(report)
+		return 0, blocked_reason
+
+	# 正式实跑若当日已成功冻结，立即幂等返回，严禁覆盖已冻结的生产 picks / shortlist / 凭证
+	if args.enable_orders and not args.single_pass:
+		existing_marker = run_dir / "auction_frozen.json"
+		if existing_marker.is_file():
+			try:
+				marker_obj = json.loads(existing_marker.read_text(encoding="utf-8"))
+				if (
+					isinstance(marker_obj, dict)
+					and marker_obj.get("trade_date") == target_day
+					and marker_obj.get("status") == "ok"
+				):
+					_dump({
+						"command": "auction",
+						"status": "already_frozen",
+						"trade_date": target_day,
+						"marker": marker_obj,
+					})
+					return 0, "当日竞价已成功冻结，跳过重复运行"
+			except (OSError, ValueError):
+				pass
+
 	day_tag = target_day.replace("-", "")
-	premarket_path = args.state_dir / f"premarket_{day_tag}.duckdb"
+	published = getattr(args, "published", None)
+	input_dir = published.data if published else args.state_dir
+	premarket_path = input_dir / f"premarket_{day_tag}.duckdb"
 	meta_path = premarket_path.with_suffix(".json")
 	metadata = json.loads(meta_path.read_text()) if meta_path.exists() else {}
 	if not premarket_path.exists() or metadata.get("snapshot_version") != 22 or metadata.get("signal_date") != signal_day:
+		if published:
+			raise ValueError("published premarket unavailable or calendar mismatch")
+		verify_2026 = not (getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
 		prep = prepare_attack_husky_daily_pipeline(
 			trade_date=target_day,
 			state_dir=args.state_dir,
@@ -487,18 +638,19 @@ def _run_auction(
 			cache_dir=args.cache_dir,
 			skip_sync=bool(args.skip_calendar_check or metadata.get("signal_date") == signal_day),
 			model_year=args.model_year,
+			verify_models=verify_2026,
 		)
 		if prep.get("status") == "non_trading_day":
 			_dump({"command": "auction", **prep})
 			return 0, "非交易日，已跳过"
 
-	premarket = load_premarket_candidates(args.state_dir, target_day)
+	premarket = load_premarket_candidates(input_dir, target_day)
 	if premarket.empty:
 		_dump({"command": "auction", "status": "empty_premarket", "trade_date": target_day})
 		return 0, "盘前候选为空，跳过竞价买入"
 
 	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
-	models = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=ENTRY_MODEL_KEYS)
+	models = _load_daily_models(args, target_day, ENTRY_MODEL_KEYS)
 	premarket_symbols = {TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()}
 	symbols = sorted(premarket_symbols)
 	# --single-pass 离线补采或无独立全市场录制器时才扩展至全市场；正常全推流只聚焦盘前候选，
@@ -569,6 +721,8 @@ def _run_auction(
 				collector=streaming_collector,
 			)
 			stream.__enter__()
+			if start_guard := getattr(args, "start_guard", None):
+				start_guard()
 			_sleep_until(dt_time(9, 20, 0))
 			while True:
 				now_t = datetime.now(SHANGHAI).time()
@@ -637,18 +791,19 @@ def _run_auction(
 			picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models, **score_kwargs)
 		t_score_end = time_mod.monotonic()
 
-		def save_outputs():
-			# 流式模式仅采集盘前候选子集（~1800 只），全市场 5500+ 只竞价归档由专职
-			# market-data-open-auction.service 在 09:26 单一真源落盘；仅 --single-pass 全市场
-			# 模式写入 state_dir/auction_history，避免部分候选覆盖全市场 20 日竞价中位数。
+		def save_outputs(*, target_override: Path | None = None):
+			# 调试试算（非委托模式或 --single-pass）及异常诊断输出隔离到子目录，
+			# 严禁覆盖生产 state_dir 下的 picks.csv / shortlist.csv（避免破坏 T+1 卖出广度输入）。
+			is_debug_run = (not args.enable_orders) or bool(args.single_pass) or (target_override is not None)
+			target_dir = target_override if target_override is not None else ((run_dir / "debug_auction") if is_debug_run else args.state_dir)
 			return save_auction_outputs(
-				args.state_dir,
+				target_dir,
 				target_day,
 				frozen=frozen,
 				path_df=path_df,
 				picks=picks,
 				shortlist=shortlist,
-				write_history=bool(args.single_pass),
+				write_history=bool(args.single_pass and not is_debug_run),
 			)
 
 		if args.enable_orders:
@@ -696,18 +851,33 @@ def _run_auction(
 			_dump(preview)
 			return 0, f"竞价试算完成（规划 {len(planned)} 笔，未派单）"
 
+		now_submit = datetime.now(SHANGHAI)
+		if now_submit.date().isoformat() != target_day or not dt_time(9, 24, 57) <= now_submit.time() < dt_time(9, 25):
+			save_outputs(target_override=run_dir / "missed_window_auction")
+			return 5, "已错过集合竞价申报窗口"
+
+		if frozen.empty or (not args.single_pass and stats.get("accepted_rows", 0) == 0):
+			save_outputs(target_override=run_dir / "no_market_data_auction")
+			return 5, "竞价全推与补采均无有效行情，跳过开仓"
+
 		if not planned:
 			saved = save_outputs()
+			if args.enable_orders and not args.single_pass:
+				run_dir.mkdir(parents=True, exist_ok=True)
+				with atomic_file(run_dir / "auction_frozen.json") as staged:
+					staged.write_text(
+						json.dumps({"trade_date": target_day, "status": "ok", "picks_count": len(picks), "planned_count": 0}, indent=2) + "\n",
+						encoding="utf-8",
+					)
+				if isinstance(getattr(args, "_post_lock_hooks", None), list):
+					args._post_lock_hooks.append(
+						lambda: _hook_shadow_auction(args, target_day, signal_day, premarket, frozen, path_df)
+					)
 			_dump({
 				"command": "auction", "status": "no_planned_orders", "trade_date": target_day,
 				"polls": polls, "picks_count": len(picks), "artifacts": saved,
 			})
 			return 0, "当日无合格竞价买单"
-
-		now_submit = datetime.now(SHANGHAI)
-		if now_submit.date().isoformat() != target_day or not dt_time(9, 24, 57) <= now_submit.time() < dt_time(9, 25):
-			save_outputs()
-			return 5, "已错过集合竞价申报窗口"
 		pick_symbols = {p.symbol for p in planned}
 		# 优先复用带预校验合约控制（日历/涨跌停/价差/交易态）的 09:24:57 全推快照构造 Quote（0 RPC），
 		# 缺失或未通过合约预校验的标的回落 live_quotes 补齐。
@@ -791,6 +961,17 @@ def _run_auction(
 		return 3, f"竞价后仍有 {summary['unresolved_count']} 笔未决买单"
 	if accepted != len(planned) or clean_925["cancel_errors"] or clean_930["cancel_errors"]:
 		return 5, f"竞价执行异常（受理 {accepted}/{len(planned)} 笔）"
+	if args.enable_orders and not args.single_pass:
+		run_dir.mkdir(parents=True, exist_ok=True)
+		with atomic_file(run_dir / "auction_frozen.json") as staged:
+			staged.write_text(
+				json.dumps({"trade_date": target_day, "status": "ok", "picks_count": len(picks), "planned_count": len(planned)}, indent=2) + "\n",
+				encoding="utf-8",
+			)
+		if isinstance(getattr(args, "_post_lock_hooks", None), list):
+			args._post_lock_hooks.append(
+				lambda: _hook_shadow_auction(args, target_day, signal_day, premarket, frozen, path_df)
+			)
 	return 0, f"竞价买入完成（受理 {accepted} 笔）"
 
 
@@ -929,7 +1110,7 @@ def _run_sell(
 		ledger_positions=opening, raw_data_dir=args.raw_data_dir,
 	)
 	batches = _opening_batches(positions, lots, orders, target_day)
-	model = load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=("sell10",))["sell10"]
+	model = _load_daily_models(args, target_day, ("sell10",))["sell10"]
 	shortlist = load_t0_shortlist_symbols(args.state_dir, eff_signal)
 	watch = sorted(set(sellable_syms) | set(shortlist))
 	collector = MinuteBarCollector()
@@ -1075,7 +1256,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 		help="运行阶段命令",
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
-	parser.add_argument("--strategy", default=STRATEGY_ID, help="公共账本策略 ID")
+	parser.add_argument("--strategy", default=None, help="公共账本策略 ID（milesone-1 默认 attack_husky_milesone_1，其余默认 R22）")
 	parser.add_argument(
 		"--variant",
 		choices=("k5_ens20_pos345", "milesone-1"),
@@ -1083,9 +1264,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 		help="策略版本：k5_ens20_pos345（R22）或 milesone-1（pay20 + 最低佣金门槛合批卖出）",
 	)
 	parser.add_argument("--capital", type=float, default=DEFAULT_SIM_CAPITAL, help="策略基准初始资金（默认 100 万）")
-	parser.add_argument("--max-buy-date", default=DEFAULT_MAX_BUY_DATE, help="允许竞价新开仓的截止日 YYYY-MM-DD（默认 2026-12-31；设 none 关闭）")
+	parser.add_argument(
+		"--max-buy-date",
+		default=None,
+		help="允许竞价新开仓的截止日 YYYY-MM-DD（R22 默认 2026-12-31；milesone-1 默认 2027-12-30 且年末禁新开；设 none 关闭）",
+	)
 	parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH, help="共享 SQLite 持仓账本路径")
-	parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="策略状态、竞价快照与净值日志目录")
+	parser.add_argument("--state-dir", type=Path, default=None, help="策略状态、竞价快照与净值日志目录")
 	parser.add_argument("--raw-data-dir", type=Path, default=DEFAULT_RAW_DATA_DIR, help="共享全市场日频 DuckDB 缓存目录")
 	parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR, help="Attack Husky 冻结模型与竞价历史目录")
 	parser.add_argument("--model-year", type=int, default=DEFAULT_MODEL_YEAR, help="冻结 LightGBM 模型年份（默认 2026）")
@@ -1101,6 +1286,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument("--skip-calendar-check", action="store_true", help="跳过 Tushare 日历校验（仅调试用）")
 	parser.add_argument("--order-evidence", type=Path, help="reconcile 模式导入已核验的柜台终态和完整成交凭证")
 	args = parser.parse_args(argv)
+	if args.strategy is None:
+		args.strategy = MILESONE_STRATEGY_ID if args.variant == "milesone-1" else STRATEGY_ID
+	if args.state_dir is None:
+		args.state_dir = PAPER_STATE_DIR if args.variant == "milesone-1" else DEFAULT_STATE_DIR
+	if args.max_buy_date is None:
+		args.max_buy_date = "2027-12-30" if args.variant == "milesone-1" else DEFAULT_MAX_BUY_DATE
 	if args.order_evidence and (args.command != "reconcile" or args.enable_orders):
 		parser.error("--order-evidence 仅用于不启用委托的 reconcile")
 	return args
@@ -1162,7 +1353,7 @@ def main(argv: list[str] | None = None) -> int:
 	return exit_code
 
 
-def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
+def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=None) -> tuple[int, str]:
 	day_tag = target_day.replace("-", "")
 	run_dir = args.state_dir / "runs" / day_tag
 
@@ -1204,12 +1395,18 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 
 	if args.enable_orders and (args.single_pass or args.skip_calendar_check or target_day != datetime.now(SHANGHAI).date().isoformat()):
 		raise SystemExit("委托模式仅支持当日完整交易流程")
-	with _exclusive_lock(args.state_dir / ".lock", wait_seconds=30 if args.command == "sell" else 0):
+	post_lock_hooks: list[Any] = []
+	args._post_lock_hooks = post_lock_hooks
+
+	def _run_locked() -> tuple[int, str]:
+		if start_guard := getattr(args, "start_guard", None):
+			start_guard()
 		if args.order_evidence:
 			_dump(_import_order_evidence(args))
 			return 0, "柜台凭证已导入"
 
 		if args.command == "prepare":
+			verify_2026 = not (getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
 			res = prepare_attack_husky_daily_pipeline(
 				trade_date=target_day,
 				state_dir=args.state_dir,
@@ -1217,9 +1414,24 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				cache_dir=args.cache_dir,
 				skip_sync=bool(args.skip_calendar_check),
 				model_year=args.model_year,
+				verify_models=verify_2026,
 			)
+			if res["status"] != "non_trading_day":
+				if not verify_2026:
+					from scripts import attack_husky_rollover as rollover
+
+					model_dir = args.state_dir / "models" / str(pd.Timestamp(target_day).year)
+					if not model_dir.exists():
+						token = resolve_tushare_token(dotenv_path=Path(".env"))
+						with closing(DataHubClient(token=token)) as client:
+							rollover.train(args.state_dir, client, res["signal_date"])
+					rollover.metadata(model_dir)
+				post_lock_hooks.append(lambda: _hook_shadow_prepare(args, target_day))
 			_dump({"command": "prepare", **res})
-			return 0, "非交易日，已跳过" if res["status"] == "non_trading_day" else f"盘前候选已生成({res['candidate_count']}只)"
+			return (
+				0,
+				"非交易日，已跳过" if res["status"] == "non_trading_day" else f"盘前候选已生成({res['candidate_count']}只)",
+			)
 
 		if args.command == "holdings":
 			ledger, broker, service, engine = create_attack_husky_trading_context(
@@ -1284,8 +1496,11 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				_dump({"command": args.command, "status": "non_trading_day", "trade_date": trade_day})
 				return 0, "非交易日，已跳过"
 
+		published = getattr(args, "published", None)
+		if published and args.command in {"auction", "sell"} and expected_signal_day != published.signal_date:
+			raise ValueError("published signal differs from exchange calendar")
 		ledger, broker, service, engine = open_daily_trading_context(
-			create_attack_husky_trading_context,
+			context_factory if context_factory is not None else create_attack_husky_trading_context,
 			command=args.command,
 			logger=_SERVICE_LOGGER,
 			account_id=args.account,
@@ -1300,6 +1515,8 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				clock_check = getattr(broker, "clock_skew", None)
 				if clock_check:
 					clock_check(correct=True)
+			if start_guard is not None:
+				start_guard()
 
 			if args.command == "auction":
 				return _run_auction(args, target_day, run_dir, ledger, broker, service, engine, expected_signal_day)
@@ -1334,41 +1551,63 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				summary = export_v5_run_snapshot(
 					run_dir, engine, quotes, extra_report={"phase": "reconcile", "trade_date": target_day}
 				)
-				wallet = ledger.wallet(broker.account_id, args.strategy)
-				init_cash = float(wallet["initial_cash"])
 				equity = float(summary["equity"])
+				buy_day = target_day not in {"2026-12-31", "2027-12-31"}
+				frozen_marker = run_dir / "auction_frozen.json"
+				auction_ok = False
+				if frozen_marker.is_file():
+					try:
+						marker = json.loads(frozen_marker.read_text(encoding="utf-8"))
+						auction_ok = (
+							isinstance(marker, dict)
+							and marker.get("trade_date") == target_day
+							and marker.get("status") == "ok"
+						)
+					except (OSError, ValueError):
+						auction_ok = False
+				missed_auction = bool(buy_day and not auction_ok)
 				nav_row = {
 					"trade_date": target_day,
 					"account_id": broker.account_id,
 					"strategy_id": args.strategy,
 					"cash": round(float(summary["cash"]), 2),
 					"market_value": round(equity - float(summary["cash"]), 2),
-					"equity": round(equity, 2),
-					"nav": round(equity / init_cash, 6) if init_cash > 0 else 1.0,
+					**nav_fields(summary),
 					"positions_count": int(summary["positions_count"]),
 					"unresolved_count": int(summary["unresolved_count"]),
 					"reconciliation_ok": bool(summary["reconciliation_ok"]),
+					"missed_auction": missed_auction,
 					"updated_at": datetime.now(SHANGHAI).isoformat(),
 				}
 				log_path = _append_daily_nav_log(args.state_dir, nav_row)
 				# 按收盘后实际持仓同步清理已结清批次
-				pruned = enrich_lots_for_sell_day(
-					load_lots_state(args.state_dir),
-					trade_date=target_day,
-					signal_date=expected_signal_day or target_day,
-					ledger_positions=held,
-					raw_data_dir=args.raw_data_dir,
-				)
-				save_lots_state(pruned, state_dir=args.state_dir)
+				if args.raw_data_dir is not None:
+					pruned = enrich_lots_for_sell_day(
+						load_lots_state(args.state_dir),
+						trade_date=target_day,
+						signal_date=expected_signal_day or target_day,
+						ledger_positions=held,
+						raw_data_dir=args.raw_data_dir,
+					)
+					save_lots_state(pruned, state_dir=args.state_dir)
 				_dump({"command": "reconcile", "nav_row": nav_row, "nav_log": str(log_path), "account_summary": summary})
 				if not summary["reconciliation_ok"]:
 					return 4, "账户对账失败，详情见日志"
 				if summary["unresolved_count"]:
 					return 3, f"仍有 {summary['unresolved_count']} 笔未决委托"
+				post_lock_hooks.append(lambda: _hook_shadow_reconcile(args, target_day, expected_signal_day))
 				return 0, "对账完成，净值已归档"
 		finally:
-			close_resources([r for r in (engine or broker, ledger, service) if r is not None])
-	return 0, "完成"
+			if context_factory is None:  # Injected instances own their context via ExitStack.
+				close_resources([r for r in (engine or broker, ledger, service) if r is not None])
+		return 0, "完成"
+
+	with _exclusive_lock(args.state_dir / ".lock", wait_seconds=30 if args.command == "sell" else 0):
+		outcome = _run_locked()
+	if outcome[0] == 0:
+		for hook in post_lock_hooks:
+			hook()
+	return outcome
 
 
 if __name__ == "__main__":

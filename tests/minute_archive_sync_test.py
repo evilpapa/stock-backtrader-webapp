@@ -367,3 +367,52 @@ def test_validate_day_minutes_tolerates_bj_odd_lot_amount_delta_but_rejects_larg
     _, bad_issues, _ = validate_day_minutes(["920269.BJ"], daily_bad, minutes, day)
     assert "920269.BJ" in bad_issues
     assert "amount" in bad_issues["920269.BJ"]
+
+
+def test_download_history_server_only_disables_bigqmt_client_local_cache_config():
+    class _FakeClient:
+        def __init__(self):
+            self.local_cache_config = {"enabled": True, "dir": None, "fallback_rpc": True, "format": "auto"}
+
+    class _FakeXtApi:
+        def __init__(self):
+            self.client = _FakeClient()
+            self.seen_enabled: list[bool] = []
+
+        def download_history_data2(self, stock_list, period, start_time="", end_time="", **kwargs):
+            self.seen_enabled.append(bool(self.client.local_cache_config["enabled"]))
+            return {"finished": len(stock_list), "total": len(stock_list)}
+
+    api = _FakeXtApi()
+    provider = XtQuantProvider(xtdata_client=api)
+    router = DataRouter({"xtquant": provider}, {"minute": RoutePolicy(("xtquant",), retries=0)})
+    svc = MarketDataService(router)
+
+    svc.download_history(["000001.SZ"], "1m", "20261223093000", "20261223160000", server_only=True)
+    assert api.seen_enabled == [False]
+    # 退出后恢复原值，不影响同进程其他需要本地缓存的读取调用
+    assert api.client.local_cache_config["enabled"] is True
+
+
+def test_validate_day_minutes_accepts_sse_zero_vol_1500_official_close():
+    from src.utils.qmt_minute_archive import validate_day_minutes
+
+    day = date(2026, 12, 23)
+    slots = sorted(REGULAR_MINUTES)
+    rows = []
+    for slot in slots:
+        dt = datetime.combine(day, time(slot // 60, slot % 60), SHANGHAI)
+        if slot == 15 * 60:
+            # 上交所尾盘无撮合成交：15:00 vol=0 但 close 为官方加权收盘价 21.87
+            rows.append({"ts_code": "688338.SH", "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"), "close": 21.87, "open": 21.91, "high": 21.91, "low": 21.87, "vol": 0.0, "amount": 0.0})
+        elif slot in (14 * 60 + 58, 14 * 60 + 59):
+            rows.append({"ts_code": "688338.SH", "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"), "close": 21.91, "open": 21.91, "high": 21.91, "low": 21.91, "vol": 0.0, "amount": 0.0})
+        else:
+            rows.append({"ts_code": "688338.SH", "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"), "close": 21.91, "open": 21.91, "high": 21.91, "low": 21.80, "vol": 100.0, "amount": 2190.0})
+    minutes = pd.DataFrame(rows, columns=SCHEMA.names)
+    daily = pd.DataFrame(
+        [{"ts_code": "688338.SH", "open": 21.91, "high": 21.91, "low": 21.80, "close": 21.87, "vol": 100.0 * (len(slots) - 3), "amount": 2190.0 * (len(slots) - 3)}]
+    )
+    clean, issues, _ = validate_day_minutes(["688338.SH"], daily, minutes, day)
+    assert not issues
+    assert len(clean) == 241

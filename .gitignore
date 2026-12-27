@@ -189,3 +189,5 @@ GOAL.txt
 .stfolder/
 
 run.sh
+
+.stignore

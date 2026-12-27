@@ -102,7 +102,7 @@ T+1 观察 09:45、10:00、10:30、11:00、11:29、13:30、14:00。用已完成�
 
 ```bash
 research() {
-    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
+    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m "$@"
 }
 research scripts.attack_husky.r26_intraday
 research scripts.attack_husky.r26_dynamic

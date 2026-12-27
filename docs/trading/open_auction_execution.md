@@ -49,7 +49,7 @@
 4. **交易所控制不降级**：`_quotes_from_frozen()` 仅在当日交易日历已校验、目标标的具备完整 `INSTRUMENT` 元数据（`UpStopPrice` / `DownStopPrice` / `PriceTick` / `IsTrading`）且具备真实 `09:24:42–09:24:57` 交易所时间戳时生效；`tradable` 优先按全推 `securityStatus in {11, 12, 13}` 判定，不完整或停牌标的绝不绕过风控，未构造出的标的自动回落 `live_quotes`。
 5. **异步批量发单与账本安全**：
    - `QmtTradingProvider.submit(..., wait_settlement=False)` 先判拒单终态（`REJECTED`/`FAILED`/`ERROR`/`CANCELED` 即使携带 `order_sys_id` 也抛错），仅对明确异步受理态（`SUBMITTED`/`ACCEPTED`/`DISPATCHED`/`PENDING`）返回空串，拒绝将泛化 `OK` 误判为已入柜台。
-   - `ExecutionEngine.submit_order_batch()` 先解析已有 `client_id` 支持只读恢复重放；批前拦截重复 `client_id` 与重复 `(symbol, side)`；整批只做一次 `sync()` 与账户对账；异步受理单记 `status="sending"` 持续冻结资金且绝不重发；一旦某兄弟单超时落入 `unknown` 或抛异常，立即熔断停发后续新单（标为 `skipped_unresolved`）。
+   - `ExecutionEngine.submit_order_batch()` 先解析已有 `client_id` 支持只读恢复重放；批前拦截重复 `client_id` 与重复 `(symbol, side)`；整批调用一次 `sync()`，未建混合基线的在线账户对账一次，[混合账户](mixed_account.md) 逐笔核对派发前快照。已确认的同证券人工冲突或保护限制只跳过该笔（`skipped_protected`）。异步受理单记 `status="sending"` 持续冻结资金且绝不重发；一旦某兄弟单超时落入 `unknown` 或出现账户级异常，立即熔断停发后续新单（标为 `skipped_unresolved`）。
    - `stream.__exit__` 退订异常被隔离记录，绝不阻断已派发委托的 09:25/09:30 撤单、成交回写与对账。
    - `cleanup_v5_unfilled_orders()` 仅在账本落盘持久化撤单声明或撤单成功后才记入 `attempted`，允许 `claim_cancel` 之前的瞬时读/轮询异常在剩余窗口内重试；`_confirmed_count()` 基于全部已派发唯一 `client_id` 的对账终态统计（含最初 `unknown` 后经 `sync()` 确认成交的订单）。
 

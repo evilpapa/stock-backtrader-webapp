@@ -58,7 +58,7 @@ Tushare 日频、历史交易状态和中证 500，本地集合竞价及分钟�
 
 ```bash
 research() {
-    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run --no-sync --with lightgbm==4.6.0 python -m "$@"
+    PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m "$@"
 }
 research scripts.attack_husky.r17_exit train
 research scripts.attack_husky.r22_audit --carry 2021 2022 2023 2024 2025 2026

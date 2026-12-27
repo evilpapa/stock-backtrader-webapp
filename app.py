@@ -31,6 +31,7 @@ from src.frames.asset_management import render_asset_management
 from src.frames.backtest_result import render_backtest_result
 from src.frames.strategy_management import render_strategy_management
 from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+from src.frames.ui_theme import inject_workspace_theme
 from src.utils.datahub_client import to_chinese_ohlcv
 from src.utils.etf_momentum_backtest import (
 	BENCHMARK_NAME as ETF_BENCHMARK_NAME,
@@ -70,7 +71,12 @@ from src.utils.turtle_backtest import (
 	run_turtle_backtest,
 )
 
-st.set_page_config(page_title="backtrader", page_icon=":chart_with_upwards_trend:", layout="wide")
+st.set_page_config(
+	page_title="backtrader",
+	page_icon=":chart_with_upwards_trend:",
+	layout="wide",
+	initial_sidebar_state="collapsed",
+)
 logging.getLogger("streamlit.runtime.scriptrunner_utils").setLevel(logging.ERROR)
 
 _cached_stock_df = st.cache_data(hash_funcs={MarketDataParams: MarketDataParams.model_dump})(load_stock_ohlcv)
@@ -144,7 +150,7 @@ def render_etf_momentum_page() -> None:
 	"""渲染 ETF 动量策略的配置、回测触发和结果展示页面。"""
 	strategy_name = "ETF动量"
 	output_dir = Path("examples") / "etf_momentum"
-	st.sidebar.markdown(f"# {strategy_name} 配置")
+	st.sidebar.markdown(f"#### {strategy_name} 配置")
 	data_source_params = market_data_source_ui("ETF")
 	start_date = st.sidebar.date_input("开始日期", datetime.date(2025, 1, 1))
 	end_date = st.sidebar.date_input("结束日期", datetime.datetime.today())
@@ -247,7 +253,7 @@ def render_etf_momentum_page() -> None:
 
 def render_rotation_page(spec: RotationSpec) -> None:
 	"""根据轮动策略规格渲染对应的配置和结果页面。"""
-	st.sidebar.markdown(f"# {spec.title} 配置")
+	st.sidebar.markdown(f"#### {spec.title} 配置")
 	data_source_params = market_data_source_ui(spec.key)
 	start_date = st.sidebar.date_input(
 		f"{spec.key} 开始日期",
@@ -437,7 +443,7 @@ def render_turtle_frames(
 
 def render_turtle_page() -> None:
 	"""渲染海龟交易策略配置、回测触发和结果展示页面。"""
-	st.sidebar.markdown("# Turtle 交易配置")
+	st.sidebar.markdown("#### Turtle 交易配置")
 	data_source_params = market_data_source_ui("Turtle")
 	symbol = st.sidebar.text_input("股票代码", value=DEFAULT_SYMBOL)
 	start_date = st.sidebar.date_input("开始日期", datetime.date.fromisoformat(DEFAULT_START_DATE))
@@ -567,19 +573,25 @@ APP_PAGE_LABELS = {
 	"策略回测": ":material/candlestick_chart: 策略回测",
 	"资产管理": ":material/account_balance_wallet: 资产管理",
 	"策略管理": ":material/tune: 策略管理",
+	"每日流程": ":material/schedule: 每日流程",
+	"交易监控": ":material/monitor_heart: 交易监控",
 }
 
 
 def render_app_header() -> str:
 	"""在页面顶部渲染应用标题与导航功能区，返回当前选中的页面名称。"""
+	inject_workspace_theme()
 	with st.container(
-		border=True,
+		border=False,
 		horizontal=True,
 		horizontal_alignment="distribute",
 		vertical_alignment="center",
 		key="app_header",
 	):
-		st.markdown("**:material/monitoring: Stock Backtrader** · 量化研究与交易工作台")
+		st.markdown(
+			'**:material/monitoring: Stock Backtrader** <span class="stpl-brand-sub">· 量化研究与交易工作台</span>',
+			unsafe_allow_html=True,
+		)
 		page = st.segmented_control(
 			"页面导航",
 			options=list(APP_PAGE_LABELS),
@@ -595,6 +607,14 @@ def render_app_header() -> str:
 def main():
 	"""根据顶部 header 导航选择分发页面。"""
 	page = render_app_header()
+	if page == "交易监控":
+		from src.frames.trading_monitor import render_trading_monitor
+		render_trading_monitor()
+		return
+	if page == "每日流程":
+		from src.frames.daily_workflow import render_daily_workflow_page
+		render_daily_workflow_page()
+		return
 	if page == "资产管理":
 		render_asset_management()
 		return
@@ -602,7 +622,7 @@ def main():
 		render_strategy_management({key: STRATEGY_LABELS.get(key, key) for key in strategy_dict})
 		return
 	name = st.sidebar.selectbox(
-		"策略",
+		"选择策略",
 		list(strategy_dict.keys()),
 		format_func=lambda key: STRATEGY_LABELS.get(key, key),
 	)

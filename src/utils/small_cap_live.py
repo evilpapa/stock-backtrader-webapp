@@ -45,6 +45,7 @@ from src.strategy.small_cap import (
 )
 from src.trading.execution import AccountReconciliationBlocked, ExecutionEngine
 from src.trading.market import live_quotes
+from src.trading.nav import daily_profit
 from src.trading.portfolio import PortfolioLedger
 from src.utils.datahub_client import DataHubClient
 from src.utils.small_cap_backtest import blend_sleeve_returns
@@ -686,6 +687,10 @@ def migrate_legacy_strategy_identity(
 				{row[0] for row in connection.execute("SELECT strategy FROM wallets WHERE account = ?", (account_id,))}
 				if "wallets" in tables else set()
 			)
+			if existing.intersection(LEGACY_STRATEGY_IDS) and "adjustments" in tables and connection.execute(
+				"SELECT 1 FROM adjustments WHERE account=? AND id GLOB 'allocation:*' LIMIT 1", (account_id,)
+			).fetchone():
+				raise RuntimeError("混合账户已建账，禁止单独改写历史策略 ID")
 			for legacy in LEGACY_STRATEGY_IDS:
 				if legacy not in existing:
 					continue
@@ -716,7 +721,7 @@ def migrate_legacy_strategy_identity(
 
 
 def load_v5_daily_profit(state_dir: Path = DEFAULT_STATE_DIR) -> pd.DataFrame:
-	"""读取模拟钱包的盘后归档，按收盘权益差计算含浮盈亏的收益。"""
+	"""读取模拟钱包的盘后归档，按单位净值和累计净划入计算收益。"""
 	path = state_dir / "daily_nav_log.csv"
 	if not path.is_file() or not path.stat().st_size:
 		return pd.DataFrame()
@@ -727,19 +732,7 @@ def load_v5_daily_profit(state_dir: Path = DEFAULT_STATE_DIR) -> pd.DataFrame:
 	].copy()
 	if rows.empty:
 		return rows
-	rows["trade_date"] = pd.to_datetime(rows["trade_date"], format="%Y-%m-%d")
-	rows = rows.drop_duplicates("trade_date", keep="last").sort_values("trade_date").reset_index(drop=True)
-	equity = pd.to_numeric(rows["equity"])
-	if rows["trade_date"].isna().any() or not equity.between(0, float("inf"), inclusive="left").all():
-		raise ValueError("归档日期或账户权益无效")
-	if not (equity / DEFAULT_SIM_CAPITAL - pd.to_numeric(rows["nav"])).abs().le(0.000001).all():
-		raise ValueError("净值与模拟盘初始资金不匹配")
-	previous = equity.shift(fill_value=DEFAULT_SIM_CAPITAL)
-	rows["profit"] = (equity - previous).round(2)
-	rows["return_pct"] = rows["profit"] / previous.where(previous > 0) * 100
-	rows["total_profit"] = (equity - DEFAULT_SIM_CAPITAL).round(2)
-	rows["period"] = "单日"
-	rows.loc[0, "period"] = "自启动"
+	rows = daily_profit(rows, DEFAULT_SIM_CAPITAL)
 	rows["missing_close"] = ""
 	for index, day in rows["trade_date"].iloc[1:].items():
 		prior = rows.at[index - 1, "trade_date"]
@@ -898,37 +891,43 @@ def export_v5_run_snapshot(
 	"""原子导出当前持仓、委托、钱包净值与对账报告。"""
 	output_dir = Path(output_dir)
 	output_dir.mkdir(parents=True, exist_ok=True)
-	positions = engine.ledger.positions(engine.account_id, engine.strategy_id)
-	if set(positions) <= set(quotes):
-		state = engine.snapshot(quotes)
-	else:
+	broker_snapshot = engine.broker.snapshot()
+	with engine.ledger.transaction(write=False):
 		wallet = engine.ledger.wallet(engine.account_id, engine.strategy_id)
-		state = {
-			"cash": wallet["cash"],
-			"available_cash": engine.ledger.available_cash(engine.account_id, engine.strategy_id),
-			"equity": wallet["cash"] + sum(p["quantity"] * p["cost"] for p in positions.values()),
-			"valuation_basis": "cost_fallback_missing_quotes",
-			"positions": [
-				{
-					**p,
-					"price": p["cost"],
-					"market_value": p["quantity"] * p["cost"],
-					"weight": 0.0,
-					"available": engine.ledger.available_shares(engine.account_id, engine.strategy_id, s),
-				}
-				for s, p in sorted(positions.items())
-			],
+		positions = engine.ledger.positions(engine.account_id, engine.strategy_id)
+		if set(positions) <= set(quotes):
+			state = engine.snapshot(quotes)
+		else:
+			if engine.ledger.allocations(engine.account_id).state() is not None:
+				raise ValueError("missing mixed-account valuation quotes")
+			state = {
+				"cash": wallet["cash"],
+				"available_cash": engine.ledger.available_cash(engine.account_id, engine.strategy_id),
+				"equity": wallet["cash"] + sum(p["quantity"] * p["cost"] for p in positions.values()),
+				"valuation_basis": "cost_fallback_missing_quotes",
+				"positions": [
+					{
+						**p,
+						"price": p["cost"],
+						"market_value": p["quantity"] * p["cost"],
+						"weight": 0.0,
+						"available": engine.ledger.available_shares(engine.account_id, engine.strategy_id, s),
+					}
+					for s, p in sorted(positions.items())
+				],
+			}
+		reconciliation = engine.ledger.reconciliation(engine.account_id, broker_snapshot)
+		orders = engine.ledger.orders(engine.account_id, engine.strategy_id)
+		summary = {
+			**{k: v for k, v in state.items() if k != "positions"},
+			"initial_cash": wallet["initial_cash"],
+			**engine.ledger.allocations(engine.account_id).capital(engine.strategy_id),
+			"positions_count": len(state["positions"]),
+			"unresolved_count": len(engine.ledger.unresolved(engine.account_id, engine.strategy_id)),
+			"reconciliation_ok": bool(reconciliation["ok"]),
+			"reconciliation": reconciliation,
+			"timestamp": datetime.now(SHANGHAI).isoformat(),
 		}
-	reconciliation = engine.ledger.reconciliation(engine.account_id, engine.broker.snapshot())
-	orders = engine.ledger.orders(engine.account_id, engine.strategy_id)
-	summary = {
-		**{k: v for k, v in state.items() if k != "positions"},
-		"positions_count": len(state["positions"]),
-		"unresolved_count": len(engine.ledger.unresolved(engine.account_id, engine.strategy_id)),
-		"reconciliation_ok": bool(reconciliation["ok"]),
-		"reconciliation": reconciliation,
-		"timestamp": datetime.now(SHANGHAI).isoformat(),
-	}
 	if extra_report:
 		summary["report"] = extra_report
 

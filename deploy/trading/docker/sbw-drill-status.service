@@ -1,0 +1,17 @@
+[Unit]
+Description=Read-only Kiri drill heartbeat for the Windows observer
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B %h/.local/share/sbw-drill/daily-v1/drill_observer.py serve local
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+UMask=0077
+RestrictAddressFamilies=AF_INET AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

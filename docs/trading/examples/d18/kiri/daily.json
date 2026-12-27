@@ -1,0 +1,205 @@
+{
+  "scope": "synthetic",
+  "observed_on": "2026-12-24",
+  "first_scheduled_day": "2026-12-25",
+  "mac_services": [
+    "/sbw-valkey running healthy sbw-drill unless-stopped 0 2026-12-24T14:15:33.390392000Z",
+    "/sbw-executor running healthy none unless-stopped 0 2026-12-24T14:15:33.417189000Z",
+    "/sbw-watch running healthy none unless-stopped 0 2026-12-24T14:15:33.390553000Z",
+    "/sbw-daily running healthy none unless-stopped 0 2026-12-24T14:48:12.601188000Z"
+  ],
+  "windows_task": {
+    "name": "SBW-Drill-Observer",
+    "trigger": "MSFT_TaskBootTrigger",
+    "logon": "S4U",
+    "level": "Limited",
+    "state": "Running"
+  },
+  "accelerated": {
+    "stages": 17,
+    "balances": {
+      "attack_husky_milesone_1": {
+        "filled": 5,
+        "positions": 5,
+        "cash": 517456.794329,
+        "equity": 999958.79,
+        "initial_cash": 1000000,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999959
+      },
+      "small_cap_v5_blend50": {
+        "filled": 14,
+        "positions": 14,
+        "cash": 504929.3636,
+        "equity": 999929.36,
+        "initial_cash": 1000000,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999929
+      }
+    },
+    "pending": 0,
+    "mode": "emergency_stop",
+    "backup": "c08ebd0e2143dc1584fb0cdcf0fead9cdf122d40770dd4a095b61596ed43e881"
+  },
+  "initial_monitor_events": [
+    {
+      "at": 1798123228,
+      "action": "alert",
+      "code": "daily_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123389,
+      "action": "recovery",
+      "code": "daily_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123438,
+      "action": "alert",
+      "code": "daily_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123438,
+      "action": "alert",
+      "code": "executor_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123445,
+      "action": "alert",
+      "code": "link_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123458,
+      "action": "recovery",
+      "code": "daily_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123458,
+      "action": "recovery",
+      "code": "executor_stale",
+      "source": "sbw-drill-v1"
+    },
+    {
+      "at": 1798123458,
+      "action": "recovery",
+      "code": "link_stale",
+      "source": "sbw-drill-v1"
+    }
+  ],
+  "publisher_outage_retest": {
+    "before": {
+      "checked": 1798123542,
+      "connected": true,
+      "last": {
+        "source": "sbw-drill-v1",
+        "time": 1798123542,
+        "executor": 1798123534,
+        "safe": true,
+        "daily": 1798123541,
+        "ok": true,
+        "completed": 0
+      },
+      "active": []
+    },
+    "stopped": 1798123545,
+    "offline": {
+      "checked": 1798123584,
+      "connected": false,
+      "last": {
+        "source": "sbw-drill-v1",
+        "time": 1798123542,
+        "executor": 1798123534,
+        "safe": true,
+        "daily": 1798123541,
+        "ok": true,
+        "completed": 0
+      },
+      "active": [
+        "link_stale"
+      ]
+    },
+    "resumed": 1798123589,
+    "after": {
+      "checked": 1798123600,
+      "connected": true,
+      "last": {
+        "source": "sbw-drill-v1",
+        "time": 1798123600,
+        "executor": 1798123595,
+        "safe": true,
+        "daily": 1798123595,
+        "ok": true,
+        "completed": 0
+      },
+      "active": []
+    },
+    "logs": [
+      {
+        "at": 1798123577,
+        "action": "alert",
+        "code": "link_stale",
+        "source": "sbw-drill-v1"
+      },
+      {
+        "at": 1798123589,
+        "action": "recovery",
+        "code": "link_stale",
+        "source": "sbw-drill-v1"
+      }
+    ]
+  },
+  "daily_outage": {
+    "offline": {
+      "checked": 1798123690,
+      "connected": true,
+      "last": {
+        "source": "sbw-drill-v1",
+        "time": 1798123690,
+        "executor": 1798123685,
+        "safe": true,
+        "daily": 1798123619,
+        "ok": true,
+        "completed": 0
+      },
+      "active": [
+        "daily_stale"
+      ]
+    },
+    "after": {
+      "checked": 1798123705,
+      "connected": true,
+      "last": {
+        "source": "sbw-drill-v1",
+        "time": 1798123705,
+        "executor": 1798123705,
+        "safe": true,
+        "daily": 1798123701,
+        "ok": true,
+        "completed": 0
+      },
+      "active": []
+    },
+    "logs": [
+      {
+        "at": 1798123650,
+        "action": "alert",
+        "code": "daily_stale",
+        "source": "sbw-drill-v1"
+      },
+      {
+        "at": 1798123695,
+        "action": "recovery",
+        "code": "daily_stale",
+        "source": "sbw-drill-v1"
+      }
+    ]
+  },
+  "full_day_offline_verified": false
+}

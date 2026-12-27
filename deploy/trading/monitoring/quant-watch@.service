@@ -1,0 +1,12 @@
+[Unit]
+Description=Check an independently delivered trading summary (%i)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/quant/monitor
+Environment=TZ=Asia/Shanghai
+UMask=0077
+NoNewPrivileges=true
+EnvironmentFile=%h/.config/quant/watch-%i.env
+ExecStart=%h/.local/share/quant/monitor/.venv/bin/python -B -m scripts.trading_watch --summary %h/.local/state/quant/inbox/%i.json --state %h/.local/state/quant/watch/%i.json --environment %i --account-alias ${ACCOUNT_ALIAS} --max-age-seconds 120 --notifier %h/.local/bin/quant-alert
+TimeoutStartSec=60

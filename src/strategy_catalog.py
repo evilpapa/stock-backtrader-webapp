@@ -110,6 +110,11 @@ STRATEGY_CATALOG = {
             "targets",
         ),
         StrategyDefinition(
+            "attack_husky_milesone_1", "进击的哈士奇(milesone-1)",
+            "Attack Husky milesone-1 实跑版：集合竞价全推流式采集与 09:24:57 限时买单，叠加盘中因果涨停锁仓与分批卖出。",
+            "targets",
+        ),
+        StrategyDefinition(
             "cycle_agnostic", "全天候多资产配置", "按风险桶分配多资产权重，结合波动率目标和相对漂移带调仓。",
             kind="backtrader", class_name="CycleAgnosticStrategy", app_key="CycleAgnostic", app_title="周期无关全天候",
         ),

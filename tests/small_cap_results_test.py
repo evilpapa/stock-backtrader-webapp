@@ -114,3 +114,18 @@ def test_default_full_market_and_switch_panel_and_primary(tmp_path, monkeypatch)
     assert not page.get("echarts_chart") and "v4-research" in page.code[0].value
     assert "累计净值" in show("V3 全市场")
     assert chart_end() == pytest.approx(-10)
+
+
+def test_small_cap_highlighted_options_match_each_research_phase():
+    assert strategy_pages._small_cap_highlighted_options(
+        "v4_panel",
+        ["V3_Base", "V3_NoGuard", "V4_B2_MicroBottomUnionPanic", "V4_C2_PureMicroTiming_NoMonth"],
+    ) == ["V3_Base", "V4_B2_MicroBottomUnionPanic", "V4_C2_PureMicroTiming_NoMonth"]
+    assert strategy_pages._small_cap_highlighted_options(
+        "v5_panel",
+        ["V3_Base", "V5_Q2_FullQuality", "V5_V1_ValueScore_OnV3", "V5_I1_IndCap15_OnV3", "V4_Blend50_QE(V3+C2)"],
+    ) == ["V5_V1_ValueScore_OnV3", "V5_I1_IndCap15_OnV3", "V4_Blend50_QE(V3+C2)"]
+    assert strategy_pages._small_cap_highlighted_options(
+        "v31_panel",
+        ["V3_Base", "V31_VolLow24", "V5_S1_Base", "V5_S1_V31", "V5_S4_Base", "V5_Blend50_QE(S1+S4)"],
+    ) == ["V3_Base", "V5_S1_Base", "V5_S4_Base", "V5_Blend50_QE(S1+S4)"]

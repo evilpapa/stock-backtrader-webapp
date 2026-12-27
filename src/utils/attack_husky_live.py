@@ -42,6 +42,7 @@ from src.execution_targets import iso_day
 from src.trading.execution import ExecutionEngine
 from src.trading.market import stock_lot
 from src.trading.models import Quote
+from src.trading.nav import daily_profit
 from src.trading.portfolio import PortfolioLedger
 from src.utils.datahub_client import DataHubClient
 from src.utils.small_cap_live import (
@@ -64,6 +65,11 @@ DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
 PAPER_VERSION = "milesone-1"
 MILESONE_STRATEGY_ID = "attack_husky_milesone_1"
 PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESONE_STRATEGY_ID
+SHADOW_V2_VOL50_VERSION = "v2_vol50_shadow"
+SHADOW_V2_VOL50_STRATEGY_ID = "attack_husky_v2_vol50_shadow"
+SHADOW_V2_VOL50_STATE_DIR = DEFAULT_STATE_DIR.parent / SHADOW_V2_VOL50_STRATEGY_ID
+SHADOW_V2_VOL50_TILT = 0.50
+HIT_MODEL_SPEC = "hit/models/{year}/hit.txt"
 DEFAULT_CACHE_DIR = Path("data") / "attack_husky"
 DEFAULT_MODEL_YEAR = 2026
 DEFAULT_MAX_BUY_DATE = "2026-12-31"
@@ -521,6 +527,7 @@ def prepare_attack_husky_daily_pipeline(
 	cache_dir: Path = DEFAULT_CACHE_DIR,
 	skip_sync: bool = False,
 	model_year: int = DEFAULT_MODEL_YEAR,
+	verify_models: bool = True,
 ) -> dict[str, Any]:
 	"""盘前准备：校验交易所日历 → 增量同步日频 → 校验冻结模型 → 生成并原子保存当日候选池。"""
 	target_day = iso_day(trade_date) if trade_date is not None else datetime.now(SHANGHAI).date().isoformat()
@@ -535,7 +542,7 @@ def prepare_attack_husky_daily_pipeline(
 		if not skip_sync:
 			sync_info = sync_v5_daily_data(signal_day, raw_data_dir=raw_data_dir, client=client)
 
-	model_paths = verify_frozen_models(cache_dir=cache_dir, year=model_year)
+	model_paths = verify_frozen_models(cache_dir=cache_dir, year=model_year) if verify_models else {}
 	daily, index_close = _load_trailing_daily_frames(raw_data_dir, signal_day)
 	prior_medians = _load_prior_auction_medians(
 		trade_day, cache_dir=cache_dir, state_dir=state_dir, calendar=index_close.index,
@@ -928,6 +935,8 @@ def score_auction_shortlist(
 	core["priority"] = 0.75 * ranks[["score", "mix"]].mean(axis=1) + 0.25 * ranks["adjusted"]
 	top_core = core.sort_values(["priority", "ts_code"], ascending=[False, True]).head(20).copy()
 	top_core["slot"] = np.arange(1, len(top_core) + 1)
+	if "hit" in models:
+		top_core["hit_prob"] = _predict_booster(models["hit"], top_core, PATH_FEATURES)
 
 	# 2. 深低开独立模型 Top-5 及确认池 Top-3 (imbalance > 0 & slope > 0)
 	deep_src = eligible.loc[eligible["gap"].lt(DEEP_THRESHOLD)].copy().reset_index(drop=True)
@@ -1052,6 +1061,100 @@ def score_milesone_1_candidates(
 	chosen["is_deep"] = is_deep.to_numpy()
 	chosen["t0_log_matched"] = np.log1p(chosen["matched"].clip(lower=0.0))
 	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
+
+
+def apply_v2_vol50_weights(
+	picks: pd.DataFrame,
+	shortlist: pd.DataFrame,
+	*,
+	tilt: float = SHADOW_V2_VOL50_TILT,
+) -> pd.DataFrame:
+	"""保留 milesone-1 名单与限价，用主池涨停概率相对排名对逆波动权重做 ±tilt 倾斜。
+
+	严格失败关闭：主池缺失 hit_prob、存在重复键或概率越界 [0, 1] 时抛 ValueError，不回退等权或 V1。
+	"""
+	if picks.empty:
+		return picks.copy()
+	if not (0.0 <= float(tilt) <= 1.0):
+		raise ValueError(f"非法倾斜系数 tilt={tilt}，须在 [0, 1] 内")
+	if "hit_prob" not in shortlist.columns:
+		raise ValueError("主池缺少 hit_prob 列，无法计算 V2_vol50 权重")
+
+	has_date = "date" in picks.columns and "date" in shortlist.columns
+	key_cols = ["date", "ts_code", "slot"] if has_date else ["ts_code", "slot"]
+	dup_code_cols = ["date", "ts_code"] if has_date else ["ts_code"]
+	dup_slot_cols = ["date", "slot"] if has_date else ["slot"]
+
+	top = shortlist.loc[shortlist["slot"].gt(0), key_cols + ["hit_prob"]].copy()
+	if top.empty:
+		raise ValueError("主池为空，无法计算 V2_vol50 概率排名")
+	if top.duplicated(dup_code_cols).any() or top.duplicated(dup_slot_cols).any():
+		raise ValueError("主池代码或名次重复")
+	probs = pd.to_numeric(top["hit_prob"], errors="coerce")
+	if probs.isna().any() or not np.isfinite(probs).all() or not probs.between(0.0, 1.0).all():
+		raise ValueError("主池涨停概率缺失、非有限或越界 [0, 1]")
+	top["hit_prob"] = probs.to_numpy(dtype=float)
+
+	if has_date:
+		grouped = top.groupby("date")["hit_prob"]
+		rank = grouped.rank(ascending=True, method="average")
+		size = grouped.transform("size")
+	else:
+		rank = top["hit_prob"].rank(ascending=True, method="average")
+		size = float(len(top))
+	top["hit_signal"] = (2.0 * rank - 1.0) / size - 1.0
+
+	drop_existing = [col for col in ("hit_prob", "hit_signal") if col in picks.columns]
+	merged = picks.drop(columns=drop_existing).merge(
+		top[key_cols + ["hit_prob", "hit_signal"]],
+		on=key_cols,
+		how="left",
+		validate="one_to_one",
+	)
+	if not merged["hit_signal"].isna().equals(merged["slot"].lt(0)):
+		raise ValueError("入选股票涨停概率评分异常")
+
+	inv_vol = 1.0 / merged["volatility"].clip(0.015, 0.10).fillna(0.05)
+	tilt_factor = (1.0 + float(tilt) * merged["hit_signal"]).where(merged["slot"].gt(0), 1.0)
+	raw = inv_vol * tilt_factor
+	if has_date:
+		denom = raw.groupby(merged["date"]).transform("sum")
+	else:
+		denom = float(raw.sum())
+	merged["budget_fraction"] = (raw / denom).clip(upper=0.34)
+	return merged.drop(columns=["hit_signal"]).reset_index(drop=True)
+
+
+def score_v2_vol50_candidates(
+	premarket: pd.DataFrame,
+	frozen: pd.DataFrame,
+	path_df: pd.DataFrame,
+	models: dict[str, Any],
+	*,
+	tilt: float = SHADOW_V2_VOL50_TILT,
+	k: int = 5,
+	core_padding: float = 0.015,
+	deep_margin: float = 0.005,
+	deep_padding: float = 0.020,
+	precomputed_early: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+	"""执行 V2_vol50 影子打分：复用 milesone-1 名单与限价，用主池涨停概率排名倾斜逆波动权重。"""
+	if "hit" not in models:
+		raise KeyError("缺少 V2_vol50 涨停概率模型: hit")
+	picks, shortlist = score_milesone_1_candidates(
+		premarket,
+		frozen,
+		path_df,
+		models,
+		k=k,
+		core_padding=core_padding,
+		deep_margin=deep_margin,
+		deep_padding=deep_padding,
+		precomputed_early=precomputed_early,
+	)
+	if picks.empty:
+		return picks, shortlist
+	return apply_v2_vol50_weights(picks, shortlist, tilt=tilt), shortlist
 
 
 def release_fee_batched_target(
@@ -1714,7 +1817,7 @@ def load_attack_husky_daily_profit(
 	account_id: str | None = None,
 	strategy_id: str | None = None,
 ) -> pd.DataFrame:
-	"""读取指定版本的模拟盘盘后归档，按收盘权益计算每日与累计盈亏。"""
+	"""读取指定版本的模拟盘盘后归档，扣除净划入计算每日与累计盈亏。"""
 	path = Path(state_dir) / "daily_nav_log.csv"
 	if not path.is_file() or not path.stat().st_size:
 		return pd.DataFrame()
@@ -1727,19 +1830,7 @@ def load_attack_husky_daily_profit(
 	].copy()
 	if rows.empty:
 		return rows
-	rows["trade_date"] = pd.to_datetime(rows["trade_date"], format="%Y-%m-%d")
-	rows = rows.drop_duplicates("trade_date", keep="last").sort_values("trade_date").reset_index(drop=True)
-	equity = pd.to_numeric(rows["equity"])
-	if rows["trade_date"].isna().any() or not equity.between(0, float("inf"), inclusive="left").all():
-		raise ValueError("归档日期或账户权益无效")
-	if not (equity / DEFAULT_SIM_CAPITAL - pd.to_numeric(rows["nav"])).abs().le(0.000001).all():
-		raise ValueError("净值与模拟盘初始资金不匹配")
-	previous = equity.shift(fill_value=DEFAULT_SIM_CAPITAL)
-	rows["profit"] = (equity - previous).round(2)
-	rows["return_pct"] = rows["profit"] / previous.where(previous > 0) * 100.0
-	rows["total_profit"] = (equity - DEFAULT_SIM_CAPITAL).round(2)
-	rows["period"] = "单日"
-	rows.loc[0, "period"] = "自启动"
+	rows = daily_profit(rows, DEFAULT_SIM_CAPITAL)
 	rows["status"] = "已对账"
 	rows.loc[rows["unresolved_count"].ne(0), "status"] = "委托未决"
 	rows.loc[~rows["reconciliation_ok"].eq(True), "status"] = "对账异常"
@@ -1753,6 +1844,23 @@ def load_attack_husky_daily_profit(
 				updated_at.tz_convert(SHANGHAI) if updated_at.tzinfo else updated_at.tz_localize(SHANGHAI)
 			)
 	return history
+
+
+def load_attack_husky_shadow_comparison(
+	shadow_state_dir: Path = SHADOW_V2_VOL50_STATE_DIR,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+	"""读取 V2_vol50 2027 影子双轨配对对照归档（只读，不依赖 lightgbm）。"""
+	root = Path(shadow_state_dir)
+	paired_path = root / "paired_nav_log.csv"
+	summary_path = root / "paired_summary.json"
+	paired = pd.read_csv(paired_path) if paired_path.is_file() and paired_path.stat().st_size else pd.DataFrame()
+	if not paired.empty and "trade_date" in paired:
+		paired["trade_date"] = pd.to_datetime(paired["trade_date"])
+		paired = paired.sort_values("trade_date").reset_index(drop=True)
+	summary: dict[str, Any] = {}
+	if summary_path.is_file() and summary_path.stat().st_size:
+		summary = json.loads(summary_path.read_text(encoding="utf-8"))
+	return paired, summary
 
 
 def create_attack_husky_trading_context(
@@ -1942,11 +2050,19 @@ __all__ = [
 	"save_lots_state",
 	"score_k5_ens20_pos345_candidates",
 	"score_milesone_1_candidates",
+	"score_v2_vol50_candidates",
+	"apply_v2_vol50_weights",
 	"score_auction_shortlist",
 	"release_fee_batched_target",
 	"MILESONE_STRATEGY_ID",
 	"PAPER_STATE_DIR",
 	"PAPER_VERSION",
+	"SHADOW_V2_VOL50_VERSION",
+	"SHADOW_V2_VOL50_STRATEGY_ID",
+	"SHADOW_V2_VOL50_STATE_DIR",
+	"SHADOW_V2_VOL50_TILT",
+	"HIT_MODEL_SPEC",
+	"load_attack_husky_shadow_comparison",
 	"sell_slice_client_id",
 	"sync_filled_lots",
 	"verify_frozen_models",

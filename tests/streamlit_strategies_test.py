@@ -630,5 +630,38 @@ def test_etf_momentum_template_renders_hero_universe_and_curves():
 	assert ret_series[1]["lineStyle"]["color"] != ret_series[2]["lineStyle"]["color"]
 
 
+def test_strategy_template_hero_html_has_no_indented_code_block_when_optional_blocks_empty():
+	def render_unscored():
+		import pandas as pd
+
+		from src.frames.strategy_template import StrategyTemplateConfig, render_strategy_dashboard
+
+		dates = ["2025-01-02", "2025-06-02"]
+		metrics = pd.DataFrame([{"策略": "无评分策略", "累计收益率": 0.12, "年化收益率": 0.08, "最大回撤": -0.05}])
+		cumulative = pd.DataFrame({"Date": dates, "无评分策略": [1.0, 1.12]})
+		drawdown = pd.DataFrame({"Date": dates, "无评分策略": [0.0, -0.05]})
+		config = StrategyTemplateConfig(
+			key="unscored_demo",
+			title="无评分策略",
+			category="测试",
+			subtitle="",
+			status="",
+			universe_items=[{"symbol": "510300", "name": "沪深300ETF"}],
+		)
+		render_strategy_dashboard(config, metrics=metrics, cumulative=cumulative, drawdown=drawdown)
+
+	rendered = AppTest.from_function(render_unscored).run()
+	assert not rendered.exception
+	html_blocks = [
+		item.value
+		for item in rendered.markdown
+		if 'class="stpl-hero-card"' in item.value or 'class="stpl-universe-header"' in item.value
+	]
+	assert len(html_blocks) == 2
+	for block in html_blocks:
+		assert "\n" not in block
+		assert not any(line.startswith(("\t", "    ")) for line in block.splitlines())
+
+
 if __name__ == "__main__":
 	unittest.main()

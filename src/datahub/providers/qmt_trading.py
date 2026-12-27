@@ -10,7 +10,7 @@ import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -39,6 +39,14 @@ def field(obj, key, default=None):
     return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
 
 
+def _first_field(obj, *keys, default=None):
+    for key in keys:
+        value = field(obj, key)
+        if value is not None:
+            return value
+    return default
+
+
 def optional_float(value):
     if value is None:
         return None
@@ -47,6 +55,23 @@ def optional_float(value):
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _optional_decimal(value) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    if isinstance(value, (int, float)):
+        return Decimal(str(value)) if math.isfinite(value) else None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = Decimal(text)
+    except InvalidOperation:
+        return None
+    return parsed if parsed.is_finite() else None
 
 
 class QmtTradingProvider:
@@ -276,8 +301,9 @@ class QmtTradingProvider:
         self.health()
         asset = self.trader.query_stock_asset(self.account)
         positions = self.trader.query_stock_positions(self.account)
+        total = _optional_decimal(field(asset, "total_asset"))
         if (
-            field(asset, "total_asset") is None
+            total is None
             or str(field(asset, "account_id")) != account_id
             or positions is None
         ):
@@ -287,24 +313,26 @@ class QmtTradingProvider:
         for position in positions:
             if str(field(position, "account_id")) != account_id:
                 raise ValueError("QMT 持仓账户与测试盘配置不一致")
-            quantity = Decimal(str(field(position, "volume")))
-            cost = field(position, "cost_price", field(position, "avg_price"))
-            value = field(position, "market_value")
-            invested = Decimal(str(cost)) * quantity if cost is not None else None
-            profit = Decimal(str(value)) - invested if invested and value is not None else None
+            quantity = _optional_decimal(field(position, "volume"))
+            if quantity is None:
+                raise ValueError("QMT 持仓数量无效")
+            cost = _optional_decimal(_first_field(position, "cost_price", "avg_price"))
+            value = _optional_decimal(field(position, "market_value"))
+            invested = cost * quantity if cost is not None else None
+            profit = value - invested if invested is not None and invested != 0 and value is not None else None
+            return_rate = profit / invested if profit is not None and invested is not None and invested > 0 else None
             holdings.append(Holding(
                 symbol=holding_symbol(field(position, "stock_code")),
                 name=field(position, "stock_name", "") or "",
                 quantity=quantity,
-                sellable=field(position, "can_use_volume"),
-                price=field(position, "price"),
+                sellable=_optional_decimal(field(position, "can_use_volume")),
+                price=_optional_decimal(field(position, "price")),
                 cost_price=cost,
                 market_value=value,
                 profit=profit,
-                return_rate=profit / invested if profit is not None else None,
+                return_rate=return_rate,
             ))
         now = datetime.now(SHANGHAI)
-        total = field(asset, "total_asset")
         return AccountAssets(
             source="test",
             account_key=account_id,
@@ -313,9 +341,9 @@ class QmtTradingProvider:
             source_as_of=now,
             total_asset=total,
             net_asset=total,
-            cash=field(asset, "available_cash", field(asset, "cash")),
-            frozen_cash=field(asset, "frozen_cash"),
-            market_value=field(asset, "market_value"),
+            cash=_optional_decimal(_first_field(asset, "available_cash", "cash")),
+            frozen_cash=_optional_decimal(field(asset, "frozen_cash")),
+            market_value=_optional_decimal(field(asset, "market_value")),
             holdings=holdings,
             history=[AssetPoint(day=now.date(), net_asset=total)],
         )

@@ -6,6 +6,7 @@ import inspect
 import json
 import math
 from datetime import datetime, time, timedelta
+from functools import wraps
 from queue import Empty, SimpleQueue
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -20,20 +21,10 @@ from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
 
 from .models import Quote, positive
-from .portfolio import PortfolioLedger
+from .ownership import AccountReconciliationBlocked, SymbolBlocked
+from .portfolio import PortfolioLedger, order_request
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
-
-
-class AccountReconciliationBlocked(RuntimeError):
-    def __init__(self, reconciliation: dict):
-        super().__init__(f"account reconciliation blocked execution: {reconciliation}")
-        self.reconciliation = reconciliation
-
-
-def order_request(row: dict) -> OrderRequest:
-    return OrderRequest(row["client_id"], row["account"], row["strategy"], row["batch_id"],
-                        row["symbol"], row["side"], row["quantity"], row["limit_price"], row["trade_date"])
 
 
 def rebalance_client_id(batch_id, side, symbol):
@@ -54,6 +45,14 @@ def _submit_to_broker(broker, request: OrderRequest, *, wait_settlement: bool = 
     return broker.submit(request)
 
 
+def _account_command(method):
+    @wraps(method)
+    def run(engine, *args, **kwargs):
+        with engine.ledger.account_command(engine.account_id):
+            return method(engine, *args, **kwargs)
+    return run
+
+
 class ExecutionEngine:
     def __init__(self, ledger: PortfolioLedger, broker: Broker, strategy_id: str):
         self.ledger, self.broker, self.strategy_id = ledger, broker, strategy_id
@@ -69,24 +68,12 @@ class ExecutionEngine:
             except Empty:
                 break
         for event in events:
-            self.ledger.record_event(event)
+            if event.account_id != self.account_id:
+                raise ValueError("broker event account identity mismatch")
+            self.ledger.ingest_event(event, self.strategy_id)
             if event.kind == "adapter_error":
                 raise RuntimeError(f"broker event normalization/connection error: {event.detail}")
-            row = self.ledger.resolve_event(event)
-            if not row or row["strategy"] != self.strategy_id:
-                continue
-            if event.kind == "trade":
-                if event.broker_id:
-                    self.ledger.update_status(row["client_id"], row["status"], event.broker_id)
-                self.ledger.apply_fill(event, row["client_id"])
-            elif event.kind == "order":
-                self.ledger.update_status(row["client_id"], event.status, event.broker_id, event.filled_quantity, event.detail)
-            elif event.kind == "order_error":
-                self.ledger.update_status(row["client_id"],
-                                          "rejected" if event.status == "rejected" and event.broker_id else "unknown",
-                                          event.broker_id, detail=event.detail)
-            elif event.kind == "cancel_error":
-                self.ledger.update_status(row["client_id"], row["status"], detail=event.detail)
+        self.ledger.replay_identified_events(self.account_id, self.strategy_id)
         return len(events)
 
     def _validate_live(self, quotes, signal_date, trade_date, now, *, allow_call_auction: bool = False):
@@ -106,13 +93,19 @@ class ExecutionEngine:
                 raise ValueError(f"stale/unverified live quote: {quote.symbol}")
             if quote.upper_limit is None or quote.lower_limit is None:
                 raise ValueError(f"missing exchange price limits: {quote.symbol}")
-        reconciliation = self.ledger.reconciliation(self.account_id, self.broker.snapshot())
+        if self.ledger.allocations(self.account_id).state():
+            return  # Mixed accounts recheck the specific side at every dispatch.
+        snapshot = self.broker.snapshot()
+        reconciliation = self.ledger.reconciliation(self.account_id, snapshot)
         if not reconciliation["ok"]:
             raise AccountReconciliationBlocked(reconciliation)
+        return snapshot
 
-    def _dispatch(self, request, *, deadline=None, wait_settlement: bool = True):
+    def _dispatch(self, request, *, snapshot=None, deadline=None, wait_settlement: bool = True, async_peers=None):
         """Reserve once, commit locally, then dispatch once; never retry a write."""
-        if not self.ledger.reserve(request):
+        if snapshot is None and (self.ledger.risk_required or self.ledger.allocations(self.account_id).state()):
+            snapshot = self.broker.snapshot()
+        if not self.ledger.reserve(request, snapshot=snapshot, dispatch=True, async_peers=async_peers or ()):
             return
         try:
             if deadline is not None and datetime.now(SHANGHAI) >= deadline:
@@ -124,6 +117,8 @@ class ExecutionEngine:
                 self.ledger.update_status(
                     request.client_id, "sending", detail="dispatched awaiting broker order id"
                 )
+                if async_peers is not None:
+                    async_peers.add(request.client_id)
             else:
                 raise RuntimeError("broker returned no confirmed order identity")
         except OrderDisabled as exc:
@@ -131,6 +126,7 @@ class ExecutionEngine:
         except Exception as exc:
             self.ledger.update_status(request.client_id, "unknown", detail=str(exc))
 
+    @_account_command
     def submit_order(self, *, client_id: str, symbol: str, side: str, quantity: int,
                      limit_price: float, quote: Quote, now: datetime,
                      allow_call_auction: bool = False, allow_concurrent_same_day: bool = False,
@@ -177,12 +173,13 @@ class ExecutionEngine:
             if blocking:
                 raise RuntimeError("strategy has blocking unresolved orders; reconcile before another submission")
         self.ledger.advance_day(self.account_id, self.strategy_id, day)
-        self._validate_live({symbol: quote}, None, day, now, allow_call_auction=allow_call_auction)
+        snapshot = self._validate_live({symbol: quote}, None, day, now, allow_call_auction=allow_call_auction)
         if hasattr(self.broker, "set_quotes"):
             self.broker.set_quotes({symbol: quote})
-        self._dispatch(request, deadline=deadline)
+        self._dispatch(request, deadline=deadline, snapshot=snapshot)
         return self.order_status(client_id)
 
+    @_account_command
     def submit_order_batch(
         self,
         orders: list[dict],
@@ -231,6 +228,8 @@ class ExecutionEngine:
             pair = (symbol, side)
             if pair in seen_new_pairs:
                 raise ValueError(f"duplicate (symbol, side) in batch: {symbol}/{side}")
+            if (symbol, "sell" if side == "buy" else "buy") in seen_new_pairs:
+                raise ValueError("opposing orders in batch")
             seen_new_pairs.add(pair)
             quote = quotes.get(symbol)
             if quote is None or quote.symbol != symbol or not quote.tradable:
@@ -247,6 +246,8 @@ class ExecutionEngine:
             prepared.append((item, request, None))
 
         new_requests = [req for _, req, _ in prepared if req is not None]
+        snapshot = None
+        mixed = False
         if new_requests:
             unresolved = self.ledger.unresolved(self.account_id, self.strategy_id)
             if unresolved:
@@ -262,11 +263,18 @@ class ExecutionEngine:
                 if blocking:
                     raise RuntimeError("strategy has blocking unresolved orders; reconcile before another submission")
             self.ledger.advance_day(self.account_id, self.strategy_id, day)
-            self._validate_live(batch_quotes, None, day, now, allow_call_auction=allow_call_auction)
+            snapshot = self._validate_live(batch_quotes, None, day, now, allow_call_auction=allow_call_auction)
+            mixed = self.ledger.allocations(self.account_id).state() is not None
+            if mixed:
+                snapshot = self.broker.snapshot()
+                if not isinstance(snapshot, dict):
+                    raise ValueError("missing account snapshot for batch")
+            self.ledger.check_batch(self.account_id, self.strategy_id, new_requests, snapshot)
             if hasattr(self.broker, "set_quotes"):
                 self.broker.set_quotes(batch_quotes)
 
         results = []
+        async_peers = set()
         halted_reason: str | None = None
         for item, request, preset in prepared:
             if preset is not None:
@@ -284,13 +292,21 @@ class ExecutionEngine:
                 results.append({"client_id": request.client_id, "symbol": request.symbol, "status": "skipped_deadline"})
                 continue
             try:
-                self._dispatch(request, deadline=deadline, wait_settlement=wait_settlement)
+                # The preflight snapshot covers the first mixed-account or risk-managed request only.
+                current = snapshot
+                if mixed or self.ledger.risk_required:
+                    snapshot = None
+                self._dispatch(request, snapshot=current, deadline=deadline, wait_settlement=wait_settlement,
+                               async_peers=async_peers)
                 status_row = self.order_status(request.client_id)
                 results.append(status_row)
                 # 仅显式确认异步入柜台（sending）或已确认/已拒单可继续后续新单；
                 # 一旦前序兄弟单因超时/异常落入 unknown，立即停止后续新单避免资金与仓位状态发散。
                 if status_row.get("status") == "unknown":
                     halted_reason = f"halted after unknown order {request.client_id}"
+            except SymbolBlocked as exc:
+                results.append({"client_id": request.client_id, "symbol": request.symbol,
+                                "status": "skipped_protected", "detail": exc.reconciliation["blocked"]})
             except Exception as exc:  # noqa: BLE001 - expose each failed submission for reconciliation
                 results.append({"client_id": request.client_id, "symbol": request.symbol, "status": "error", "detail": str(exc)})
                 halted_reason = f"halted after dispatch error on {request.client_id}: {exc}"
@@ -312,6 +328,7 @@ class ExecutionEngine:
                 "failed": settled and row["status"] == "rejected",
                 "outcome": outcome, "cancellation": self.ledger.cancellation(client_id)}
 
+    @_account_command
     def rebalance(self, targets: dict[str, float], quotes: dict[str, Quote], *,
                   signal_date: str, trade_date: str, now: datetime):
         if now.tzinfo is None:
@@ -401,12 +418,11 @@ class ExecutionEngine:
                 # A long sequence of broker acknowledgements can outlive the
                 # quote TTL. Recheck at dispatch, including physical balances
                 # after the preceding fills, rather than only at batch entry.
-                if self.broker.requires_fresh_quotes:
-                    self._validate_live({symbol: quote}, signal_date, trade_date,
-                                        now + timedelta(seconds=monotonic() - started))
+                snapshot = self._validate_live({symbol: quote}, signal_date, trade_date,
+                                               now + timedelta(seconds=monotonic() - started))
                 request = OrderRequest(client_id, self.account_id, self.strategy_id, batch_id,
                                        symbol, side, quantity, price, trade_date)
-                self._dispatch(request)
+                self._dispatch(request, snapshot=snapshot)
                 dispatch_status = self.ledger.order(client_id)["status"]
                 if dispatch_status == "rejected":
                     return {"batch_id": batch_id, "status": "rejected"}
@@ -423,12 +439,19 @@ class ExecutionEngine:
                   else "completed_with_deviation" if deviations else "completed")
         return {"batch_id": batch_id, "status": status, "quantity_deviations": deviations}
 
+    @_account_command
     def cancel(self, client_id: str):
         self.sync()
         row = self.ledger.order(client_id)
         if not row or row["account"] != self.account_id or row["strategy"] != self.strategy_id:
             raise ValueError("order is not owned by this strategy")
-        if not self.ledger.claim_cancel(client_id, self.account_id, self.strategy_id):
+        snapshot = None
+        if (row["status"] not in TERMINAL and not self.ledger.cancellation(client_id)
+                and (self.broker.requires_fresh_quotes or self.ledger.allocations(self.account_id).state())):
+            snapshot = self.broker.snapshot()
+            if not isinstance(snapshot, dict):
+                raise ValueError("missing account snapshot for cancellation")
+        if not self.ledger.claim_cancel(client_id, self.account_id, self.strategy_id, snapshot=snapshot):
             return self.order_status(client_id)
         try:
             self.broker.cancel(order_request(row), row["broker_id"])

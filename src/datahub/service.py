@@ -155,6 +155,7 @@ class MarketDataService:
         download_timeout_seconds: float | None = None,
         data_wait_seconds: float | None = None,
         incrementally: bool | None = None,
+        server_only: bool = False,
     ) -> dict[str, Any]:
         """经 DataHub 触发底层行情源批量历史数据下载（如填充 QMT 本地 DAT）。"""
         provider = self._provider_with("download_history", DataKind.MINUTE)
@@ -167,6 +168,7 @@ class MarketDataService:
             download_timeout_seconds=download_timeout_seconds,
             data_wait_seconds=data_wait_seconds,
             incrementally=incrementally,
+            server_only=server_only,
         )
 
     def close(self) -> None:

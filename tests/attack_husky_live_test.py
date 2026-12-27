@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from deploy.trading.docker.synthetic_market import auction_market as _make_premarket_and_ticks
 from scripts import attack_husky_daily
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.duckdb_frames import write_frame
@@ -144,70 +145,6 @@ class _StubLiveBroker:
 
 	def close(self) -> None:
 		return None
-
-
-def _make_premarket_and_ticks() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-	"""构造包含 6 只主池股 + 2 只深低开股（1 只确认、1 只未确认）的盘前候选与竞价快照。"""
-	codes = [
-		"000001.SZ", "000002.SZ", "000003.SZ", "000004.SZ", "000005.SZ", "688001.SH",
-		"300001.SZ", "300002.SZ",
-	]
-	pre_rows = []
-	for i, code in enumerate(codes):
-		is_deep = code.startswith("300")
-		pre_rows.append({
-			"date": pd.Timestamp("2026-12-18"),
-			"ts_code": code,
-			"active": True, "u1": True, "u2": False, "u3": False, "rotation": False,
-			"r1": -0.04, "r3": -0.05, "r5": -0.02, "r10": 0.05, "r20": 0.10, "r60": 0.15,
-			"excess": -0.01, "dd": -0.06, "volatility": 0.02 + i * 0.005, "peak": 0.08,
-			"upper": 0.2, "turn": 5.0, "turn20": 4.0, "activity": 0.9, "cap": 0.5,
-			"price": 10.0, "amount": 100000.0, "body": -0.02, "lower": 0.1, "range": 0.04,
-			"relative_volume": 1.2, "amplitude": 0.04, "gap_yesterday": 0.0,
-			"large_flow": 0.05, "net_flow": 0.03, "flow5": 0.02, "observations": 90.0,
-			"shrink": 0.8, "surge": 2.0, "vol_yday": 1.1, "amount20": 80000.0,
-			"free_cap": 500000.0, "pe": 25.0, "turn_f": 6.0, "turn_rank": 0.7,
-			"preceding_peak": 0.07, "prev_gap": 0.0, "limit_count": 1.0,
-			"market": 0.01, "breadth": 0.55,
-			"board20": code.startswith(("300", "688")),
-			"star": code.startswith("688"),
-			"hits": 1,
-			"old_pool": not is_deep,
-			"pool": True,
-			"prior_matched_54": 500000.0,
-			"prior_matched_57": 600000.0,
-		})
-	premarket = pd.DataFrame(pre_rows)
-
-	# 构造竞价 ticks（09:23:55 base、09:24:30、09:24:51 path、09:24:54、09:24:57）
-	collector = AuctionCollector("2026-12-18")
-	times = [92003000, 92355000, 92430000, 92451000, 92454000, 92457000]
-	for t_i, md_time in enumerate(times):
-		tick_rows = []
-		for i, code in enumerate(codes):
-			pre_close = 10.0
-			if code == "300001.SZ":
-				# 确认深低开：gap=-0.045, slope > 0, imbalance > 0
-				px = round(9.45 + t_i * 0.02, 2)
-				b2, a2 = 500.0, 100.0
-			elif code == "300002.SZ":
-				# 未确认深低开：slope < 0, imbalance < 0
-				px = round(9.65 - t_i * 0.02, 2)
-				b2, a2 = 50.0, 500.0
-			else:
-				# 主池标的：gap 在 -0.01..+0.01 区间
-				px = round(9.95 + i * 0.02 + t_i * 0.005, 2)
-				b2, a2 = 300.0 + (6 - i) * 50.0, 100.0
-			hi = 12.0 if code.startswith(("300", "688")) else 11.0
-			lo = 8.0 if code.startswith(("300", "688")) else 9.0
-			tick_rows.append({
-				"ts_code": code, "md_time": md_time, "last": px, "bid1": px, "ask1": px,
-				"bid_size1": 1000.0 + t_i * 100.0, "ask_size1": 1000.0 + t_i * 100.0,
-				"bid_size2": b2, "ask_size2": a2, "pre_close": pre_close, "min": lo, "max": hi,
-			})
-		collector.ingest(pd.DataFrame(tick_rows))
-	frozen, path_df = collector.build_snapshots()
-	return premarket, frozen, path_df
 
 
 def test_auction_collector_and_realtime_tick_parsing() -> None:

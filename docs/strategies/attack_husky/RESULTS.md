@@ -81,10 +81,10 @@ U1 近 20 日至少一次涨幅超过 5%、至少一次成交额排名前 20% �
 .venv/bin/python -m scripts.prepare_attack_husky auction
 .venv/bin/python -m scripts.prepare_attack_husky minute
 .venv/bin/python -m scripts.attack_husky_panel 2020 2021 2022 2023 2024 2025 2026
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r01_research development
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r01_research 2025
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r01_research 2026
-uv run --no-sync --with lightgbm==4.6.0 python -m scripts.attack_husky.r01_research audit
+uv run python -m scripts.attack_husky.r01_research development
+uv run python -m scripts.attack_husky.r01_research 2025
+uv run python -m scripts.attack_husky.r01_research 2026
+uv run python -m scripts.attack_husky.r01_research audit
 .venv/bin/python -m pytest -q tests/attack_husky_test.py tests/auction_tick_repository_test.py tests/auction_factors_test.py tests/architecture_test.py
 ~~~
 

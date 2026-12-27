@@ -758,37 +758,37 @@ def _render_hero_card(config: StrategyTemplateConfig, info: dict[str, Any]) -> N
 		),
 	]
 	kpi_cards_html = "".join(
-		f"""
-		<div class="stpl-kpi-card">
-			<div class="stpl-kpi-header">
-				<span>{html.escape(label)}</span>
-				<span class="stpl-kpi-help" title="{html.escape(tooltip)}">?</span>
-			</div>
-			<div class="stpl-kpi-value {css_class}">{html.escape(val_text)}</div>
-			<div class="stpl-kpi-desc">{html.escape(desc)}</div>
-		</div>
-		"""
+		(
+			'<div class="stpl-kpi-card">'
+			'<div class="stpl-kpi-header">'
+			f"<span>{html.escape(label)}</span>"
+			f'<span class="stpl-kpi-help" title="{html.escape(tooltip)}">?</span>'
+			"</div>"
+			f'<div class="stpl-kpi-value {css_class}">{html.escape(val_text)}</div>'
+			f'<div class="stpl-kpi-desc">{html.escape(desc)}</div>'
+			"</div>"
+		)
 		for label, tooltip, val_text, css_class, desc in kpis
 	)
 	subtitle_html = f'<div class="stpl-subtitle">{html.escape(config.subtitle)}</div>' if config.subtitle else ""
 
 	st.markdown(
-		f"""
-		<div class="stpl-hero-card">
-			<div class="stpl-hero-head">
-				<div class="stpl-hero-main">
-					<div class="stpl-eyebrow">{html.escape(config.category)} &bull; VERSION {html.escape(config.version)}</div>
-					<div class="stpl-title-row">
-						<div class="stpl-title">{html.escape(config.title)}</div>
-						{badges_html}
-					</div>
-					{subtitle_html}
-				</div>
-				{rating_html}
-			</div>
-			<div class="stpl-kpi-grid">{kpi_cards_html}</div>
-		</div>
-		""",
+		(
+			'<div class="stpl-hero-card">'
+			'<div class="stpl-hero-head">'
+			'<div class="stpl-hero-main">'
+			f'<div class="stpl-eyebrow">{html.escape(config.category)} &bull; VERSION {html.escape(config.version)}</div>'
+			'<div class="stpl-title-row">'
+			f'<div class="stpl-title">{html.escape(config.title)}</div>'
+			f"{badges_html}"
+			"</div>"
+			f"{subtitle_html}"
+			"</div>"
+			f"{rating_html}"
+			"</div>"
+			f'<div class="stpl-kpi-grid">{kpi_cards_html}</div>'
+			"</div>"
+		),
 		unsafe_allow_html=True,
 	)
 
@@ -821,12 +821,12 @@ def _render_info_and_universe_card(
 				preview_limit = 24
 				visible = items[:preview_limit]
 				chips_html = "".join(
-					f"""
-					<span class="stpl-chip">
-						<span class="stpl-chip-code">{html.escape(format_asset_display_code(item.get("symbol", "")))}</span>
-						<span class="stpl-chip-name">{html.escape(str(item.get("name", "")))}</span>
-					</span>
-					"""
+					(
+						'<span class="stpl-chip">'
+						f'<span class="stpl-chip-code">{html.escape(format_asset_display_code(item.get("symbol", "")))}</span>'
+						f'<span class="stpl-chip-name">{html.escape(str(item.get("name", "")))}</span>'
+						"</span>"
+					)
 					for item in visible
 				)
 				more_note = (
@@ -835,14 +835,14 @@ def _render_info_and_universe_card(
 					else ""
 				)
 				st.markdown(
-					f"""
-					<div class="stpl-universe-header">
-						<span class="stpl-universe-title">{html.escape(config.universe_title)}</span>
-						<span class="stpl-universe-count">共 {len(items)} 只</span>
-					</div>
-					<div class="stpl-chip-list">{chips_html}</div>
-					{more_note}
-					""",
+					(
+						'<div class="stpl-universe-header">'
+						f'<span class="stpl-universe-title">{html.escape(config.universe_title)}</span>'
+						f'<span class="stpl-universe-count">共 {len(items)} 只</span>'
+						"</div>"
+						f'<div class="stpl-chip-list">{chips_html}</div>'
+						f"{more_note}"
+					),
 					unsafe_allow_html=True,
 				)
 			if config.universe_note.strip():

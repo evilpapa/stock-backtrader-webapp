@@ -1,0 +1,54 @@
+# 只用于离线校验。所有别名和发布标识均为示例，不含 QMT 账户或凭据。
+[sim]
+account_alias = "paper-main"
+channel = "sim-vk"
+qmt_host = "192.168.0.100"
+valkey_port = 6379
+valkey_db = 5
+
+[live]
+account_alias = "production-main"
+channel = "live-vk"
+qmt_host = "192.168.0.200"
+valkey_port = 6380
+valkey_db = 5
+
+[[instances]]
+instance_id = "sim-small"
+role = "stable"
+strategy_id = "small_cap_v5_blend50"
+release = "small-v5-example"
+mode = "auto"
+capital_yuan = 1000000
+
+[[instances]]
+instance_id = "live-small"
+role = "production"
+strategy_id = "small_cap_v5_blend50"
+release = "small-v5-example"
+mode = "disabled"
+capital_yuan = 0
+
+[[instances]]
+instance_id = "sim-husky"
+role = "stable"
+strategy_id = "attack_husky_milesone_1"
+release = "husky-m1-example"
+mode = "auto"
+capital_yuan = 1000000
+
+[[instances]]
+instance_id = "live-husky"
+role = "production"
+strategy_id = "attack_husky_milesone_1"
+release = "husky-m1-example"
+mode = "disabled"
+capital_yuan = 0
+
+[[instances]]
+instance_id = "candidate-small"
+role = "candidate"
+strategy_id = "small_cap_v5_blend50"
+release = "small-next-example"
+mode = "shadow"
+capital_yuan = 1000000

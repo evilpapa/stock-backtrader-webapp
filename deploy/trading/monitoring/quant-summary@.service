@@ -1,0 +1,11 @@
+[Unit]
+Description=Publish local trading summary (%i)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/quant/monitor
+Environment=TZ=Asia/Shanghai
+UMask=0077
+NoNewPrivileges=true
+ExecStart=%h/.local/share/quant/monitor/.venv/bin/python -B -m scripts.trading_monitor publish --config %h/.config/quant/summary-%i.toml --output %h/.local/state/quant/outbox
+TimeoutStartSec=60

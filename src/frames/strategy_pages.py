@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 from functools import partial
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -22,7 +23,10 @@ from src.utils.attack_husky_live import (
 	MILESONE_STRATEGY_ID,
 	PAPER_STATE_DIR,
 	PAPER_VERSION,
+	SHADOW_V2_VOL50_STATE_DIR,
+	SHADOW_V2_VOL50_VERSION,
 	load_attack_husky_daily_profit,
+	load_attack_husky_shadow_comparison,
 )
 from src.utils.attack_husky_results import (
 	ATTACK_HUSKY_VIEWS,
@@ -186,7 +190,110 @@ _SMALL_CAP_PANELS = {
 	"跨版本对比": ("v31_panel", "v31-research", ("V5_Blend50_QE(S1+S4)", "V4_Blend50_QE(V3+C2)", "V3_Base")),
 }
 
+_SMALL_CAP_HIGHLIGHTED_STRATEGIES: dict[str, frozenset[str]] = {
+	"v3_panel": frozenset({"小市值策略(Small Cap V3)", "V3_Base"}),
+	"v4_panel": frozenset({
+		"V4_C2_PureMicroTiming_NoMonth",
+		"V4_B2_MicroBottomUnionPanic",
+		"V3_Base",
+	}),
+	"v5_panel": frozenset({
+		"V5_Blend50_QE(S1+S4)",
+		"V5_S1_ValInd_OnV3",
+		"V5_S4_ValInd_OnC2",
+		"V5_Blend60_40_QE(S1+S4)",
+		"V5_TriSleeve40_40_20_QE(S1+S4+Div)",
+		"V4_Blend50_QE(V3+C2)",
+		"V5_Barbell75_25_QE(V3+Div)",
+		"V5_V1_ValueScore_OnV3",
+		"V5_I1_IndCap15_OnV3",
+	}),
+	"v31_panel": frozenset({
+		"V5_Blend50_QE(S1+S4)",
+		"V4_Blend50_QE(V3+C2)",
+		"V5_S1_Base",
+		"V5_S4_Base",
+		"V3_Base",
+	}),
+}
+
+_ATTACK_HUSKY_HIGHLIGHTED_STRATEGIES: dict[str, frozenset[str]] = {
+	"overview": frozenset({
+		"R23-25 锁定方案 (selected)",
+		"R23-25 分层限价 (pos345_batch)",
+		"R26-28 严格修复 (repair)",
+		"R26-28 分层限价 (defensive)",
+		"R17-21 低回撤均衡 (K5_ens20_pos345)",
+	}),
+	"milesone-1": frozenset({"pay20"}),
+	"r26": frozenset({"repair", "selected", "no_deep", "defensive"}),
+	"r23": frozenset({"selected", "night", "pos345_batch", "drawdown"}),
+	"r22": frozenset({"K5_deep_pay20", "K5_ens20_pos345"}),
+	"r17_combine": frozenset({"K5_ens20_pos345", "K5_deep_ens20", "K5_ml_exit"}),
+	"r12_path": frozenset({"strict", "strict_q80", "base"}),
+	"r8_retention": frozenset({"adjusted_fixed_vol", "adjusted_three", "price05"}),
+	"r4_repair": frozenset({"blend5_take", "blend5_buffer"}),
+	"r2_volume": frozenset({"consensus_blend"}),
+	"r1_baseline": frozenset({"union_fast", "union_depth"}),
+}
+
 _SMALL_CAP_PERCENT = ("累计收益率", "年化收益率", "最大回撤", "年化波动率")
+
+
+def _small_cap_highlighted_options(folder: str, names: list[str]) -> list[str]:
+	"""返回当前 Small Cap 研究阶段中表现突出的策略列表，用于下拉列表粗体标识。"""
+	targets = _SMALL_CAP_HIGHLIGHTED_STRATEGIES.get(folder, frozenset())
+	return [name for name in names if name in targets]
+
+
+def _attack_husky_highlighted_options(view_key: str, names: list[str]) -> list[str]:
+	"""返回当前 Attack Husky 研究阶段中表现突出的策略列表，用于下拉列表粗体标识。"""
+	targets = _ATTACK_HUSKY_HIGHLIGHTED_STRATEGIES.get(view_key, frozenset())
+	return [name for name in names if name in targets]
+
+
+def _inject_primary_dropdown_highlights(scope_class_prefix: str, highlighted: list[str]) -> None:
+	"""在指定策略页的主策略下拉列表中将优胜策略以粗体标识，不影响其他页面同名控件。"""
+	prefix_json = json.dumps(scope_class_prefix, ensure_ascii=False).replace("</", "<\\/")
+	payload = json.dumps(highlighted, ensure_ascii=False).replace("</", "<\\/")
+	st.html(
+		(
+			"<style>"
+			'[data-testid="stSelectboxVirtualDropdown"] [role="listbox"][aria-label="主策略"] '
+			'[role="option"][data-stpl-bold-opt="true"],'
+			'[data-testid="stSelectboxVirtualDropdown"] [role="listbox"][aria-label="主策略"] '
+			'[role="option"][data-stpl-bold-opt="true"] [data-item-hl]{'
+			"font-weight:700 !important;color:#0f172a !important;"
+			"}"
+			"</style>"
+			"<script>"
+			"(()=>{"
+			f"window.__stplPrimaryHighlights={{prefix:{prefix_json},items:new Set({payload})}};"
+			"const sync=()=>{"
+			"const cfg=window.__stplPrimaryHighlights;"
+			'const inScope=!!(cfg&&cfg.prefix&&document.querySelector(`[class*="${cfg.prefix}"]`));'
+			"const targets=inScope?(cfg.items||new Set()):new Set();"
+			'const boxes=document.querySelectorAll(\'[data-testid="stSelectboxVirtualDropdown"] [role="listbox"][aria-label="主策略"]\');'
+			"for(const box of boxes){"
+			'const opts=box.querySelectorAll(\'[role="option"]\');'
+			"for(const opt of opts){"
+			'const hit=targets.has((opt.textContent||"").trim())?"true":"false";'
+			'if(opt.getAttribute("data-stpl-bold-opt")!==hit){opt.setAttribute("data-stpl-bold-opt",hit);}'
+			"}"
+			"}"
+			"};"
+			"window.__stplPrimarySync=sync;"
+			"if(!window.__stplPrimaryHighlightBound){"
+			"window.__stplPrimaryHighlightBound=true;"
+			"const observer=new MutationObserver(()=>{if(window.__stplPrimarySync)window.__stplPrimarySync();});"
+			"observer.observe(document.body,{childList:true,subtree:true});"
+			"}"
+			"sync();"
+			"})();"
+			"</script>"
+		),
+		unsafe_allow_javascript=True,
+	)
 
 
 def _small_cap_columns(tab: str, frame: pd.DataFrame) -> dict:
@@ -267,6 +374,8 @@ def render_small_cap_page() -> None:
 	default = next((name for name in names if name.startswith(f"{version}_")), names[0])
 	main = next((name for name in preferred if name in names), default)
 	if len(names) > 1:
+		highlighted = _small_cap_highlighted_options(folder, names)
+		_inject_primary_dropdown_highlights("st-key-small_cap_", highlighted)
 		main = st.selectbox("主策略", names, index=names.index(main), key=f"{key}_primary")
 	row = metrics.loc[metrics["策略"] == main].iloc[0]
 	if main not in nav.columns:
@@ -356,12 +465,12 @@ def _render_small_cap_profit() -> None:
 
 def render_mysterious_spiral_page() -> None:
 	"""渲染神秘螺旋（RPS60 + TD Sequential 月度轮动）页面。"""
-	st.sidebar.markdown("# Mysterious Spiral Config")
+	st.sidebar.markdown("#### Mysterious Spiral 配置")
 	data_source_params = market_data_source_ui("MysteriousSpiral")
-	start_date = st.sidebar.date_input("Start date", datetime.date.fromisoformat(MYSTERIOUS_START_DATE))
-	end_date = st.sidebar.date_input("End date", datetime.date.fromisoformat(MYSTERIOUS_END_DATE))
-	initial_cash = st.sidebar.number_input("Initial cash", min_value=10000.0, value=MYSTERIOUS_INITIAL_CASH, step=100000.0)
-	rps_window = st.sidebar.number_input("RPS window", min_value=5, max_value=250, value=DEFAULT_RPS_WINDOW, step=5)
+	start_date = st.sidebar.date_input("开始日期", datetime.date.fromisoformat(MYSTERIOUS_START_DATE))
+	end_date = st.sidebar.date_input("结束日期", datetime.date.fromisoformat(MYSTERIOUS_END_DATE))
+	initial_cash = st.sidebar.number_input("初始金额", min_value=10000.0, value=MYSTERIOUS_INITIAL_CASH, step=100000.0)
+	rps_window = st.sidebar.number_input("RPS 窗口", min_value=5, max_value=250, value=DEFAULT_RPS_WINDOW, step=5)
 	td_lookback = st.sidebar.number_input("TD lookback", min_value=1, max_value=60, value=DEFAULT_TD_LOOKBACK, step=1)
 	td_bonus = st.sidebar.number_input("TD bonus", min_value=0.0, max_value=100.0, value=DEFAULT_TD_BONUS, step=5.0)
 	top_n = st.sidebar.number_input("Top N", min_value=1, max_value=10, value=MYSTERIOUS_TOP_N, step=1)
@@ -467,10 +576,10 @@ def render_mysterious_spiral_page() -> None:
 
 def render_sector_rotation_dual_page() -> None:
 	"""渲染双轮配置行业 ETF 策略页面。"""
-	st.sidebar.markdown("# Sector Rotation Dual Config")
+	st.sidebar.markdown("#### Sector Rotation Dual 配置")
 	data_source_params = market_data_source_ui("DualRotation")
-	start_date = st.sidebar.date_input("Dual start date", datetime.date(2017, 9, 1))
-	end_date = st.sidebar.date_input("Dual end date", datetime.date.today())
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2017, 9, 1))
+	end_date = st.sidebar.date_input("结束日期", datetime.date.today())
 	top_n = st.sidebar.number_input("正/反向各持仓数量 (top_n)", min_value=1, max_value=20, value=6, step=1)
 	top_k = st.sidebar.number_input("每行业候选指数数 (top_k)", min_value=1, max_value=10, value=3, step=1)
 	rebalance_every = st.sidebar.number_input("调仓周期（周）", min_value=1, max_value=8, value=1, step=1)
@@ -641,9 +750,9 @@ def render_free_cash_flow_page() -> None:
 		)
 		return
 
-	st.sidebar.markdown("# Free Cash Flow Config")
-	start_date = st.sidebar.date_input("FCF start date", datetime.date(2014, 1, 1))
-	end_date = st.sidebar.date_input("FCF end date", datetime.date(2026, 10, 30))
+	st.sidebar.markdown("#### 自由现金流配置")
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2014, 1, 1))
+	end_date = st.sidebar.date_input("结束日期", datetime.date(2026, 10, 30))
 	size = st.sidebar.number_input("成分数量 (size)", min_value=10, max_value=300, value=100, step=10)
 	weight_cap = st.sidebar.number_input("单股权重上限", min_value=0.01, max_value=1.0, value=0.10, step=0.01, format="%.2f")
 	liquidity_keep = st.sidebar.number_input("流动性保留比例", min_value=0.2, max_value=1.0, value=0.80, step=0.05, format="%.2f")
@@ -735,9 +844,9 @@ def render_free_cash_flow_page() -> None:
 
 def render_micro_cap_timing_page() -> None:
 	"""渲染微盘股择时增强策略页面。"""
-	st.sidebar.markdown("# Micro Cap Timing Plus Config")
-	start_date = st.sidebar.date_input("Start date", datetime.date(2016, 1, 4))
-	end_date = st.sidebar.date_input("End date", datetime.date(2026, 6, 30))
+	st.sidebar.markdown("#### 微盘股择时增强配置")
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2016, 1, 4))
+	end_date = st.sidebar.date_input("结束日期", datetime.date(2026, 6, 30))
 	size = st.sidebar.number_input("微盘成分数量", min_value=50, max_value=1000, value=400, step=50)
 	min_listed_days = st.sidebar.number_input("最低上市天数", min_value=1, max_value=365, value=60, step=10)
 	ma_window = st.sidebar.number_input("趋势均线窗口 (MA)", min_value=3, max_value=120, value=15, step=1)
@@ -831,9 +940,9 @@ def render_micro_cap_timing_page() -> None:
 
 def render_turnover_stability_page() -> None:
 	"""渲染量稳换手率选股策略（东吴证券 STR / SCR）页面。"""
-	st.sidebar.markdown("# Turnover Stability Config")
-	start_date = st.sidebar.date_input("Start date", datetime.date(2013, 1, 1))
-	end_date = st.sidebar.date_input("End date", datetime.date(2026, 10, 30))
+	st.sidebar.markdown("### Turnover Stability 配置")
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2013, 1, 1))
+	end_date = st.sidebar.date_input("结束日期", datetime.date(2026, 10, 30))
 	k_window = st.sidebar.number_input("当期窗口 K（日）", min_value=5, max_value=120, value=20, step=5)
 	x_window = st.sidebar.number_input("基期窗口 X（日）", min_value=10, max_value=180, value=40, step=10)
 	min_listed_days = st.sidebar.number_input("最低上市天数", min_value=30, max_value=365, value=120, step=30)
@@ -946,7 +1055,7 @@ def render_turnover_stability_page() -> None:
 
 def render_intraday_all_factor_page() -> None:
 	"""渲染高频价量 46 因子中证 500 周频回测页面。"""
-	st.sidebar.markdown("# Intraday 46-Factor Config")
+	st.sidebar.markdown("#### Intraday 46-Factor 配置")
 	result_selector = st.sidebar.container()
 
 	factor_dir = st.sidebar.text_input("分钟因子目录", value="data/intraday_factors/local_minute_factors")
@@ -1061,11 +1170,11 @@ def render_intraday_all_factor_page() -> None:
 
 def render_index_timing_page() -> None:
 	"""渲染指数择时（华泰 MA/SMA 与光大 RSRS）策略页面。"""
-	st.sidebar.markdown("# Index Timing Config")
+	st.sidebar.markdown("#### Index Timing 配置")
 	data_source_params = market_data_source_ui("IndexTiming")
 	symbol = st.sidebar.text_input("指数代码", value="000300.SH")
-	start_date = st.sidebar.date_input("Start date", datetime.date(2020, 1, 1))
-	end_date = st.sidebar.date_input("End date", datetime.date(2025, 12, 31))
+	start_date = st.sidebar.date_input("开始日期", datetime.date(2020, 1, 1))
+	end_date = st.sidebar.date_input("结束日期", datetime.date(2025, 12, 31))
 	ma_window = st.sidebar.number_input("MA 慢线周期", min_value=5, max_value=250, value=20, step=1)
 	fast_ma = st.sidebar.number_input("SMA 快线周期", min_value=2, max_value=120, value=10, step=1)
 	rsrs_window = st.sidebar.number_input("RSRS 斜率回归窗口", min_value=5, max_value=60, value=18, step=1)
@@ -1237,7 +1346,7 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="percent")
 		elif col in ("期末净值",):
 			columns[col] = st.column_config.NumberColumn(col, format="%.2fx")
-		elif col in ("夏普比率", "卡尔马比率", "sharpe", "calmar", "t_stat", "beta", "auc", "slices_per_fill"):
+		elif col in ("夏普比率", "卡尔马比率", "sharpe", "calmar", "score", "t_stat", "beta", "auc", "slices_per_fill"):
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%.2f")
 		elif col in ("ic",):
 			columns[col] = st.column_config.NumberColumn(labels.get(col), format="%.3f")
@@ -1246,6 +1355,17 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 		elif col in labels:
 			columns[col] = labels[col]
 	return columns
+
+
+def _style_attack_husky_comparison(rows: pd.DataFrame):
+	"""在跨版本对比表中将优胜里程碑整行以粗体标识。"""
+	highlights = _ATTACK_HUSKY_HIGHLIGHTED_STRATEGIES["overview"]
+
+	def _highlight_row(row: pd.Series) -> list[str]:
+		style = "font-weight: 700; color: #0f172a" if str(row.get("策略", "")) in highlights else ""
+		return [style] * len(row)
+
+	return rows.reset_index(drop=True).style.apply(_highlight_row, axis=1)
 
 
 def _render_attack_husky_comparison(metrics: pd.DataFrame) -> None:
@@ -1257,7 +1377,12 @@ def _render_attack_husky_comparison(metrics: pd.DataFrame) -> None:
 		"年化波动率", "夏普比率", "卡尔马比率", "已平仓胜率", "score", "score_grade",
 	]
 	rows = metrics.filter(items=cols)
-	st.dataframe(rows, hide_index=True, width="stretch", column_config=_attack_husky_columns("绩效对比", rows))
+	st.dataframe(
+		_style_attack_husky_comparison(rows),
+		hide_index=True,
+		width="stretch",
+		column_config=_attack_husky_columns("绩效对比", rows),
+	)
 
 
 def render_attack_husky_page() -> None:
@@ -1308,6 +1433,8 @@ def render_attack_husky_page() -> None:
 	preferred = spec["preferred"]
 	main = next((name for name in preferred if name in names), names[0])
 	if len(names) > 1:
+		highlighted = _attack_husky_highlighted_options(view_key, names)
+		_inject_primary_dropdown_highlights("st-key-attack_husky_", highlighted)
 		main = st.selectbox("主策略", names, index=names.index(main), key=f"{key}_primary")
 	row = metrics.loc[metrics["策略"] == main].iloc[0]
 	if main not in nav.columns:
@@ -1389,8 +1516,14 @@ def render_attack_husky_page() -> None:
 @st.fragment(run_every="60s")
 def _render_attack_husky_profit() -> None:
 	"""仅重读本地模拟盘归档，后台定时器负责竞价与卖出试算及对账。"""
-	version = st.selectbox("模拟账本", [PAPER_VERSION, "R22 历史"], key="attack_husky_paper_version")
+	version = st.selectbox(
+		"模拟账本",
+		[PAPER_VERSION, SHADOW_V2_VOL50_VERSION, "R22 历史"],
+		key="attack_husky_paper_version",
+	)
 	st.subheader(f"Attack Husky · {version} 模拟盘盈亏")
+	paired_df = pd.DataFrame()
+	paired_summary: dict[str, object] = {}
 	try:
 		if version == PAPER_VERSION:
 			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESONE_STRATEGY_ID}）。")
@@ -1401,13 +1534,25 @@ def _render_attack_husky_profit() -> None:
 			)
 			if history.empty:
 				history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)
+		elif version == SHADOW_V2_VOL50_VERSION:
+			st.caption("2027 独立影子/双轨对照账本（保留逆波动 × 主池收盘涨停概率排名 ±50% 倾斜，不发真实/模拟券商委托）。")
+			history = load_attack_husky_daily_profit(
+				SHADOW_V2_VOL50_STATE_DIR,
+				paper=True,
+				account_id="shadow",
+				strategy_id=SHADOW_V2_VOL50_VERSION,
+			)
+			paired_df, paired_summary = load_attack_husky_shadow_comparison(SHADOW_V2_VOL50_STATE_DIR)
 		else:
 			history = load_attack_husky_daily_profit()
 	except (OSError, ValueError, KeyError) as exc:
 		st.error(f"无法读取模拟盘净值归档：{exc}")
 		return
 	if history.empty:
-		st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元）。")
+		if version == SHADOW_V2_VOL50_VERSION:
+			st.info("暂无 2027 V2_vol50 影子净值记录（2027-01-04 首个交易日盘后对账后自动开始积累独立样本，评审窗口 60 个交易日）。")
+		else:
+			st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元）。")
 		return
 	latest = history.iloc[-1]
 	updated_at = history.attrs.pop("archive_updated_at", None)
@@ -1434,6 +1579,46 @@ def _render_attack_husky_profit() -> None:
 		"净值": st.column_config.NumberColumn(format="%.6f"),
 		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
 	})
+	if version == SHADOW_V2_VOL50_VERSION and not paired_df.empty:
+		st.markdown("#### 双轨配对对照（V2_vol50 影子 vs milesone-1）")
+		contig_days = int(paired_summary.get("longest_contiguous_valid_days", paired_summary.get("valid_paired_days", 0)))
+		valid_days = int(paired_summary.get("valid_paired_days", contig_days))
+		total_days = int(paired_summary.get("paired_days", len(paired_df)))
+		target_days = int(paired_summary.get("review_target_days", 60))
+		c1, c2, c3, c4 = st.columns(4)
+		c1.metric(
+			"连续有效配对",
+			f"{contig_days} / {target_days} 日",
+			delta=f"累计有效 {valid_days} / 共 {total_days} 日" if (valid_days != contig_days or total_days != contig_days) else None,
+		)
+		c2.metric("连续段相对超额", f"{float(paired_summary.get('contiguous_excess_return', paired_summary.get('excess_return', 0.0))) * 100:+.2f}%")
+		c3.metric("连续段日均超额", f"{float(paired_summary.get('mean_diff_bp', 0.0)):+.2f} bp")
+		if "bootstrap_ci_lo_bp" in paired_summary and "bootstrap_ci_hi_bp" in paired_summary:
+			c4.metric(
+				f"5日块自举 ({int(paired_summary.get('bootstrap_window_days', contig_days))}日)",
+				f"[{float(paired_summary['bootstrap_ci_lo_bp']):+.1f}, {float(paired_summary['bootstrap_ci_hi_bp']):+.1f}] bp",
+			)
+		else:
+			c4.metric("5日块自举 95% CI", "需 ≥10 个连续日")
+		disp_cols = ["trade_date", "base_ret", "shadow_ret", "diff_bp", "rel_cum"]
+		if "valid_pair" in paired_df.columns:
+			disp_cols.append("valid_pair")
+		disp = paired_df[disp_cols].copy()
+		disp["trade_date"] = disp["trade_date"].dt.strftime("%Y-%m-%d")
+		disp["base_ret"] = disp["base_ret"] * 100.0
+		disp["shadow_ret"] = disp["shadow_ret"] * 100.0
+		disp["rel_cum"] = disp["rel_cum"] * 100.0
+		if "valid_pair" in disp.columns:
+			disp["valid_pair"] = disp["valid_pair"].map({True: "有效", False: "排除"})
+			disp.columns = ["交易日", "milesone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)", "配对状态"]
+		else:
+			disp.columns = ["交易日", "milesone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)"]
+		st.dataframe(disp.iloc[::-1], hide_index=True, width="stretch", column_config={
+			"milesone-1 日收益(%)": st.column_config.NumberColumn(format="%+.2f%%"),
+			"V2_vol50 日收益(%)": st.column_config.NumberColumn(format="%+.2f%%"),
+			"单日超额(bp)": st.column_config.NumberColumn(format="%+.2f"),
+			"累计相对超额(%)": st.column_config.NumberColumn(format="%+.2f%%"),
+		})
 
 
 # ---------------------------------------------------------------------------

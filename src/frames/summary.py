@@ -133,13 +133,13 @@ def render_performance_summary(
 	score_text = f"{score:.2f} / 100 · {grade}" if score is not None else "暂无法评分"
 	with left:
 		st.markdown(
-			f"""
-			<div class="performance-summary performance-summary-primary">
-				<div class="performance-summary-label">年化收益</div>
-				<div class="performance-summary-annual">{_format_percent(annual_return)}</div>
-				<div class="performance-summary-sub">累计收益 {_format_percent(cumulative_return)}</div>
-			</div>
-			""",
+			(
+				'<div class="performance-summary performance-summary-primary">'
+				'<div class="performance-summary-label">年化收益</div>'
+				f'<div class="performance-summary-annual">{_format_percent(annual_return)}</div>'
+				f'<div class="performance-summary-sub">累计收益 {_format_percent(cumulative_return)}</div>'
+				"</div>"
+			),
 			unsafe_allow_html=True,
 		)
 	for column, label, value, formatter in [
@@ -150,12 +150,12 @@ def render_performance_summary(
 	]:
 		with column:
 			st.markdown(
-				f"""
-				<div class="performance-summary">
-					<div class="performance-summary-label">{label}</div>
-					<div class="performance-summary-value">{formatter(value)}</div>
-				</div>
-				""",
+				(
+					'<div class="performance-summary">'
+					f'<div class="performance-summary-label">{label}</div>'
+					f'<div class="performance-summary-value">{formatter(value)}</div>'
+					"</div>"
+				),
 				unsafe_allow_html=True,
 			)
 	if score is not None:

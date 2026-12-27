@@ -534,7 +534,12 @@ def test_async_batch_dispatch_backfills_broker_id_and_cancels_late_confirmed_ord
             return self.pending_events.pop(0) if self.pending_events else []
 
         def snapshot(self):
-            return {"account_id": "99021736", "cash": 5_000_000.0, "positions": {}}
+            active = []
+            if len(self.submitted) == 2 and not self.canceled:
+                pending = BrokerEvent("order", self.account_id, now_submit, self.submitted[1][0], "QMT-2",
+                                      symbols[1], "buy", "submitted")
+                active.append({"status": "submitted", "event": pending})
+            return {"account_id": self.account_id, "cash": 5_000_000.0, "positions": [], "orders": active}
 
         def submit(self, req, *, wait_settlement: bool = True):
             self.submitted.append((req.client_id, wait_settlement))
@@ -1038,6 +1043,7 @@ def test_cleanup_retries_after_pre_claim_transient_sync_failure(tmp_path):
             self.poll_calls = 0
             self.canceled = []
             self.events = []
+            self.active = []
 
         def start(self, _cb):
             pass
@@ -1053,9 +1059,12 @@ def test_cleanup_retries_after_pre_claim_transient_sync_failure(tmp_path):
             return self.events.pop(0) if self.events else []
 
         def snapshot(self):
-            return {"account_id": "99021736", "cash": 5_000_000.0, "positions": {}}
+            return {"account_id": self.account_id, "cash": 5_000_000.0, "positions": [], "orders": self.active}
 
         def submit(self, req, *, wait_settlement: bool = True):
+            event = BrokerEvent("order", self.account_id, now_submit, req.client_id, "QMT-99",
+                                req.symbol, req.side, "submitted")
+            self.active.append({"status": event.status, "event": event})
             return "QMT-99"
 
         def cancel(self, order, broker_id):

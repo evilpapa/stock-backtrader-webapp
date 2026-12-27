@@ -1,0 +1,178 @@
+{
+  "run_date": "2026-12-25",
+  "fixture_date": "2026-12-18",
+  "verified_at": "2026-12-25T22:52:07+08:00",
+  "scheduler_sha256": "8df0adaf3d970c50e7fa697cef83527c43e16050df5c41a14e3efe4d8dfafc1d",
+  "reference_sha256": "958006eb73175c56812bec159ce2dd7e5e077a2221853941c38d472c91b78245",
+  "stages": [
+    {
+      "stage": "preflight",
+      "started": "2026-12-25T07:30:01.226874+08:00",
+      "ended": "2026-12-25T07:30:01.239469+08:00",
+      "dell_observed": "2026-12-25T07:30:03+08:00"
+    },
+    {
+      "stage": "small_prepare",
+      "started": "2026-12-25T08:30:00.001458+08:00",
+      "ended": "2026-12-25T08:30:00.174511+08:00",
+      "dell_observed": "2026-12-25T08:30:01+08:00"
+    },
+    {
+      "stage": "husky_prepare",
+      "started": "2026-12-25T08:35:01.476972+08:00",
+      "ended": "2026-12-25T08:35:01.527131+08:00",
+      "dell_observed": "2026-12-25T08:35:04+08:00"
+    },
+    {
+      "stage": "morning",
+      "started": "2026-12-25T09:00:01.535663+08:00",
+      "ended": "2026-12-25T09:00:01.558751+08:00",
+      "dell_observed": "2026-12-25T09:00:03+08:00"
+    },
+    {
+      "stage": "collect",
+      "started": "2026-12-25T09:19:30.775674+08:00",
+      "ended": "2026-12-25T09:19:30.873898+08:00",
+      "dell_observed": "2026-12-25T09:19:35+08:00"
+    },
+    {
+      "stage": "auction",
+      "started": "2026-12-25T09:24:57.103549+08:00",
+      "ended": "2026-12-25T09:24:57.148422+08:00",
+      "dell_observed": "2026-12-25T09:25:01+08:00"
+    },
+    {
+      "stage": "sell",
+      "started": "2026-12-25T09:30:30.582650+08:00",
+      "ended": "2026-12-25T09:30:30.606249+08:00",
+      "dell_observed": "2026-12-25T09:30:34+08:00"
+    },
+    {
+      "stage": "execute",
+      "started": "2026-12-25T09:31:00.754411+08:00",
+      "ended": "2026-12-25T09:31:00.819275+08:00",
+      "dell_observed": "2026-12-25T09:31:04+08:00"
+    },
+    {
+      "stage": "resume_am",
+      "started": "2026-12-25T10:00:00.611490+08:00",
+      "ended": "2026-12-25T10:00:00.644134+08:00",
+      "dell_observed": "2026-12-25T10:00:01+08:00"
+    },
+    {
+      "stage": "resume_pm",
+      "started": "2026-12-25T13:30:01.403528+08:00",
+      "ended": "2026-12-25T13:30:01.430772+08:00",
+      "dell_observed": "2026-12-25T13:30:04+08:00"
+    },
+    {
+      "stage": "small_cleanup",
+      "started": "2026-12-25T14:50:01.075160+08:00",
+      "ended": "2026-12-25T14:50:01.103235+08:00",
+      "dell_observed": "2026-12-25T14:50:01+08:00"
+    },
+    {
+      "stage": "husky_cleanup",
+      "started": "2026-12-25T14:53:00.040924+08:00",
+      "ended": "2026-12-25T14:53:00.070737+08:00",
+      "dell_observed": "2026-12-25T14:53:02+08:00"
+    },
+    {
+      "stage": "small_check",
+      "started": "2026-12-25T15:10:01.252740+08:00",
+      "ended": "2026-12-25T15:10:01.283960+08:00",
+      "dell_observed": "2026-12-25T15:10:02+08:00"
+    },
+    {
+      "stage": "husky_check",
+      "started": "2026-12-25T15:15:00.913801+08:00",
+      "ended": "2026-12-25T15:15:00.941368+08:00",
+      "dell_observed": "2026-12-25T15:15:00+08:00"
+    },
+    {
+      "stage": "small_final",
+      "started": "2026-12-25T16:00:01.351994+08:00",
+      "ended": "2026-12-25T16:00:01.382791+08:00",
+      "dell_observed": "2026-12-25T16:00:02+08:00"
+    },
+    {
+      "stage": "husky_final",
+      "started": "2026-12-25T16:05:01.101800+08:00",
+      "ended": "2026-12-25T16:05:01.133469+08:00",
+      "dell_observed": "2026-12-25T16:05:05+08:00"
+    },
+    {
+      "stage": "archive",
+      "started": "2026-12-25T16:30:01.332737+08:00",
+      "ended": "2026-12-25T16:30:01.375270+08:00",
+      "dell_observed": "2026-12-25T16:30:05+08:00"
+    }
+  ],
+  "archive": {
+    "balances": {
+      "attack_husky_milesone_1": {
+        "filled": 5,
+        "positions": 5,
+        "cash": 517456.794329,
+        "equity": 999958.79,
+        "initial_cash": 1000000,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999959,
+        "notional": 482502.0,
+        "fees": 41.205671
+      },
+      "small_cap_v5_blend50": {
+        "filled": 14,
+        "positions": 14,
+        "cash": 504929.3636,
+        "equity": 999929.36,
+        "initial_cash": 1000000,
+        "units": 1000000.0,
+        "net_flow": 0.0,
+        "nav": 0.999929,
+        "notional": 495000.0,
+        "fees": 70.6364
+      }
+    },
+    "pending": 0,
+    "mode": "emergency_stop",
+    "backup": "025fc814c39fd5e774359beeb1df6e125871344e3ed4039a229755c3c8c86a75"
+  },
+  "ledger_sha256": "ae53965e1f8891d38fc9a428badd9d96bb2a999985f81eb06c64c3d3d251ca61",
+  "backup_matches_logical_dump": true,
+  "integrity_check": "ok",
+  "cancel_requests": 0,
+  "matched_fills": 19,
+  "observer": {
+    "checked": "2026-12-25T22:50:57+08:00",
+    "active": [],
+    "events": [
+      {
+        "at": "2026-12-25T11:34:47+08:00",
+        "code": "link_stale",
+        "action": "alert"
+      },
+      {
+        "at": "2026-12-25T11:35:02+08:00",
+        "code": "link_stale",
+        "action": "recovery"
+      }
+    ]
+  },
+  "containers": [
+    "/sbw-daily running healthy none 0 2026-12-24T14:48:12.601188000Z",
+    "/sbw-valkey running healthy sbw-drill 0 2026-12-24T14:15:33.390392000Z",
+    "/sbw-executor running healthy none 0 2026-12-24T14:15:33.417189000Z",
+    "/sbw-watch running healthy none 0 2026-12-24T14:15:33.390553000Z"
+  ],
+  "existing_drill": {
+    "mode": "emergency_stop",
+    "unknown": 0,
+    "unresolved": 0,
+    "authorization_window": "missing",
+    "collected_at": "2026-12-25T22:50:54.098853+08:00"
+  },
+  "linux_boot_local": "2026-12-18T23:33:36+08:00",
+  "research_host_shutdown_verified": false
+}

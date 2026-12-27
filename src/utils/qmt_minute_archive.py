@@ -493,12 +493,16 @@ def validate_day_minutes(
         .agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
         .reindex(traded.index)
     )
+    # 上交所/科创板尾盘集合竞价无成交（15:00 vol=0）时，交易所按最后一笔成交前一分钟加权均价定收盘价，
+    # 该官方收盘价直接落在 15:00 分钟 bar 上，故 close 校验同时认可最后一根常规分钟收盘价。
+    last_bar_close = active_bars.groupby("ts_code")["close"].last().reindex(traded.index)
     turnover = active_bars.groupby("ts_code")[["vol", "amount"]].sum().reindex(traded.index)
     fields_ok = pd.DataFrame(
         np.isclose(prices, traded[PRICE_FIELDS], rtol=0, atol=1e-4),
         index=traded.index,
         columns=PRICE_FIELDS,
     )
+    fields_ok["close"] = fields_ok["close"] | np.isclose(last_bar_close, traded["close"], rtol=0, atol=1e-4)
     vol_tol = traded["vol"].mul(0.0005).clip(lower=100.0)
     is_bj = traded.index.to_series().str.endswith(".BJ")
     rel_amt_tol = pd.Series(np.where(is_bj, 0.005, 0.001), index=traded.index)
@@ -589,6 +593,7 @@ def _download_in_chunks(
             end=end,
             chunk_size=chunk_size,
             incrementally=False,
+            server_only=True,
         )
         done += len(chunk)
         if idx == 1 or idx % 10 == 0 or idx == len(chunks):

@@ -45,6 +45,7 @@ from src.broker_contracts import BrokerEvent
 from src.datahub.config import resolve_tushare_token
 from src.datahub.resource_lifecycle import close_resources
 from src.execution_targets import iso_day
+from src.trading.nav import nav_fields
 from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
 from src.trading.replay import read_targets
 from src.trading.targets import target_weights
@@ -170,7 +171,7 @@ def _load_today_targets(
 def _append_daily_nav_log(state_dir: Path, row: dict) -> Path:
 	log_path = state_dir / "daily_nav_log.csv"
 	if log_path.exists():
-		existing = pd.read_csv(log_path, dtype={"trade_date": str})
+		existing = pd.read_csv(log_path, dtype={"trade_date": str, "account_id": str})
 		existing = existing[existing["trade_date"] != str(row["trade_date"])]
 		merged = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
 	else:
@@ -319,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
 		return exit_code
 
 
-def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
+def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=None) -> tuple[int, str]:
 	day_tag = target_day.replace("-", "")
 	run_dir = args.state_dir / "runs" / day_tag
 
@@ -376,6 +377,8 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 		)
 
 	with _exclusive_lock(args.state_dir / ".lock"):
+		if start_guard := getattr(args, "start_guard", None):
+			start_guard()
 		if args.order_evidence:
 			_dump(_import_order_evidence(args))
 			return 0, "柜台凭证已导入"
@@ -429,7 +432,11 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 
 		if args.command == "execute":
 			# 若盘前 prepare 未提前生成当日目标，则先自动补齐 sync + signal
-			day_targets_file = args.state_dir / f"targets_{day_tag}.csv"
+			published = getattr(args, "published", None)
+			input_dir = published.data if published else args.state_dir
+			day_targets_file = input_dir / f"targets_{day_tag}.csv"
+			if published and (expected_signal_day != published.signal_date or not day_targets_file.is_file()):
+				raise ValueError("published targets unavailable or calendar mismatch")
 			if not day_targets_file.exists():
 				prep = prepare_v5_daily_pipeline(
 					trade_date=target_day,
@@ -442,11 +449,11 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 					_dump({"command": "execute", **prep})
 					return 0, "非交易日，已跳过"
 			signal_day, weights, target_path = _load_today_targets(
-				args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
+				input_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
 			)
 
 		ledger, broker, service, engine = open_daily_trading_context(
-			create_v5_trading_context,
+			context_factory if context_factory is not None else create_v5_trading_context,
 			command=args.command,
 			logger=_SERVICE_LOGGER,
 			account_id=args.account,
@@ -464,6 +471,8 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				clock_check = getattr(broker, "clock_skew", None)
 				if clock_check:
 					clock_check(correct=True)
+			if start_guard is not None:
+				start_guard()
 			if args.command == "plan":
 				signal_day, weights, target_path = _load_today_targets(
 					args.state_dir, target_day, args.strategy, expected_signal_day=expected_signal_day,
@@ -593,8 +602,6 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 				summary = export_v5_run_snapshot(
 					run_dir, engine, quotes, extra_report={"phase": "reconcile", "trade_date": target_day}
 				)
-				wallet = ledger.wallet(broker.account_id, args.strategy)
-				init_cash = float(wallet["initial_cash"])
 				equity = float(summary["equity"])
 				nav_row = {
 					"trade_date": target_day,
@@ -602,8 +609,7 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 					"strategy_id": args.strategy,
 					"cash": round(float(summary["cash"]), 2),
 					"market_value": round(equity - float(summary["cash"]), 2),
-					"equity": round(equity, 2),
-					"nav": round(equity / init_cash, 6) if init_cash > 0 else 1.0,
+					**nav_fields(summary),
 					"positions_count": int(summary["positions_count"]),
 					"unresolved_count": int(summary["unresolved_count"]),
 					"reconciliation_ok": bool(summary["reconciliation_ok"]),
@@ -617,7 +623,8 @@ def _run_daily(args: argparse.Namespace, target_day: str) -> tuple[int, str]:
 					return 3, f"仍有 {summary['unresolved_count']} 笔未决委托"
 				return 0, "对账完成，净值已归档"
 		finally:
-			close_resources([r for r in (engine or broker, ledger, service) if r is not None])
+			if context_factory is None:  # Injected instances own their context via ExitStack.
+				close_resources([r for r in (engine or broker, ledger, service) if r is not None])
 	return 0, "完成"
 
 
