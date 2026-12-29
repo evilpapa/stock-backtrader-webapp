@@ -20,7 +20,9 @@ from src.frames.strategy_template import (
 )
 from src.utils.attack_husky_live import (
 	DEFAULT_SIM_ACCOUNT_ID,
-	MILESONE_STRATEGY_ID,
+	MILESTONE_STRATEGY_ID,
+	MILESTONE_2_STATE_DIR,
+	MILESTONE_2_STRATEGY_ID,
 	PAPER_STATE_DIR,
 	PAPER_VERSION,
 	SHADOW_V2_VOL50_STATE_DIR,
@@ -218,14 +220,27 @@ _SMALL_CAP_HIGHLIGHTED_STRATEGIES: dict[str, frozenset[str]] = {
 }
 
 _ATTACK_HUSKY_HIGHLIGHTED_STRATEGIES: dict[str, frozenset[str]] = {
+	"milestone-2": frozenset({"joint"}),
 	"overview": frozenset({
+		"milestone-2 (joint)",
+		"R44-45 联合方案 (joint)",
+		"R42-43 组合方案 (joint)",
+		"R36-37 容量换票 (r37)",
 		"R23-25 锁定方案 (selected)",
 		"R23-25 分层限价 (pos345_batch)",
 		"R26-28 严格修复 (repair)",
 		"R26-28 分层限价 (defensive)",
 		"R17-21 低回撤均衡 (K5_ens20_pos345)",
 	}),
-	"milesone-1": frozenset({"pay20"}),
+	"milestone-1": frozenset({"pay20"}),
+	"r44": frozenset({"joint", "r45", "r44"}),
+	"r42": frozenset({"joint", "r42"}),
+	"r40": frozenset({"r37", "r40"}),
+	"r38": frozenset({"r37", "r39"}),
+	"r36": frozenset({"r37"}),
+	"r34": frozenset({"deep_wide", "raw18"}),
+	"r32": frozenset({"deep_wide"}),
+	"r29": frozenset({"history", "base"}),
 	"r26": frozenset({"repair", "selected", "no_deep", "defensive"}),
 	"r23": frozenset({"selected", "night", "pos345_batch", "drawdown"}),
 	"r22": frozenset({"K5_deep_pay20", "K5_ens20_pos345"}),
@@ -236,6 +251,8 @@ _ATTACK_HUSKY_HIGHLIGHTED_STRATEGIES: dict[str, frozenset[str]] = {
 	"r2_volume": frozenset({"consensus_blend"}),
 	"r1_baseline": frozenset({"union_fast", "union_depth"}),
 }
+
+MILESTONE_2_VERSION = "milestone-2"
 
 _SMALL_CAP_PERCENT = ("累计收益率", "年化收益率", "最大回撤", "年化波动率")
 
@@ -1297,6 +1314,9 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 	"""只格式化展示，保留原始比率精度。"""
 	labels = {
 		"Date": "日期", "score": "评分", "score_grade": "评级", "variant": "方案", "scenario": "情景", "case": "情景",
+		"stage": "情景", "arm": "方案", "mode": "方案", "ref": "对照基准", "control": "对照基准",
+		"swaps": "换票数", "es5": "尾部ES5", "cut_days": "减仓日数", "cash_days": "现金日数",
+		"jan22_entry": "22年1月新仓", "jan22_first_night": "22年1月首夜", "jan22_other": "22年1月其余",
 		"method": "卖法", "year": "年份", "period": "区间", "peak": "峰值日期", "trough": "谷底日期",
 		"net": "累计收益率", "annual": "年化收益率", "drawdown": "最大回撤", "sharpe": "夏普比率", "calmar": "卡尔马比率",
 		"wins": "已平仓胜率", "exposure": "平均收盘仓位", "alpha": "年化Alpha", "excess": "日均超额", "benchmark": "基准收益",
@@ -1332,6 +1352,7 @@ def _attack_husky_columns(tab: str, frame: pd.DataFrame) -> dict:
 		"y2021", "y2022", "y2023", "y2024", "y2025", "y2026", "blend", "blend_dd", "random", "random_dd",
 		"daily", "daily_dd", "quotes", "quotes_dd", "depth", "depth_dd", "loss_rate", "coverage",
 		"carry_weight", "deep_net", "per_order", "control_per_order", "control_net_return", "delta",
+		"es5", "jan22_entry", "jan22_first_night", "jan22_other", "回撤",
 	}
 	if tab in ("年度收益", "每日收益", "回撤明细"):
 		ratios = set(frame.columns) - {"Date", "年份"}
@@ -1390,14 +1411,14 @@ def render_attack_husky_page() -> None:
 	view = st.segmented_control(
 		"进击的哈士奇策略版本",
 		[*ATTACK_HUSKY_VIEWS, "模拟盘盈亏"],
-		default="跨版本对比",
+		default=MILESTONE_2_VERSION,
 		required=True,
 		key="attack_husky_view",
 		label_visibility="collapsed",
 	)
 	if view == "模拟盘盈亏":
 		st.sidebar.button("刷新盘后归档", key="attack_husky_profit_refresh")
-		st.sidebar.caption("北京时间工作日 15:15 对账、每日 16:05 刷新盘后归档，休市日跳过。此页每分钟自动读取最新归档。")
+		st.sidebar.caption("交易日按北京时间对账。milestone-2 为 15:18 和 16:08，milestone-1 为 15:15 和 16:05。页面每分钟读取最新归档。")
 		_render_attack_husky_profit()
 		return
 	spec = ATTACK_HUSKY_VIEWS[view]
@@ -1476,6 +1497,8 @@ def render_attack_husky_page() -> None:
 		detail_tabs=[
 			("年度收益", details.get("yearly")),
 			("压力测试", details.get("stress")),
+			("方案消融对照", details.get("milestone_arms")),
+			("2026 近期重置", details.get("recent_nav")),
 			("配对检验", details.get("paired")),
 			("回撤归因", details.get("drawdown_attr")),
 			("固定买单归因", details.get("fixed")),
@@ -1518,7 +1541,7 @@ def _render_attack_husky_profit() -> None:
 	"""仅重读本地模拟盘归档，后台定时器负责竞价与卖出试算及对账。"""
 	version = st.selectbox(
 		"模拟账本",
-		[PAPER_VERSION, SHADOW_V2_VOL50_VERSION, "R22 历史"],
+		[PAPER_VERSION, MILESTONE_2_VERSION, SHADOW_V2_VOL50_VERSION, "R22 历史"],
 		key="attack_husky_paper_version",
 	)
 	st.subheader(f"Attack Husky · {version} 模拟盘盈亏")
@@ -1526,14 +1549,21 @@ def _render_attack_husky_profit() -> None:
 	paired_summary: dict[str, object] = {}
 	try:
 		if version == PAPER_VERSION:
-			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESONE_STRATEGY_ID}）。")
+			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESTONE_STRATEGY_ID}）。")
 			history = load_attack_husky_daily_profit(
 				PAPER_STATE_DIR,
 				account_id=DEFAULT_SIM_ACCOUNT_ID,
-				strategy_id=MILESONE_STRATEGY_ID,
+				strategy_id=MILESTONE_STRATEGY_ID,
 			)
 			if history.empty:
 				history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)
+		elif version == MILESTONE_2_VERSION:
+			st.caption("QMT 模拟账户 · 独立资金 100 万元 · 2026-12-30 起运行 · 与 milestone-1 共用模拟账户")
+			history = load_attack_husky_daily_profit(
+				MILESTONE_2_STATE_DIR,
+				account_id=DEFAULT_SIM_ACCOUNT_ID,
+				strategy_id=MILESTONE_2_STRATEGY_ID,
+			)
 		elif version == SHADOW_V2_VOL50_VERSION:
 			st.caption("2027 独立影子/双轨对照账本（保留逆波动 × 主池收盘涨停概率排名 ±50% 倾斜，不发真实/模拟券商委托）。")
 			history = load_attack_husky_daily_profit(
@@ -1549,7 +1579,9 @@ def _render_attack_husky_profit() -> None:
 		st.error(f"无法读取模拟盘净值归档：{exc}")
 		return
 	if history.empty:
-		if version == SHADOW_V2_VOL50_VERSION:
+		if version == MILESTONE_2_VERSION:
+			st.info("milestone-2 模拟盘待运行（2026-12-30 开跑），首个交易日盘后对账归档后可查看盈亏（基准资金 1,000,000 元）。")
+		elif version == SHADOW_V2_VOL50_VERSION:
 			st.info("暂无 2027 V2_vol50 影子净值记录（2027-01-04 首个交易日盘后对账后自动开始积累独立样本，评审窗口 60 个交易日）。")
 		else:
 			st.info("暂无模拟盘净值记录，首次盘后对账归档后可查看盈亏（基准资金 1,000,000 元）。")
@@ -1580,7 +1612,7 @@ def _render_attack_husky_profit() -> None:
 		**{name: st.column_config.NumberColumn(format="%.2f") for name in ("盈亏（元）", "累计盈亏（元）", "收盘权益（元）")},
 	})
 	if version == SHADOW_V2_VOL50_VERSION and not paired_df.empty:
-		st.markdown("#### 双轨配对对照（V2_vol50 影子 vs milesone-1）")
+		st.markdown("#### 双轨配对对照（V2_vol50 影子 vs milestone-1）")
 		contig_days = int(paired_summary.get("longest_contiguous_valid_days", paired_summary.get("valid_paired_days", 0)))
 		valid_days = int(paired_summary.get("valid_paired_days", contig_days))
 		total_days = int(paired_summary.get("paired_days", len(paired_df)))
@@ -1610,11 +1642,11 @@ def _render_attack_husky_profit() -> None:
 		disp["rel_cum"] = disp["rel_cum"] * 100.0
 		if "valid_pair" in disp.columns:
 			disp["valid_pair"] = disp["valid_pair"].map({True: "有效", False: "排除"})
-			disp.columns = ["交易日", "milesone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)", "配对状态"]
+			disp.columns = ["交易日", "milestone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)", "配对状态"]
 		else:
-			disp.columns = ["交易日", "milesone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)"]
+			disp.columns = ["交易日", "milestone-1 日收益(%)", "V2_vol50 日收益(%)", "单日超额(bp)", "累计相对超额(%)"]
 		st.dataframe(disp.iloc[::-1], hide_index=True, width="stretch", column_config={
-			"milesone-1 日收益(%)": st.column_config.NumberColumn(format="%+.2f%%"),
+			"milestone-1 日收益(%)": st.column_config.NumberColumn(format="%+.2f%%"),
 			"V2_vol50 日收益(%)": st.column_config.NumberColumn(format="%+.2f%%"),
 			"单日超额(bp)": st.column_config.NumberColumn(format="%+.2f"),
 			"累计相对超额(%)": st.column_config.NumberColumn(format="%+.2f%%"),

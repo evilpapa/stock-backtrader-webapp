@@ -32,7 +32,7 @@ capital_yuan = 0
 [[instances]]
 instance_id = "sim-husky"
 role = "stable"
-strategy_id = "attack_husky_milesone_1"
+strategy_id = "attack_husky_milestone_1"
 release = "husky-m1-example"
 mode = "auto"
 capital_yuan = 1000000
@@ -40,7 +40,7 @@ capital_yuan = 1000000
 [[instances]]
 instance_id = "live-husky"
 role = "production"
-strategy_id = "attack_husky_milesone_1"
+strategy_id = "attack_husky_milestone_1"
 release = "husky-m1-example"
 mode = "disabled"
 capital_yuan = 0

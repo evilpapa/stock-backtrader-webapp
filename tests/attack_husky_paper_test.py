@@ -1,4 +1,4 @@
-"""Daily milesone-1 paper account invariants with synthetic market data."""
+"""Daily milestone-1 paper account invariants with synthetic market data."""
 
 import json
 from pathlib import Path
@@ -104,7 +104,7 @@ def test_missing_decision_never_buys_retroactively(tmp_path, monkeypatch):
     assert "停止新增" in paper.prepare(tmp_path, "2027-01-04", day)
 
 
-def test_timers_run_milesone_1_on_sim_account_with_live_orders():
+def test_timers_run_milestone_1_on_sim_account_with_live_orders():
     expected_env = "Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/attack_husky"
     order_stages = {"auction", "sell", "cleanup"}
     for stage in paper.NOTIFICATION_PHASES:
@@ -113,10 +113,10 @@ def test_timers_run_milesone_1_on_sim_account_with_live_orders():
         assert len(commands) == 1
         cmd = commands[0]
         assert f"-m scripts.attack_husky_daily {stage}" in cmd
-        assert "--variant milesone-1" in cmd
+        assert "--variant milestone-1" in cmd
         assert "--account 99021736" in cmd
-        assert "--strategy attack_husky_milesone_1" in cmd
-        assert "--state-dir data/trading/attack_husky_milesone_1" in cmd
+        assert "--strategy attack_husky_milestone_1" in cmd
+        assert "--state-dir data/trading/attack_husky_milestone_1" in cmd
         if stage in order_stages:
             assert "--enable-orders" in cmd
         else:

@@ -33,7 +33,7 @@ JOBS = (
     ('163000', '164500', 'archive'),
 )
 ACCOUNT = drill.ACCOUNT
-REFERENCE = '958006eb73175c56812bec159ce2dd7e5e077a2221853941c38d472c91b78245'
+REFERENCE = 'a3592e65afd6f9ea107876cbb0e7e1d575def0ccfe40c558e45dc2ba45d6e1b2'
 
 
 def read(path):
@@ -51,7 +51,7 @@ def plan(db, app, expected):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((app / 'fixture.txt').read_bytes())
         models = drill.husky.load_frozen_models(Path(folder), 2026)
-    picks, ranking = drill.husky.score_milesone_1_candidates(*drill.auction_market(), models)
+    picks, ranking = drill.husky.score_milestone_1_candidates(*drill.auction_market(), models)
     items = drill.husky.plan_auction_buy_orders(picks, trade_date=drill.DAY, prev_nav=drill.CAPITAL,
                                                  available_cash=drill.CAPITAL, fee_fn=db.fee)
     require(ranking.ts_code.tolist() == expected[HUSKY]['ranking'] and len(items) == 5, 'auction mismatch')

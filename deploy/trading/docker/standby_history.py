@@ -17,7 +17,7 @@ JOBS = ("preflight small_prepare husky_prepare morning collect auction sell exec
         "resume_pm small_cleanup husky_cleanup small_check husky_check small_final husky_final archive").split()
 FILES = ["backup.sqlite"] + [name + ext for name in JOBS for ext in (".started", ".json")]
 TZ = timezone(timedelta(hours=8))
-FILLS = {"attack_husky_milesone_1": 5, "small_cap_v5_blend50": 14}
+FILLS = {"attack_husky_milestone_1": 5, "small_cap_v5_blend50": 14}
 
 
 def require(ok, message):
@@ -58,7 +58,7 @@ def validate(folder, day):
         require(result["stage"] == job and started == result["started"] and started.startswith(day + "T")
                 and result["ended"].startswith(day + "T"), day + " 阶段日期异常")
     require(json.loads(data["preflight.json"])["result"]["reference"] ==
-            "958006eb73175c56812bec159ce2dd7e5e077a2221853941c38d472c91b78245", "合成基准不符")
+            "a3592e65afd6f9ea107876cbb0e7e1d575def0ccfe40c558e45dc2ba45d6e1b2", "合成基准不符")
     archive = json.loads(data["archive.json"])["result"]
     require(archive["mode"] == "emergency_stop" and archive["pending"] == 0
             and archive["backup"] == hashlib.sha256(data["backup.sqlite"]).hexdigest()

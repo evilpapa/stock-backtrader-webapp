@@ -55,7 +55,7 @@ from src.execution_targets import iso_day
 from src.trading.market import live_quotes, stock_lot
 from src.trading.models import Quote
 from src.trading.nav import nav_fields
-from src.trading.portfolio import PortfolioLedger, UnresolvedRollover
+from src.trading.portfolio import AccountExecutionBusy, PortfolioLedger, UnresolvedRollover
 from src.utils.attack_husky_live import (
 	DEFAULT_CACHE_DIR,
 	DEFAULT_LEDGER_PATH,
@@ -66,7 +66,9 @@ from src.utils.attack_husky_live import (
 	DEFAULT_SIM_CAPITAL,
 	DEFAULT_STATE_DIR,
 	DEFAULT_TRADING_CONFIG,
-	MILESONE_STRATEGY_ID,
+	MILESTONE_STRATEGY_ID,
+	MILESTONE_2_STATE_DIR,
+	MILESTONE_2_STRATEGY_ID,
 	PAPER_STATE_DIR,
 	SHADOW_V2_VOL50_STATE_DIR,
 	SHANGHAI,
@@ -98,7 +100,7 @@ from src.utils.attack_husky_live import (
 	save_auction_outputs,
 	save_lots_state,
 	score_k5_ens20_pos345_candidates,
-	score_milesone_1_candidates,
+	score_milestone_1_candidates,
 	sell_slice_client_id,
 	sync_filled_lots,
 )
@@ -307,30 +309,35 @@ def _resolve_shadow_state_dir(base_state_dir: Path) -> Path:
 
 
 def _load_daily_models(args: argparse.Namespace, target_day: str, keys: tuple[str, ...]) -> dict[str, Any]:
-	"""Load models by trading year: milesone-1 in 2027 uses verified rollover bundles instead of 2026 files."""
-	if getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR:
+	"""Load models by trading year: milestone-1 in 2027 uses verified rollover bundles instead of 2026 files."""
+	if getattr(args, "variant", "") == "milestone-2":
+		from scripts import attack_husky_milestone_2 as m2
+
+		return m2.load_models(target_day, keys)
+	if getattr(args, "variant", "") == "milestone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR:
 		from scripts import attack_husky_rollover as rollover
 
 		return rollover.load_models(args.state_dir, target_day, keys)
 	return load_frozen_models(cache_dir=args.cache_dir, year=args.model_year, keys=keys)
 
 
-def _milesone_buy_blocked_reason(args: argparse.Namespace, target_day: str) -> str | None:
-	"""Enforce unified milesone-1 year-end buy halts (2026-12-31, 2027-12-31) and 2027 bundle readiness."""
-	if getattr(args, "variant", "") != "milesone-1":
+def _milestone_buy_blocked_reason(args: argparse.Namespace, target_day: str) -> str | None:
+	"""Enforce unified milestone-1 year-end buy halts (2026-12-31, 2027-12-31) and 2027 bundle readiness."""
+	if getattr(args, "variant", "") not in {"milestone-1", "milestone-2"}:
 		return None
 	from scripts import attack_husky_rollover as rollover
 
 	if target_day in {rollover.LAST_LABEL, rollover.LAST_SESSION}:
 		return f"年末交易日({target_day})仅处理旧仓，禁止新开仓"
-	if pd.Timestamp(target_day).year == rollover.YEAR and not rollover.active(args.state_dir, target_day):
+	model_root = PAPER_STATE_DIR if args.variant == "milestone-2" else args.state_dir
+	if pd.Timestamp(target_day).year == rollover.YEAR and not rollover.active(model_root, target_day):
 		return f"2027 年度模型包未就绪或不在可开仓期({target_day})，跳过开仓"
 	return None
 
 
 def _hook_shadow_prepare(args: argparse.Namespace, target_day: str) -> None:
 	"""Run post-lock shadow 2027 training/catch-up; fully fault-isolated from main prepare."""
-	if getattr(args, "variant", "") != "milesone-1" or target_day < "2027-01-04":
+	if getattr(args, "variant", "") != "milestone-1" or target_day < "2027-01-04":
 		return
 	try:
 		from scripts import attack_husky_shadow as shadow
@@ -354,7 +361,7 @@ def _hook_shadow_auction(
 ) -> None:
 	"""Run post-lock shadow freeze ONLY for production streaming auction runs (never dry-run or single-pass)."""
 	if (
-		getattr(args, "variant", "") != "milesone-1"
+		getattr(args, "variant", "") != "milestone-1"
 		or not getattr(args, "enable_orders", False)
 		or getattr(args, "single_pass", False)
 		or not signal_day
@@ -380,7 +387,7 @@ def _hook_shadow_auction(
 
 def _hook_shadow_reconcile(args: argparse.Namespace, target_day: str, signal_day: str | None) -> None:
 	"""Run post-lock 2027 rollover training or shadow settlement; fully fault-isolated from main reconcile."""
-	if getattr(args, "variant", "") != "milesone-1" or target_day < "2026-12-31":
+	if getattr(args, "variant", "") != "milestone-1" or target_day < "2026-12-31":
 		return
 	try:
 		from scripts import attack_husky_rollover as rollover
@@ -395,7 +402,7 @@ def _hook_shadow_reconcile(args: argparse.Namespace, target_day: str, signal_day
 				try:
 					rollover.train(args.state_dir, client, target_day)
 				except Exception as exc:  # noqa: BLE001
-					_SERVICE_LOGGER.warning("milesone-1 2027 主模型年末滚动训练跳过/失败 | day=%s err=%s", target_day, exc)
+					_SERVICE_LOGGER.warning("milestone-1 2027 主模型年末滚动训练跳过/失败 | day=%s err=%s", target_day, exc)
 			if prev:
 				shadow.maybe_reconcile(
 					args.state_dir,
@@ -568,6 +575,27 @@ def _quotes_from_frozen(
 	return quotes
 
 
+def _wait_for_account(command, *args, wait_seconds=3.0, **kwargs):
+	"""AccountExecutionBusy occurs before a command reserves or submits an order."""
+	stop = time_mod.monotonic() + wait_seconds
+	while True:
+		try:
+			return command(*args, **kwargs)
+		except AccountExecutionBusy:
+			if time_mod.monotonic() >= stop:
+				raise
+			time_mod.sleep(0.02)
+
+
+def _auction_dispatch(engine, planned, quotes, now):
+	deadline = now.replace(hour=9, minute=25, second=0, microsecond=0)
+	return _wait_for_account(
+		execute_auction_buy_orders, engine, planned, quotes,
+		now=now, allow_call_auction=True, wait_settlement=False,
+		wait_seconds=max(0.0, (deadline - datetime.now(SHANGHAI)).total_seconds()),
+	)
+
+
 def _run_auction(
 	args: argparse.Namespace,
 	target_day: str,
@@ -590,7 +618,7 @@ def _run_auction(
 		_dump(report)
 		return 0, f"已过买单截止日({iso_day(max_buy)})，跳过开仓"
 
-	if blocked_reason := _milesone_buy_blocked_reason(args, target_day):
+	if blocked_reason := _milestone_buy_blocked_reason(args, target_day):
 		report = {
 			"command": "auction",
 			"status": "buy_window_ended",
@@ -630,7 +658,7 @@ def _run_auction(
 	if not premarket_path.exists() or metadata.get("snapshot_version") != 22 or metadata.get("signal_date") != signal_day:
 		if published:
 			raise ValueError("published premarket unavailable or calendar mismatch")
-		verify_2026 = not (getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
+		verify_2026 = not (getattr(args, "variant", "") in {"milestone-1", "milestone-2"} and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
 		prep = prepare_attack_husky_daily_pipeline(
 			trade_date=target_day,
 			state_dir=args.state_dir,
@@ -652,6 +680,12 @@ def _run_auction(
 	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
 	models = _load_daily_models(args, target_day, ENTRY_MODEL_KEYS)
 	premarket_symbols = {TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()}
+	variant = getattr(args, "variant", "k5_ens20_pos345")
+	if variant == "milestone-2":
+		from scripts import attack_husky_milestone_2 as m2
+
+		context = m2.prepare(args.raw_data_dir, signal_day, target_day)
+		premarket_symbols.update(context.daily_symbols)
 	symbols = sorted(premarket_symbols)
 	# --single-pass 离线补采或无独立全市场录制器时才扩展至全市场；正常全推流只聚焦盘前候选，
 	# 全市场 5500+ 只竞价归档由专职 market-data-open-auction.service 单一真源落盘。
@@ -783,10 +817,18 @@ def _run_auction(
 			)
 
 		t_score_start = time_mod.monotonic()
-		variant = getattr(args, "variant", "k5_ens20_pos345")
+		if args.enable_orders:
+			avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
+		else:
+			try:
+				avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
+			except (KeyError, ValueError):
+				avail_cash = float(args.capital)
 		score_kwargs = {"precomputed_early": early_panel} if early_panel is not None else {}
-		if variant == "milesone-1":
-			picks, shortlist = score_milesone_1_candidates(premarket, frozen, path_df, models, **score_kwargs)
+		if variant == "milestone-2":
+			picks, shortlist = m2.score(context, premarket, frozen, path_df, models, min(avail_cash, prev_nav / 2), **score_kwargs)
+		elif variant == "milestone-1":
+			picks, shortlist = score_milestone_1_candidates(premarket, frozen, path_df, models, **score_kwargs)
 		else:
 			picks, shortlist = score_k5_ens20_pos345_candidates(premarket, frozen, path_df, models, **score_kwargs)
 		t_score_end = time_mod.monotonic()
@@ -806,20 +848,13 @@ def _run_auction(
 				write_history=bool(args.single_pass and not is_debug_run),
 			)
 
-		if args.enable_orders:
-			avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
-		else:
-			try:
-				avail_cash = float(ledger.available_cash(broker.account_id, args.strategy))
-			except (KeyError, ValueError):
-				avail_cash = float(args.capital)
-
 		planned = plan_auction_buy_orders(
 			picks,
 			trade_date=target_day,
 			prev_nav=prev_nav,
 			available_cash=avail_cash,
 			fee_fn=_commission_fee_fn,
+			prefix="ah2" if variant == "milestone-2" else "ah",
 		)
 
 		if not args.enable_orders:
@@ -894,14 +929,7 @@ def _run_auction(
 		if missing_quote_syms:
 			quotes.update(live_quotes(service, missing_quote_syms, now=now_submit, allow_call_auction=True))
 		t_dispatch_start = time_mod.monotonic()
-		submitted = execute_auction_buy_orders(
-			engine,
-			planned,
-			quotes,
-			now=now_submit,
-			allow_call_auction=True,
-			wait_settlement=False,
-		)
+		submitted = _auction_dispatch(engine, planned, quotes, now_submit)
 		t_dispatch_end = time_mod.monotonic()
 		_SERVICE_LOGGER.info(
 			"竞价报单结束 | trade_date=%s planned=%d extract_ms=%.1f score_ms=%.1f dispatch_ms=%.1f total_ms=%.1f finished_at=%s",
@@ -1011,6 +1039,11 @@ def _sell_targets(collector, batches, forecasts, minute, *, batch_mode: str = "m
 		board20 = sym.startswith(("30", "688"))
 		targets[sym] = 0
 		for lot in items:
+			if batch_mode == "milestone-2":
+				from scripts.attack_husky_milestone_2 import sell_target
+
+				targets[sym] += sell_target(sym, lot, history, minute, opening, prior, vwap, forecasts.get(sym))
+				continue
 			hold = max(1, lot["hold_days"])
 			base = ml_sell_t2late_base_target(
 				lot["qty"], symbol=sym, hold_day=hold, open_price=opening, pre_close=prior,
@@ -1050,7 +1083,7 @@ def _sell_slice(engine, symbol, target, sellable, orders, quote, bid, volume, no
 	if open_rows:
 		# Wait for a confirmed cancellation and fresh balances before replacing a stale slice.
 		for row in open_rows:
-			engine.cancel(row["client_id"])
+			_wait_for_account(engine.cancel, row["client_id"])
 		return None
 	if any(o["status"] in {"cancel_pending", "sending", "unknown"} for o in rows):
 		return None
@@ -1060,11 +1093,13 @@ def _sell_slice(engine, symbol, target, sellable, orders, quote, bid, volume, no
 		return None
 	day = now.date().isoformat()
 	used = {o["client_id"] for o in rows}
+	prefix = "ah2" if getattr(engine, "strategy_id", None) == MILESTONE_2_STRATEGY_ID else "ah"
 	seq = len(rows) + 1
-	while sell_slice_client_id(day, seq, symbol) in used:
+	while sell_slice_client_id(day, seq, symbol, prefix=prefix) in used:
 		seq += 1
-	return engine.submit_order(
-		client_id=sell_slice_client_id(day, seq, symbol), symbol=symbol, side="sell", quantity=qty,
+	return _wait_for_account(
+		engine.submit_order,
+		client_id=sell_slice_client_id(day, seq, symbol, prefix=prefix), symbol=symbol, side="sell", quantity=qty,
 		limit_price=compute_sell_limit_price(quote, bid1=bid), quote=quote, now=now,
 		allow_concurrent_same_day=True, deadline=now.replace(hour=14, minute=50, second=0, microsecond=0),
 	)
@@ -1112,6 +1147,11 @@ def _run_sell(
 	batches = _opening_batches(positions, lots, orders, target_day)
 	model = _load_daily_models(args, target_day, ("sell10",))["sell10"]
 	shortlist = load_t0_shortlist_symbols(args.state_dir, eff_signal)
+	core_symbols = set()
+	if getattr(args, "variant", None) == "milestone-2" and shortlist:
+		path = args.state_dir / f"shortlist_{eff_signal.replace('-', '')}.csv"
+		short = pd.read_csv(path)
+		core_symbols = set(short.loc[short.sell_core.eq(True), "ts_code"])
 	watch = sorted(set(sellable_syms) | set(shortlist))
 	collector = MinuteBarCollector()
 	run_dir.mkdir(parents=True, exist_ok=True)
@@ -1154,11 +1194,18 @@ def _run_sell(
 			features = build_sell10_features(
 				frames, collector.daily_ref, meta, target_symbols=sellable_syms, breadth_symbols=shortlist,
 			)
+			# R37 kept the original pool's sell10 forecast and only extended the breadth for new names.
+			if core_symbols and not features.empty:
+				core = build_sell10_features(
+					frames, collector.daily_ref, meta, target_symbols=sorted(core_symbols.intersection(sellable_syms)),
+					breadth_symbols=sorted(core_symbols),
+				)
+				features.loc[core.index] = core
 			if not features.empty:
 				values = model.predict(features.reindex(columns=model.feature_name()), num_threads=4)
 				forecasts = dict(zip(features.index, map(float, values), strict=True))
 			scored = True
-		batch_mode = "fee" if getattr(args, "variant", "k5_ens20_pos345") == "milesone-1" else "minute"
+		batch_mode = {"milestone-1": "fee", "milestone-2": "milestone-2"}.get(getattr(args, "variant", ""), "minute")
 		targets = _sell_targets(collector, batches, forecasts, minute, batch_mode=batch_mode)
 		latest_targets.update(targets)
 		if not args.enable_orders:
@@ -1256,18 +1303,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 		help="运行阶段命令",
 	)
 	parser.add_argument("--account", default=DEFAULT_SIM_ACCOUNT_ID, help="显式绑定的 QMT 模拟/交易账户 ID")
-	parser.add_argument("--strategy", default=None, help="公共账本策略 ID（milesone-1 默认 attack_husky_milesone_1，其余默认 R22）")
+	parser.add_argument("--strategy", default=None, help="公共账本策略 ID（milestone-1 默认 attack_husky_milestone_1，其余默认 R22）")
 	parser.add_argument(
 		"--variant",
-		choices=("k5_ens20_pos345", "milesone-1"),
+		choices=("k5_ens20_pos345", "milestone-1", "milestone-2"),
 		default="k5_ens20_pos345",
-		help="策略版本：k5_ens20_pos345（R22）或 milesone-1（pay20 + 最低佣金门槛合批卖出）",
+		help="策略版本，可选 R22、milestone-1 或 milestone-2（R42 + R44 + R45）",
 	)
 	parser.add_argument("--capital", type=float, default=DEFAULT_SIM_CAPITAL, help="策略基准初始资金（默认 100 万）")
 	parser.add_argument(
 		"--max-buy-date",
 		default=None,
-		help="允许竞价新开仓的截止日 YYYY-MM-DD（R22 默认 2026-12-31；milesone-1 默认 2027-12-30 且年末禁新开；设 none 关闭）",
+		help="允许竞价新开仓的截止日 YYYY-MM-DD（R22 默认 2026-12-31；milestone-1 默认 2027-12-30 且年末禁新开；设 none 关闭）",
 	)
 	parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH, help="共享 SQLite 持仓账本路径")
 	parser.add_argument("--state-dir", type=Path, default=None, help="策略状态、竞价快照与净值日志目录")
@@ -1286,12 +1333,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument("--skip-calendar-check", action="store_true", help="跳过 Tushare 日历校验（仅调试用）")
 	parser.add_argument("--order-evidence", type=Path, help="reconcile 模式导入已核验的柜台终态和完整成交凭证")
 	args = parser.parse_args(argv)
+	if args.variant == "milestone-2":
+		args.strategy = args.strategy or MILESTONE_2_STRATEGY_ID
+		args.state_dir = args.state_dir or MILESTONE_2_STATE_DIR
+		args.max_buy_date = args.max_buy_date or "2027-12-30"
+	elif args.strategy == MILESTONE_2_STRATEGY_ID or (args.state_dir and args.state_dir.resolve() == MILESTONE_2_STATE_DIR.resolve()):
+		parser.error("milestone-2 使用独立策略和目录")
 	if args.strategy is None:
-		args.strategy = MILESONE_STRATEGY_ID if args.variant == "milesone-1" else STRATEGY_ID
+		args.strategy = MILESTONE_STRATEGY_ID if args.variant == "milestone-1" else STRATEGY_ID
 	if args.state_dir is None:
-		args.state_dir = PAPER_STATE_DIR if args.variant == "milesone-1" else DEFAULT_STATE_DIR
+		args.state_dir = PAPER_STATE_DIR if args.variant == "milestone-1" else DEFAULT_STATE_DIR
 	if args.max_buy_date is None:
-		args.max_buy_date = "2027-12-30" if args.variant == "milesone-1" else DEFAULT_MAX_BUY_DATE
+		args.max_buy_date = "2027-12-30" if args.variant == "milestone-1" else DEFAULT_MAX_BUY_DATE
 	if args.order_evidence and (args.command != "reconcile" or args.enable_orders):
 		parser.error("--order-evidence 仅用于不启用委托的 reconcile")
 	return args
@@ -1354,6 +1407,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=None) -> tuple[int, str]:
+	if getattr(args, "variant", None) == "milestone-2":
+		from scripts import attack_husky_milestone_2 as m2
+
+		m2.validate(args, target_day)
 	day_tag = target_day.replace("-", "")
 	run_dir = args.state_dir / "runs" / day_tag
 
@@ -1373,7 +1430,7 @@ def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=Non
 		lots = load_lots_state(args.state_dir)
 		_dump({
 			"command": "status",
-			"variant": VARIANT_NAME,
+			"variant": VARIANT_NAME if args.variant == "k5_ens20_pos345" else args.variant,
 			"account": args.account,
 			"strategy": args.strategy,
 			"capital": args.capital,
@@ -1406,7 +1463,7 @@ def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=Non
 			return 0, "柜台凭证已导入"
 
 		if args.command == "prepare":
-			verify_2026 = not (getattr(args, "variant", "") == "milesone-1" and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
+			verify_2026 = not (args.variant in {"milestone-1", "milestone-2"} and pd.Timestamp(target_day).year != DEFAULT_MODEL_YEAR)
 			res = prepare_attack_husky_daily_pipeline(
 				trade_date=target_day,
 				state_dir=args.state_dir,
@@ -1417,7 +1474,16 @@ def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=Non
 				verify_models=verify_2026,
 			)
 			if res["status"] != "non_trading_day":
-				if not verify_2026:
+				if args.variant == "milestone-2":
+					res.update(variant=args.variant, strategy_id=args.strategy)
+					if target_day not in {"2026-12-31", "2027-12-31"}:
+						models = _load_daily_models(args, target_day, (*ENTRY_MODEL_KEYS, "sell10"))
+						context = m2.prepare(args.raw_data_dir, res["signal_date"], target_day)
+						res.update(touch_candidates=len(context.touch), models_verified=len(models))
+					meta = {k: v for k, v in res.items() if k not in {"sync", "status"}}
+					with atomic_file(args.state_dir / f"premarket_{day_tag}.json") as staged:
+						staged.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+				elif not verify_2026 and args.variant == "milestone-1":
 					from scripts import attack_husky_rollover as rollover
 
 					model_dir = args.state_dir / "models" / str(pd.Timestamp(target_day).year)
@@ -1464,11 +1530,12 @@ def _run_daily(args: argparse.Namespace, target_day: str, *, context_factory=Non
 				prev_nav=prev_nav,
 				available_cash=prev_nav,
 				fee_fn=_commission_fee_fn,
+				prefix="ah2" if args.variant == "milestone-2" else "ah",
 			) if not picks_df.empty else []
 			_dump({
 				"command": "plan",
 				"mode": "plan_only_no_dispatch",
-				"variant": VARIANT_NAME,
+				"variant": VARIANT_NAME if args.variant == "k5_ens20_pos345" else args.variant,
 				"account": args.account,
 				"strategy": args.strategy,
 				"trade_date": target_day,

@@ -77,7 +77,7 @@ def replay(ledger, model, timings=None):
             path.write_text(model)
         models = husky.load_frozen_models(Path(folder), 2026)
     loaded = perf_counter()
-    picks, ranking = husky.score_milesone_1_candidates(*auction_market(), models)
+    picks, ranking = husky.score_milestone_1_candidates(*auction_market(), models)
     planned = husky.plan_auction_buy_orders(picks, trade_date=DAY, prev_nav=CAPITAL,
                                           available_cash=CAPITAL, fee_fn=ledger.fee)
     if len(planned) != 5:

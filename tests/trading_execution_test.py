@@ -523,6 +523,101 @@ class QmtAdapterTest(unittest.TestCase):
             },
         )
 
+    def test_snapshot_sanitizes_negative_position_and_notifies_without_blocking(self):
+        from unittest.mock import patch
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(
+                account_id="test",
+                stock_code=SYMBOL,
+                stock_name="平安银行",
+                volume=300,
+                can_use_volume=200,
+                cost_price="9.50",
+                price="10.25",
+                market_value="3075.00",
+            ),
+            SimpleNamespace(
+                account_id="test",
+                stock_code="002247.SZ",
+                stock_name="聚力文化",
+                volume=-3799,
+                can_use_volume=-3799,
+                cost_price="0.0",
+                price="1.55",
+                market_value="-5888.45",
+            ),
+        ]
+        with patch("src.datahub.providers.qmt_trading.subprocess.run") as notify_mock:
+            snap1 = self.provider.snapshot()
+            snap2 = self.provider.snapshot()
+
+        self.assertEqual(len(snap1["positions"]), 2)
+        self.assertEqual(snap1["positions"][1]["symbol"], "002247.SZ")
+        self.assertEqual(snap1["positions"][1]["quantity"], 0)
+        self.assertEqual(snap1["positions"][1]["sellable"], 0)
+        self.assertEqual(snap1["positions"][1]["market_value"], 0.0)
+        self.assertEqual(len(snap1["position_anomalies"]), 1)
+        self.assertEqual(snap1["position_anomalies"][0]["raw_quantity"], -3799)
+        # Same negative position across repeated polls only notifies once per provider instance.
+        self.assertEqual(notify_mock.call_count, 1)
+        self.assertEqual(snap2["positions"][1]["quantity"], 0)
+
+    def test_snapshot_negative_position_notification_error_does_not_block(self):
+        from unittest.mock import patch
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(
+                account_id="test",
+                stock_code="002247.SZ",
+                stock_name="聚力文化",
+                volume=-100,
+                can_use_volume=-100,
+                cost_price="0.0",
+                price="1.55",
+                market_value="-155.0",
+            ),
+        ]
+        with patch("src.datahub.providers.qmt_trading.subprocess.run", side_effect=OSError("no dbus")):
+            snap = self.provider.snapshot()
+        self.assertEqual(snap["positions"][0]["quantity"], 0)
+        self.assertEqual(snap["positions"][0]["sellable"], 0)
+
+    def test_snapshot_still_rejects_account_mismatch_and_sellable_above_quantity(self):
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(account_id="other", stock_code=SYMBOL, volume=100, can_use_volume=100),
+        ]
+        with self.assertRaises(ValueError):
+            self.provider.snapshot()
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(account_id="test", stock_code=SYMBOL, volume=100, can_use_volume=200),
+        ]
+        with self.assertRaises(ValueError):
+            self.provider.snapshot()
+
+    def test_read_test_assets_sanitizes_negative_position_and_notifies(self):
+        from decimal import Decimal
+        from unittest.mock import patch
+        self.trader.client.call = lambda method, *a, **k: {"pong": True, "account_id": "test"}
+        self.trader.asset.total_asset = 100000.0
+        self.trader.asset.market_value = 0.0
+        self.trader.query_stock_positions = lambda *_: [
+            SimpleNamespace(
+                account_id="test",
+                stock_code="002247.SZ",
+                stock_name="聚力文化",
+                volume=-3799,
+                can_use_volume=-3799,
+                cost_price="0.0",
+                price="1.55",
+                market_value="-5888.45",
+            ),
+        ]
+        with patch("src.datahub.providers.qmt_trading.subprocess.run") as notify_mock:
+            assets = self.provider.read_test_assets()
+        self.assertEqual(assets.holdings[0].quantity, Decimal(0))
+        self.assertEqual(assets.holdings[0].sellable, Decimal(0))
+        self.assertEqual(assets.holdings[0].market_value, Decimal(0))
+        self.assertEqual(notify_mock.call_count, 1)
+
 
 class DataHubExecutionTest(unittest.TestCase):
     def test_live_quotes_tolerate_float_tail_at_limit_only(self):

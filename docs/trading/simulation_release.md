@@ -34,7 +34,7 @@
   "ledger_schema": "221cfa1e496d40b74d6ee4c9e144b7d54fc18c69b88f3e7127f5cca282af4d35",
   "risk_version": 1,
   "model_year": 2026,
-  "variant": "milesone-1"
+  "variant": "milestone-1"
 }
 ```
 
@@ -43,7 +43,7 @@
 盘前上游按原准备管道生成两套输入，提前安排至 08:20 前完成传输、校验和发布。股票日频数据只用上一交易日收盘及以前的内容。接收端使用上海时间，拒绝未收盘、未来可用、时区缺失、日期错配、缺项、摘要漂移和快照倒退。启动交易阶段还要核对当日及交易所上一交易日。盘中行情、账户和时钟检查仍由原入口执行。
 
 1. 小市值使用 `targets_YYYYMMDD.csv`，只含指定策略、信号日和交易日。
-2. Husky 使用同一交易日的 `premarket_YYYYMMDD.duckdb` 与配套 JSON。沿用上游共享候选池的策略标识和格式 22，核对生成时点、日期、记录数和模型数。交易仍由 milesone-1 实例执行。
+2. Husky 使用同一交易日的 `premarket_YYYYMMDD.duckdb` 与配套 JSON。沿用上游共享候选池的策略标识和格式 22，核对生成时点、日期、记录数和模型数。交易仍由 milestone-1 实例执行。
 3. `raw/daily/YYYYMMDD.duckdb` 至少覆盖信号日，同时应覆盖所有在持批次自建仓日起需要的交易日。分区内保留 ts_code、trade_date、close，交付方负责核对区间完整性。
 4. `snapshot.json` 记录数据来源、版本、日期和带时区的时点。inputs_sha256 填写程序包 digest 输出中同名值，绑定部署清单和模型。示例值不可用于实际发布。
 

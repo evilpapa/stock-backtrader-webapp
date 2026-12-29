@@ -193,12 +193,12 @@ def test_unreconciled_equity_cannot_fund_buys(tmp_path):
     with pytest.raises(ValueError):
         live.load_prev_nav(tmp_path, account="test", strategy="demo", signal_day="2026-12-16")
     # 同一目录含其他策略（如旧 paper）记录时，新策略首日 require_history=False 应返回初始资金
-    assert live.load_prev_nav(tmp_path, 1_000_000.0, account="99021736", strategy="attack_husky_milesone_1", require_history=False) == 1_000_000.0
+    assert live.load_prev_nav(tmp_path, 1_000_000.0, account="99021736", strategy="attack_husky_milestone_1", require_history=False) == 1_000_000.0
     with pytest.raises(ValueError):
-        live.load_prev_nav(tmp_path, 1_000_000.0, account="99021736", strategy="attack_husky_milesone_1", require_history=True)
+        live.load_prev_nav(tmp_path, 1_000_000.0, account="99021736", strategy="attack_husky_milestone_1", require_history=True)
 
 
-def test_milesone_1_fee_batched_sell_targets_match_offline_schedule():
+def test_milestone_1_fee_batched_sell_targets_match_offline_schedule():
     from scripts.attack_husky.r23_batch import schedule as r23_schedule
 
     prices = np.full(MINUTES, 10.0)
@@ -219,7 +219,7 @@ def test_milesone_1_fee_batched_sell_targets_match_offline_schedule():
         assert daily._sell_targets(collector, batches, {SYMBOL: 0.0}, m, batch_mode="fee")[SYMBOL] == int(expected[m + 1])
 
 
-def test_milesone_1_live_scoring_uses_pay20_limits_without_pos_tight(monkeypatch):
+def test_milestone_1_live_scoring_uses_pay20_limits_without_pos_tight(monkeypatch):
     shortlist = pd.DataFrame(
         {
             "date": pd.Timestamp(DAY),
@@ -237,18 +237,18 @@ def test_milesone_1_live_scoring_uses_pay20_limits_without_pos_tight(monkeypatch
         }
     )
     monkeypatch.setattr(live, "score_auction_shortlist", lambda *args, **kwargs: shortlist.copy())
-    picks, _ = live.score_milesone_1_candidates(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), {})
+    picks, _ = live.score_milestone_1_candidates(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), {})
     assert picks["ts_code"].tolist() == ["600000.SH", "600001.SH", "600002.SH", "600003.SH", "300001.SZ"]
     assert picks["limit"].tolist() == [10.15, 10.15, 10.15, 10.15, 9.18]
     assert picks["is_deep"].tolist() == [False, False, False, False, True]
 
 
-def test_daily_auction_whole_quote_submits_milesone_1_orders_to_broker(tmp_path, monkeypatch):
+def test_daily_auction_whole_quote_submits_milestone_1_orders_to_broker(tmp_path, monkeypatch):
     from src.datahub.router import RoutePolicy
 
     day = "2026-12-22"
     signal_day = "2026-12-21"
-    state_dir = tmp_path / "attack_husky_milesone_1"
+    state_dir = tmp_path / "attack_husky_milestone_1"
     state_dir.mkdir()
     premarket = pd.DataFrame({"date": [pd.Timestamp(day)], "ts_code": [SYMBOL]})
     write_frame(state_dir / "premarket_20261222.duckdb", premarket)
@@ -311,7 +311,7 @@ def test_daily_auction_whole_quote_submits_milesone_1_orders_to_broker(tmp_path,
     fake_shortlist = pd.DataFrame({"ts_code": [SYMBOL], "slot": [1], "gap": [-0.01], "indicative": [10.1]})
     called_variant = []
 
-    def fake_milesone_score(pm, frozen, path_df, models):
+    def fake_milestone_score(pm, frozen, path_df, models):
         called_variant.append((len(frozen), len(path_df)))
         return fake_picks, fake_shortlist
 
@@ -335,7 +335,7 @@ def test_daily_auction_whole_quote_submits_milesone_1_orders_to_broker(tmp_path,
     monkeypatch.setattr(live, "datetime", _FixedDatetime)
     monkeypatch.setattr(daily, "_sleep_until", lambda *_: None)
     monkeypatch.setattr(daily, "load_frozen_models", lambda **_: {"volume": object()})
-    monkeypatch.setattr(daily, "score_milesone_1_candidates", fake_milesone_score)
+    monkeypatch.setattr(daily, "score_milestone_1_candidates", fake_milestone_score)
     monkeypatch.setattr(
         daily,
         "live_quotes",
@@ -355,11 +355,11 @@ def test_daily_auction_whole_quote_submits_milesone_1_orders_to_broker(tmp_path,
         [
             "auction",
             "--variant",
-            "milesone-1",
+            "milestone-1",
             "--account",
             "99021736",
             "--strategy",
-            "attack_husky_milesone_1",
+            "attack_husky_milestone_1",
             "--state-dir",
             str(state_dir),
             "--raw-data-dir",
@@ -386,7 +386,7 @@ def test_submit_order_batch_validates_and_syncs_once_for_five_orders(tmp_path):
     now_submit = datetime(2026, 12, 22, 9, 24, 57, 500000, tzinfo=live.SHANGHAI)
     symbols = [f"60000{i}.SH" for i in range(5)]
     ledger = PortfolioLedger(tmp_path / "ledger.sqlite")
-    ledger.create_portfolio("99021736", "attack_husky_milesone_1", 1_000_000.0, day)
+    ledger.create_portfolio("99021736", "attack_husky_milestone_1", 1_000_000.0, day)
 
     class _CountingBroker:
         account_id = "99021736"
@@ -419,7 +419,7 @@ def test_submit_order_batch_validates_and_syncs_once_for_five_orders(tmp_path):
             pass
 
     broker = _CountingBroker()
-    engine = ExecutionEngine(ledger, broker, "attack_husky_milesone_1")
+    engine = ExecutionEngine(ledger, broker, "attack_husky_milestone_1")
     planned = [
         live.PlannedBuyOrder(
             client_id=live.auction_buy_client_id(day, idx + 1, sym),
@@ -474,7 +474,7 @@ def test_qmt_trading_provider_wait_settlement_false_accepts_submitted_and_fails_
     req = OrderRequest(
         client_id="ah20261222b1600000",
         account_id="99021736",
-        strategy_id="attack_husky_milesone_1",
+        strategy_id="attack_husky_milestone_1",
         batch_id="batch-1",
         trade_date="2026-12-22",
         symbol=SYMBOL,
@@ -513,7 +513,7 @@ def test_async_batch_dispatch_backfills_broker_id_and_cancels_late_confirmed_ord
     now_submit = datetime(2026, 12, 22, 9, 24, 57, 500000, tzinfo=live.SHANGHAI)
     symbols = ["600000.SH", "600001.SH"]
     ledger = PortfolioLedger(tmp_path / "ledger.sqlite")
-    ledger.create_portfolio("99021736", "attack_husky_milesone_1", 1_000_000.0, day)
+    ledger.create_portfolio("99021736", "attack_husky_milestone_1", 1_000_000.0, day)
 
     class _AsyncBroker:
         account_id = "99021736"
@@ -560,7 +560,7 @@ def test_async_batch_dispatch_backfills_broker_id_and_cancels_late_confirmed_ord
             pass
 
     broker = _AsyncBroker()
-    engine = ExecutionEngine(ledger, broker, "attack_husky_milesone_1")
+    engine = ExecutionEngine(ledger, broker, "attack_husky_milestone_1")
     planned = [
         live.PlannedBuyOrder(
             client_id=live.auction_buy_client_id(day, idx + 1, sym),
@@ -592,7 +592,7 @@ def test_async_batch_dispatch_backfills_broker_id_and_cancels_late_confirmed_ord
     assert all(r["status"] == "sending" and not r["broker_id"] for r in results)
     assert all(ws is False for _, ws in broker.submitted)
     # 异步在途单必须继续锁定资金，未确认前 _confirmed_count == 0
-    assert ledger.available_cash("99021736", "attack_husky_milesone_1") < 1_000_000.0
+    assert ledger.available_cash("99021736", "attack_husky_milestone_1") < 1_000_000.0
     assert daily._confirmed_count(engine, results) == 0
 
     cid0, cid1 = planned[0].client_id, planned[1].client_id
@@ -752,7 +752,7 @@ def test_run_auction_staged_clock_warmup_prebuilds_and_skips_partial_history(tmp
 
     day = "2026-12-22"
     signal_day = "2026-12-21"
-    state_dir = tmp_path / "attack_husky_milesone_1"
+    state_dir = tmp_path / "attack_husky_milestone_1"
     state_dir.mkdir()
     premarket = pd.DataFrame({"date": [pd.Timestamp(day)], "ts_code": [SYMBOL]})
     write_frame(state_dir / "premarket_20261222.duckdb", premarket)
@@ -860,7 +860,7 @@ def test_run_auction_staged_clock_warmup_prebuilds_and_skips_partial_history(tmp
     monkeypatch.setattr(daily, "_sleep_until", lambda *_: None)
     monkeypatch.setattr(daily, "load_frozen_models", lambda **_: {"volume": object()})
     monkeypatch.setattr(daily, "prepare_early_cutoff_panel", fake_prepare_early)
-    monkeypatch.setattr(daily, "score_milesone_1_candidates", fake_score)
+    monkeypatch.setattr(daily, "score_milestone_1_candidates", fake_score)
     monkeypatch.setattr(
         daily,
         "live_quotes",
@@ -880,8 +880,8 @@ def test_run_auction_staged_clock_warmup_prebuilds_and_skips_partial_history(tmp
 
     args = daily.parse_args(
         [
-            "auction", "--variant", "milesone-1", "--account", "99021736",
-            "--strategy", "attack_husky_milesone_1", "--state-dir", str(state_dir),
+            "auction", "--variant", "milestone-1", "--account", "99021736",
+            "--strategy", "attack_husky_milestone_1", "--state-dir", str(state_dir),
             "--raw-data-dir", str(raw_dir), "--enable-orders",
         ]
     )
@@ -937,7 +937,7 @@ def test_submit_order_batch_guards_duplicates_unknown_halts_and_allows_sending_r
     day = "2026-12-22"
     now_submit = datetime(2026, 12, 22, 9, 24, 57, 500000, tzinfo=live.SHANGHAI)
     ledger = PortfolioLedger(tmp_path / "ledger.sqlite")
-    ledger.create_portfolio("99021736", "attack_husky_milesone_1", 1_000_000.0, day)
+    ledger.create_portfolio("99021736", "attack_husky_milestone_1", 1_000_000.0, day)
 
     class _FlakyBroker:
         account_id = "99021736"
@@ -969,7 +969,7 @@ def test_submit_order_batch_guards_duplicates_unknown_halts_and_allows_sending_r
             pass
 
     broker = _FlakyBroker()
-    engine = ExecutionEngine(ledger, broker, "attack_husky_milesone_1")
+    engine = ExecutionEngine(ledger, broker, "attack_husky_milestone_1")
     q1 = Quote("600000.SH", 10.0, now_submit, "xtquant", 100, 100, 0.01, 11.0, 9.0, True)
     q2 = Quote("600001.SH", 10.0, now_submit, "xtquant", 100, 100, 0.01, 11.0, 9.0, True)
 
@@ -1033,7 +1033,7 @@ def test_cleanup_retries_after_pre_claim_transient_sync_failure(tmp_path):
     day = "2026-12-22"
     now_submit = datetime(2026, 12, 22, 9, 24, 57, 500000, tzinfo=live.SHANGHAI)
     ledger = PortfolioLedger(tmp_path / "ledger.sqlite")
-    ledger.create_portfolio("99021736", "attack_husky_milesone_1", 1_000_000.0, day)
+    ledger.create_portfolio("99021736", "attack_husky_milestone_1", 1_000_000.0, day)
 
     class _TransientPollBroker:
         account_id = "99021736"
@@ -1078,7 +1078,7 @@ def test_cleanup_retries_after_pre_claim_transient_sync_failure(tmp_path):
             pass
 
     broker = _TransientPollBroker()
-    engine = ExecutionEngine(ledger, broker, "attack_husky_milesone_1")
+    engine = ExecutionEngine(ledger, broker, "attack_husky_milestone_1")
     q = Quote(SYMBOL, 10.0, now_submit, "xtquant", 100, 100, 0.01, 11.0, 9.0, True)
     with patch("src.trading.execution.datetime") as mock_exec_dt:
         mock_exec_dt.now.return_value = now_submit

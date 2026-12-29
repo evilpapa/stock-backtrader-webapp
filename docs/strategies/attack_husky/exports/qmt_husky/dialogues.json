@@ -1,0 +1,2702 @@
+{
+  "metadata": {
+    "group": "qmt_big_convert交流群",
+    "target": "进击的哈士奇",
+    "time_zone": "Asia/Shanghai",
+    "year": 2026,
+    "total": 41765,
+    "his": 1952,
+    "peer_quotes": 394,
+    "peer_mentions": 175,
+    "peer_union": 562,
+    "his_peer_quotes": 244,
+    "selected_unique_messages": 290
+  },
+  "method": [
+    "群内 41,765 条消息中，本人 1,952 条。群友引用他 394 条，@ 他 175 条，去重共 562 条。他引用群友 244 条，另有 9 条自引。引用均按消息 ID 回查。@ 统计含正文中明确的 @进击的哈士奇。另查了称呼、同题讨论与前后文。数字是消息条数，不能直接换算成问答数。",
+    "从 2026 年 9 月至 12 月 16 日的记录中选出 33 个主题片段，涉及 290 条不同消息。每组按时间摘录，可能跨日，省略无关消息。# 对应上轮本人发言编号，G 为本次群内时间线索引，群友以代号显示。仅标“引用”的行有明确回复对象。@ 表示提及，无引用的邻近发言仅作语境。图片只显示占位，未核验截图、成交或收益。"
+  ],
+  "cases": [
+    {
+      "id": 1,
+      "topic": "信号与选股",
+      "title": "“择量”具体是什么意思？",
+      "contains_direct_reply": true,
+      "interpretation": "10 月他称量在综合评分里占大头。11 月提及 tick 多因子评分和常规字段。量可以指历史活跃度或竞价匹配量，未披露口径、方向和比例，12 月版本的权重也未确认。",
+      "messages": [
+        {
+          "ref": "G9681",
+          "author": "群友187",
+          "time": "2026-09-17 10:09:38",
+          "text": "走什么方向的策略 大佬有建议吗？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#183",
+          "author": "进击的哈士奇",
+          "time": "2026-09-17 10:14:57",
+          "text": "择量不择时",
+          "quote_ref": "G9681",
+          "mentions_target": false
+        },
+        {
+          "ref": "G19522",
+          "author": "群友97",
+          "time": "2026-10-14 12:45:08",
+          "text": "@进击的哈士奇 不看价格均线 只买量？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#499",
+          "author": "进击的哈士奇",
+          "time": "2026-10-14 12:46:05",
+          "text": "有权重系数，综合评分制，量占大头罢辽",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#500",
+          "author": "进击的哈士奇",
+          "time": "2026-10-14 12:46:14",
+          "text": "再说就要失业了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1064",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:35:30",
+          "text": "拿到 tick 选股的时候是多因子加权评分制，这个才是策略核心",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30312",
+          "author": "群友101",
+          "time": "2026-11-10 17:38:34",
+          "text": "比如哪些，板块来不及计算吧",
+          "quote_ref": "#1064",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1067",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:40:36",
+          "text": "比如哪些就不能说了，没什么复杂的，就是价格 金额 市值 市盈率之类很常规的字段，只是使用方式不对",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "topic": "信号与选股",
+      "title": "“大池子 → LGBM 排序 → 竞价买”得到什么确认？",
+      "contains_direct_reply": true,
+      "interpretation": "他直接认可整体顺序。后面“连板或断板”是群友猜测，未获明确确认。应允许从未涨停的活跃股入池，再用实验证明是否需要涨停史。",
+      "messages": [
+        {
+          "ref": "G39270",
+          "author": "群友187",
+          "time": "2026-12-10 15:30:47",
+          "text": "给个思路  是一个大池子 然后lgbm排序？然后在竞价买入？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1769",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:31:31",
+          "text": "大方向是这样没错，但是工程化落地的细节微操很多",
+          "quote_ref": "G39270",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1770",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:32:46",
+          "text": "非线性关系选股，也就能反推出一些硬门槛",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39276",
+          "author": "群友187",
+          "time": "2026-12-10 15:32:47",
+          "text": "我盲猜 大池子应该就是 那些 连板票 或者 断板票",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1771",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:32:56",
+          "text": "核心的排序是看不出来的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39278",
+          "author": "群友187",
+          "time": "2026-12-10 15:33:01",
+          "text": "要不然不会有这么大的涨幅力度",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1772",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:33:14",
+          "text": "正确的废话",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1774",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:34:13",
+          "text": "排序是为了删掉杀跌的，不是选到暴涨的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1775",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 15:34:35",
+          "text": "🐶反事实验证是很重要的环节",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "topic": "信号与选股",
+      "title": "LightGBM 用来圈池还是池内排序？",
+      "contains_direct_reply": true,
+      "interpretation": "这是最完整的双向引用链之一。他先限定模型用途，另一位群友引用该句追问线上版本，他再直接确认个人版。没有披露到底用回归还是排序损失。",
+      "messages": [
+        {
+          "ref": "G34809",
+          "author": "群友126",
+          "time": "2026-11-24 19:03:59",
+          "text": "坏了，我都用lightgbm 给我划鱼塘，怪不得没捞到啥",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1436",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 19:04:43",
+          "text": "仅用于截面选股和 TopK 打分",
+          "quote_ref": "G34809",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1437",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 19:05:27",
+          "text": "这个选股不一定是买入，卖出侧也能用，比如该不该跑",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1438",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 19:06:13",
+          "text": "但是什么时候跑，就不是模型能回答的了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34833",
+          "author": "群友159",
+          "time": "2026-11-24 19:33:35",
+          "text": "哈总 你线上就是这套系统？",
+          "quote_ref": "#1436",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1444",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 20:04:38",
+          "text": "个人版是的，机构的精简版",
+          "quote_ref": "G34833",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "topic": "信号与选股",
+      "title": "实际交易的是回调、打板还是波段？",
+      "contains_direct_reply": true,
+      "interpretation": "他直接引用问题，稍后另发详细说明。另一次明确把小市值放在其他策略。小市值和曾涨停都不宜作为短线池的必要条件。",
+      "messages": [
+        {
+          "ref": "G22276",
+          "author": "群友187",
+          "time": "2026-10-20 14:22:45",
+          "text": "小市值策略吗？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#726",
+          "author": "进击的哈士奇",
+          "time": "2026-10-20 14:24:29",
+          "text": "不是，小市值在另一个策略里",
+          "quote_ref": "G22276",
+          "mentions_target": false
+        },
+        {
+          "ref": "G38533",
+          "author": "群友47",
+          "time": "2026-12-09 11:17:38",
+          "text": "@进击的哈士奇 兄弟请教下，你这种，选出来的票，走的抄底路线多？还是那种玩半路的？玩波段还是短线打板？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1665",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 11:20:33",
+          "text": "我想想怎么说不涉密😂",
+          "quote_ref": "G38533",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1666",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 11:28:52",
+          "text": "一般蹲的是短线回调或者分歧后的反抽机会，挡掉极小微盘，不设市值上限，不卡高换手，保留高人气活跃股\n\n但是这个池子里有好票，也有阴跌完继续跌的辣鸡或者借机洗盘的，就要靠第二步精选了\n\n不追连板，预测的是卖出后的净收益率，不管日内怎么波动保证落袋是正的。当然这时候一些涨停票自然就选进来了，这个是附带结果不是训练目标",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "topic": "信号与选股",
+      "title": "三个池是否等于三套独立策略？",
+      "contains_direct_reply": false,
+      "interpretation": "他说三个盘前选股池取并集。可以给每只股票保留命中池标签和重复命中数量，先去重，再统一排序。未披露每池配额或三个池子的精确定义。",
+      "messages": [
+        {
+          "ref": "#1705",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:16:08",
+          "text": "又加了一片新鱼塘 +4515.0%",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1706",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:16:28",
+          "text": "现在是三鱼塘并集",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38883",
+          "author": "群友45",
+          "time": "2026-12-09 20:16:49",
+          "text": "是三个策略的意思吗？",
+          "quote_ref": "#1705",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1707",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:19:43",
+          "text": "三个盘前选股池",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1710",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:25:11",
+          "text": "选股范围是人工圈定的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1711",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:25:23",
+          "text": "模型只负责精确排序",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38895",
+          "author": "群友206",
+          "time": "2026-12-09 20:28:07",
+          "text": "选股范围是 因子选出来的，还是人工确定的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1712",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 20:31:40",
+          "text": "主观选定方向，因子做复核验证，最终精确到具体参数肯定还是数据工程",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "topic": "信号与选股",
+      "title": "能否用他给的倍数估算全 A 收益？",
+      "contains_direct_reply": true,
+      "interpretation": "提问是全 A，答复只列了逐步加池的结果。缺少全 A 对照和单池独立结果，不能倒推出 U2 或 U3 单独收益。他也没给出纯池子收益率。",
+      "messages": [
+        {
+          "ref": "G38912",
+          "author": "群友26",
+          "time": "2026-12-09 21:18:54",
+          "text": "哈总，就是如果全A池，能做到多少年化，如果不挑池",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1715",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 22:41:23",
+          "text": "U1  19 倍  U1+U2 28 倍  三个池子全上就是刚才那个 45 倍的",
+          "quote_ref": "G38912",
+          "mentions_target": false
+        },
+        {
+          "ref": "G39085",
+          "author": "群友204",
+          "time": "2026-12-10 10:01:06",
+          "text": "哈总 纯这套池子的收益率怎么样",
+          "quote_ref": "#1748",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1752",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 10:02:15",
+          "text": "怎么还点起菜来了",
+          "quote_ref": "G39085",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "topic": "信号与选股",
+      "title": "盘前的 900 只如何变成 200 只？",
+      "contains_direct_reply": true,
+      "interpretation": "他直接反驳了有好池就能随便买的推论。900 到 200 是某天多层过滤的总结果，无法证明全靠竞价过滤。另一天纠正过 93 和 953，后者对应哪个字段仍不明。",
+      "messages": [
+        {
+          "ref": "G30353",
+          "author": "群友101",
+          "time": "2026-11-10 18:54:38",
+          "text": "哈总就选93个票吗，要跑一晚上吧",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1072",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 18:56:31",
+          "text": "哪里看的 93 个",
+          "quote_ref": "G30353",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1074",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 18:57:47",
+          "text": "那是 953",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39726",
+          "author": "群友26",
+          "time": "2026-12-11 10:34:19",
+          "text": "就给你举个简单例子，只要鱼塘对了，就是抛硬币也能砸到鱼",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1858",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:36:10",
+          "text": "是按漏斗一层层过滤的，今天盘前勾选有 900 个，能走到模型推理这一步的只剩 200",
+          "quote_ref": "G39726",
+          "mentions_target": false
+        },
+        {
+          "ref": "G39736",
+          "author": "群友187",
+          "time": "2026-12-11 10:37:00",
+          "text": "那哈总的就不是 断板池了",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "topic": "信号与选股",
+      "title": "热榜能直接当因子吗？",
+      "contains_direct_reply": false,
+      "interpretation": "他强调买在上榜之前。85% 出现在讨论热榜命中的语境中，分母、窗口都未知，不能用作交易胜率。可用次日是否进入热榜做事后诊断，禁止把未来榜单喂给当日模型。",
+      "messages": [
+        {
+          "ref": "G30117",
+          "author": "群友108",
+          "time": "2026-11-10 14:19:11",
+          "text": "THS热榜 历史数据哪里有api",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#993",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:23:14",
+          "text": "追热榜思路是对的，但是你得分析热榜股的特征然后在它上榜之前买进去",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#994",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:23:19",
+          "text": "榜单是滞后的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30133",
+          "author": "群友108",
+          "time": "2026-11-10 14:26:43",
+          "text": "哈总 有数据吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#995",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:26:55",
+          "text": "没有啊，我不用这个",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30135",
+          "author": "群友108",
+          "time": "2026-11-10 14:27:28",
+          "text": "你用哪个数据追热门股",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#996",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:28:23",
+          "text": "啊，我们现在命中率已经 85% 了，所以不用追",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#997",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:28:42",
+          "text": "我是在它上榜前一天就进去了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30140",
+          "author": "群友101",
+          "time": "2026-11-10 14:29:36",
+          "text": "哈总得票貌似都是盘前锁定",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#999",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:30:31",
+          "text": "盘前锁定的是范围，集合竞价流才锁定个股",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "topic": "信号与选股",
+      "title": "盘前筛选可能在防什么？",
+      "contains_direct_reply": true,
+      "interpretation": "群友描述当日浮盈隔日消失。他的意见把隔夜留存放在盘前过滤环节。先测回调池能否改善收盘至次日开盘收益，再看竞价排序是否增加收益。",
+      "messages": [
+        {
+          "ref": "G30094",
+          "author": "群友159",
+          "time": "2026-11-10 14:00:05",
+          "text": "不怎么赚钱 明天一叠 基本就是小亏",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30096",
+          "author": "群友159",
+          "time": "2026-11-10 14:04:36",
+          "text": "后续  不知道如何改进",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#990",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:05:44",
+          "text": "缺前置过滤条件，提高 alpha 隔夜留存率。这个是盘前就筛过的，和当天行情流无关",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30100",
+          "author": "群友159",
+          "time": "2026-11-10 14:10:25",
+          "text": "这个好",
+          "quote_ref": "#990",
+          "mentions_target": false
+        },
+        {
+          "ref": "#991",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:11:16",
+          "text": "具体用什么筛只能你自己测了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38257",
+          "author": "群友126",
+          "time": "2026-12-08 18:34:51",
+          "text": "还有日内可以赚, 隔天竞价卖就不赚了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1602",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:35:46",
+          "text": "老生常谈的问题，很多人都是撞在隔夜损耗上",
+          "quote_ref": "G38257",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1649",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 10:50:18",
+          "text": "核心是留住昨天的 alpha，而不是预测哪只票今天可能涨停",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "topic": "信号与选股",
+      "title": "竞价一定要越强越好吗？",
+      "contains_direct_reply": false,
+      "interpretation": "他提到高开上限，未给出固定数值。另有群友认为某图竞价不强，他未交代原因。要检验高量与高开的交互，不能把竞价涨幅直接当作越大越好的分数。",
+      "messages": [
+        {
+          "ref": "G30248",
+          "author": "群友101",
+          "time": "2026-11-10 16:56:34",
+          "text": "看看今天高开7点的票，普遍竞价拉高",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1043",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 16:58:09",
+          "text": "竞价高开阈值也是个因子，根据自己的承受能力，判断高多少以上的不要",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1149",
+          "author": "进击的哈士奇",
+          "time": "2026-11-12 13:27:51",
+          "text": "[图片]",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30907",
+          "author": "群友101",
+          "time": "2026-11-12 13:37:16",
+          "text": "看啥信号了，这么精准",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30908",
+          "author": "群友101",
+          "time": "2026-11-12 13:37:35",
+          "text": "竞价不强啊",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1150",
+          "author": "进击的哈士奇",
+          "time": "2026-11-12 13:38:28",
+          "text": "🐶还得悟",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "topic": "信号与选股",
+      "title": "是否先选板块再选股票？",
+      "contains_direct_reply": false,
+      "interpretation": "多次发言支持不主观指定板块。仍可计算市场情绪，或因个股筛选形成行业集中。没有证据排除全部行业变量。",
+      "messages": [
+        {
+          "ref": "G31949",
+          "author": "群友101",
+          "time": "2026-11-17 10:07:47",
+          "text": "哈总怎么选择了消费方向",
+          "quote_ref": "#1215",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1217",
+          "author": "进击的哈士奇",
+          "time": "2026-11-17 10:08:59",
+          "text": "我不看板块，有啥买啥",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38264",
+          "author": "群友204",
+          "time": "2026-12-08 18:40:52",
+          "text": "@进击的哈士奇 会需要主观选板块吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1605",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:41:40",
+          "text": "不需要",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39097",
+          "author": "群友101",
+          "time": "2026-12-10 10:28:11",
+          "text": "😭😭，大佬进了消费？@进击的哈士奇",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1754",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 10:29:29",
+          "text": "我不看板块啊，算出来是啥就进啥",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1755",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 10:31:34",
+          "text": "情绪也是能算出来的",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "topic": "数据与执行",
+      "title": "训练用 tick，个人运行需要 L2 吗？",
+      "contains_direct_reply": true,
+      "interpretation": "12 月的简短回答有明确 @ 提问背景。11 月直接否认某次用 L2，并解释 L2 可给门控循环单元（GRU）补充信息。L1 快照、L2 逐笔和训练数据是三个不同问题。",
+      "messages": [
+        {
+          "ref": "G30149",
+          "author": "群友206",
+          "time": "2026-11-10 14:30:56",
+          "text": "都是分析L2资金流的吗？@进击的哈士奇",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1000",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 14:32:01",
+          "text": "调参阶段为了更全面可以上 L2，稳定下来执行阶段 L1 的 3 秒行情快照就够用",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G33278",
+          "author": "群友206",
+          "time": "2026-11-19 19:10:49",
+          "text": "@进击的哈士奇 哈总，QMT 3秒一次的数据，算出来特征准吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1326",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 19:11:13",
+          "text": "够用",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1353",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 09:34:32",
+          "text": "[图片]",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34324",
+          "author": "群友107",
+          "time": "2026-11-24 10:57:48",
+          "text": "大佬这是用到L2数据了吧",
+          "quote_ref": "#1353",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1358",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 10:59:27",
+          "text": "没有",
+          "quote_ref": "G34324",
+          "mentions_target": false
+        },
+        {
+          "ref": "G34334",
+          "author": "群友107",
+          "time": "2026-11-24 11:00:34",
+          "text": "大佬不是机构吗？怎么没用上L2数据",
+          "quote_ref": "#1358",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1359",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 11:02:14",
+          "text": "用上就一定能赚到钱吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1361",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 11:06:16",
+          "text": "还有一个原因是个人  QMT 的限制，导致很多东西没法展开。我这 L2 数据是给门控循环单元推理用的，用来补充 L1 没有的信息增量，这个属于锦上添花，不是必需品",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1625",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 20:58:58",
+          "text": "我移植的差不多了，纯 L1 数据，小资金规模下已经和机构模型很接近了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38333",
+          "author": "群友101",
+          "time": "2026-12-08 21:00:21",
+          "text": "L1 tick吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1626",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 21:00:46",
+          "text": "对啊，有啥用啥，不挑",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G40673",
+          "author": "群友101",
+          "time": "2026-12-14 21:03:38",
+          "text": "@进击的哈士奇 目前用了tick数据训练吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1893",
+          "author": "进击的哈士奇",
+          "time": "2026-12-14 21:03:56",
+          "text": "必须用啊",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "topic": "数据与执行",
+      "title": "90 天输入和多年训练数据冲突吗？",
+      "contains_direct_reply": false,
+      "interpretation": "90 天更像当日计算的历史回看长度。训练可把很多年的逐日样本拼起来。群友猜 ROE、PE，没人给出完整清单。蒸馏是他的类比，实际转换方法未知。",
+      "messages": [
+        {
+          "ref": "#1603",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:38:29",
+          "text": "我只需要这些。过去 90 天内的数据和今天的竞价 tick",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1604",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:38:29",
+          "text": "[图片]",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38266",
+          "author": "群友101",
+          "time": "2026-12-08 18:41:44",
+          "text": "Roe or?",
+          "quote_ref": "#1604",
+          "mentions_target": false
+        },
+        {
+          "ref": "G38267",
+          "author": "群友101",
+          "time": "2026-12-08 18:41:49",
+          "text": "Pe",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1607",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:54:18",
+          "text": "模型训练和模型推理用到的东西不一样",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38277",
+          "author": "群友5",
+          "time": "2026-12-08 18:56:13",
+          "text": "❓推理和训练的用的特征不一样，怎么保证推理结果和训练的一致性？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1608",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:56:57",
+          "text": "推理可以简化，和智驾模型蒸馏是一个道理",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1611",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 19:00:50",
+          "text": "一共四五十个维度",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1616",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 19:09:30",
+          "text": "服务器上跑的模型复杂一点，这不是尽可能移植到个人账户嘛",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "topic": "数据与执行",
+      "title": "竞价数据如何落地？",
+      "contains_direct_reply": true,
+      "interpretation": "他偏向订阅、自己缓存，同时检查推送延迟。历史回放应先保留交易所时间和本地接收时间，再按实际到达筛选。其历史数据权限与大小仅是本人环境的描述。",
+      "messages": [
+        {
+          "ref": "G21136",
+          "author": "群友97",
+          "time": "2026-10-16 12:39:41",
+          "text": "@进击的哈士奇 哈总  比如我在11点想获取9.25的快照信息  是不是要qmt界面勾选存当天行情数据",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#570",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 12:41:47",
+          "text": "最稳定的还是自己订阅以后存着，get 函数兜底用，这玩意卡的飞起",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G21346",
+          "author": "群友97",
+          "time": "2026-10-16 15:33:16",
+          "text": "get_full_tick 有延迟嘛？ @群友  @进击的哈士奇",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#598",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 15:34:02",
+          "text": "有单次订阅上限，可以循环订阅。get_full_tick 非常辣鸡，延迟高的时候能 1200ms，高频不可用",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G21536",
+          "author": "群友97",
+          "time": "2026-10-16 16:42:29",
+          "text": "@进击的哈士奇 哈总盘中用的tick全推还是get fulltick",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#637",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 16:42:39",
+          "text": "全推",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#638",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 16:43:21",
+          "text": "我开盘后就只订阅自己关注的了，没那么大的量",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30277",
+          "author": "群友154",
+          "time": "2026-11-10 17:18:27",
+          "text": "QMT是集合竞价期间都有tick吗？还是要25？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1054",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:19:57",
+          "text": "从 9 点 14 推流就通了，全程 tick 的",
+          "quote_ref": "G30277",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1731",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 08:36:39",
+          "text": "我从 2019 年拉到现在，只在盘后运行，花了 40 天，5.5T",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38986",
+          "author": "群友5",
+          "time": "2026-12-10 08:40:57",
+          "text": "先搞个nas先，磁盘空间不够了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1733",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 08:43:38",
+          "text": "不用，可以裁剪",
+          "quote_ref": "G38986",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1734",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 08:44:17",
+          "text": "你也不是全天数据都用得到，只留策略需要的区间就行",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1735",
+          "author": "进击的哈士奇",
+          "time": "2026-12-10 08:45:06",
+          "text": "这个就因人而异了，我常态化保留的 tick 只有 880G",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "topic": "数据与执行",
+      "title": "开盘前下单还是开盘后立刻追？",
+      "contains_direct_reply": true,
+      "interpretation": "12 月 16 日提问者引用截图并 @ 他，他紧接着写明撮合前下单。当天另一条直接回复确认同一时间买。不同终端的冻结时点要区分，09:25 结果不能参与此前下单决策。",
+      "messages": [
+        {
+          "ref": "#608",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 15:59:44",
+          "text": "我是 24 分 57 秒冻结因子，内部系统是 24 分 59 秒 300 毫秒冻结",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1044",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:08:01",
+          "text": "用 L1 只能 57 秒，下一跳就是 25 分整了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30664",
+          "author": "群友101",
+          "time": "2026-11-11 15:09:00",
+          "text": "@进击的哈士奇 cpo进去了吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1119",
+          "author": "进击的哈士奇",
+          "time": "2026-11-11 15:10:33",
+          "text": "要进也是明天，竞价之后没有买入动作",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1910",
+          "author": "进击的哈士奇",
+          "time": "2026-12-16 10:47:06",
+          "text": "[图片]",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G41167",
+          "author": "群友254",
+          "time": "2026-12-16 10:54:31",
+          "text": "请教一下哈总，这个 B 点是竞价结束前下的单还是开盘之后秒下的，还是说是在竞价结束开盘之前就直接挂的限价单，我也在思考这个问题我感觉是不是 qmt 如果是开盘秒下的话会有不小滑点 @进击的哈士奇",
+          "quote_ref": "#1910",
+          "mentions_target": true
+        },
+        {
+          "ref": "#1914",
+          "author": "进击的哈士奇",
+          "time": "2026-12-16 10:55:32",
+          "text": "竞价撮合之前下单的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G41169",
+          "author": "群友293",
+          "time": "2026-12-16 10:56:20",
+          "text": "收盘选股，第二天竞价直接执行",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G41525",
+          "author": "群友63",
+          "time": "2026-12-16 17:23:56",
+          "text": "哈总每天的票是同一时间买入的吗，还是不同的票择不同的时间买入",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1933",
+          "author": "进击的哈士奇",
+          "time": "2026-12-16 17:24:48",
+          "text": "同一时间",
+          "quote_ref": "G41525",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "topic": "数据与执行",
+      "title": "报价落空会发生什么？",
+      "contains_direct_reply": true,
+      "interpretation": "模拟时分别记下发单、受理、竞价成交、残单、撤单确认和连续交易成交。订单未在 09:25 成交，也不能直接假设已撤掉。其具体报价公式未披露。",
+      "messages": [
+        {
+          "ref": "#1050",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:16:46",
+          "text": "竞价撮合是委托价高于撮合价的都以撮合价成交，所以我为了保证能买进去，完全可以无脑报涨停价下单。没问题吧？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1051",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:17:34",
+          "text": "小资金的时候这样搞没问题，资金量大了这样报单本身就会影响撮合价，也就是冲击成本了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1052",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:18:45",
+          "text": "开 L2 用毫秒级报价的目的就是本地建订单簿做模拟撮合，尽可能让自己的报价只高于真实撮合价一点点，这样成本最低",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1053",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:19:17",
+          "text": "但是，对个人户的资金量来说，意义不大",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30296",
+          "author": "群友143",
+          "time": "2026-11-10 17:24:45",
+          "text": "[图片]",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1060",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:27:59",
+          "text": "典型的模拟误区，58 秒是撤不了单的。假如 25 分没买进去要撤单，25～30 中间是柜台静默期，30 分整开始才会处理撤单请求。如果柜台排队的人多，可能依然会在开盘的时候成交",
+          "quote_ref": "G30296",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1061",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:29:45",
+          "text": "比如竞价报低了，没撮合上，开盘一个大跳水，在你撤单前就已经成交了",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "topic": "数据与执行",
+      "title": "为什么他说要自己做回测？",
+      "contains_direct_reply": true,
+      "interpretation": "他把买卖两侧容量和下一跳价格冲击作为预算依据。容量和冲击模型用途不同于收益排序。Qlib 只承担部分数据驱动工作。",
+      "messages": [
+        {
+          "ref": "#1396",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 16:58:16",
+          "text": "回测系统一定得自己做",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34709",
+          "author": "群友97",
+          "time": "2026-11-24 17:01:48",
+          "text": "为啥要自己做？@进击的哈士奇",
+          "quote_ref": "#1396",
+          "mentions_target": true
+        },
+        {
+          "ref": "#1399",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 17:02:17",
+          "text": "可以预测买入容量和卖出容量",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1400",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 17:02:47",
+          "text": "以及你买进去会把下一跳的行情推高多少",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1401",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 17:03:23",
+          "text": "这样预算可以有警戒线，始终在容量最经济的区间运行",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1402",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 17:03:34",
+          "text": "需要扩容了还能提前预警",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38663",
+          "author": "群友195",
+          "time": "2026-12-09 12:28:10",
+          "text": "@进击的哈士奇 qlib的回测够用吗？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1688",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 12:28:34",
+          "text": "不够，需要对大 A 做适应性改造",
+          "quote_ref": "G38663",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1689",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 12:29:53",
+          "text": "Qlib 底子很好，非常适合个人操作，但是水土不服",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1691",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 12:32:39",
+          "text": "我只用他的数据驱动部分，主回测引擎、模型标签抽取和训练都是手搓。它的驱动框架可以很好的控制时序防止未来数据，我主要做的是订单管理的部分，把大 A 交易规则拿进去",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "topic": "数据与执行",
+      "title": "卖出滑点和因子数量有没有被混读？",
+      "contains_direct_reply": true,
+      "interpretation": "“实盘一般就是 15”出现在滑点讨论中。对因子数的明确引用回复另有其句。15 bp、30 bp 是自述的卖出假设，15% 容量限制的分母没有说明。",
+      "messages": [
+        {
+          "ref": "G38221",
+          "author": "群友97",
+          "time": "2026-12-08 18:07:39",
+          "text": "@进击的哈士奇 一般滑点设置多少  考虑卖点吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1585",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:09:40",
+          "text": "竞价买入 0 滑点，容量限制15%。卖出侧常规验证-15bp，压测-30bp",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38225",
+          "author": "群友101",
+          "time": "2026-12-08 18:15:31",
+          "text": "目前多少因子",
+          "quote_ref": "#1585",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1587",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:15:32",
+          "text": "实盘一般就是 15",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1588",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:17:23",
+          "text": "滑点和你的卖出方式有关，这种拉两周实盘的日志下来不就可以算的嘛，算出来再往上抬一点拿去回测就好了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1589",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:18:15",
+          "text": "不重要，看技术方案",
+          "quote_ref": "G38225",
+          "mentions_target": false
+        },
+        {
+          "ref": "G38233",
+          "author": "群友101",
+          "time": "2026-12-08 18:23:02",
+          "text": "模型没因子吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1593",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:24:11",
+          "text": "不同的训练目标因子不同，这么聊没啥内容",
+          "quote_ref": "G38233",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1611",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 19:00:50",
+          "text": "一共四五十个维度",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "topic": "资金与退出",
+      "title": "一天买几只，账户又持几只？",
+      "contains_direct_reply": false,
+      "interpretation": "11 月谈买入，12 月问的是总持股。每天 10 只适合作为一个版本的基线，账户持有 10～20 只与两批重叠相容。不能据此确定每批必买数量。",
+      "messages": [
+        {
+          "ref": "G27584",
+          "author": "群友195",
+          "time": "2026-11-02 11:04:56",
+          "text": "每天买9只？",
+          "quote_ref": "#897",
+          "mentions_target": false
+        },
+        {
+          "ref": "#898",
+          "author": "进击的哈士奇",
+          "time": "2026-11-02 11:05:26",
+          "text": "不一定，不是固定数量",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30206",
+          "author": "群友159",
+          "time": "2026-11-10 15:20:38",
+          "text": "哈总你这几个涨停是在底部吃的吗？",
+          "quote_ref": "#1017",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1022",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 15:21:37",
+          "text": "昨天或今天早上开盘价买入的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1023",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 15:22:18",
+          "text": "昨天买了 8 个，今天买了 10 个，有重叠",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G30543",
+          "author": "群友101",
+          "time": "2026-11-11 10:53:36",
+          "text": "@进击的哈士奇  好猛烈， 今天买了多少只啊",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "G30545",
+          "author": "群友101",
+          "time": "2026-11-11 10:53:48",
+          "text": "其他几只出完了嘛",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1098",
+          "author": "进击的哈士奇",
+          "time": "2026-11-11 10:53:59",
+          "text": "每天 10 只，除非报低了没买进",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38948",
+          "author": "群友97",
+          "time": "2026-12-09 23:05:22",
+          "text": "@进击的哈士奇 哈总 策略一般持股几只？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1723",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 23:07:04",
+          "text": "看资金配置 10-20 吧",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "topic": "资金与退出",
+      "title": "“全部清仓”代表空仓了吗？",
+      "contains_direct_reply": false,
+      "interpretation": "这段补足了最容易遗漏的对象。他明确写的是昨天买的已经清完。回测按成交日期记可卖库存，当天新买单独计账。当日新买资金不能预支后来卖出的回款。",
+      "messages": [
+        {
+          "ref": "#1362",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 11:12:05",
+          "text": "已经全部清仓了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34366",
+          "author": "群友101",
+          "time": "2026-11-24 11:12:32",
+          "text": "@进击的哈士奇 早盘不是买了不少吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1364",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 11:13:04",
+          "text": "那是明天的故事了……昨天买的已经全清了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G40734",
+          "author": "群友45",
+          "time": "2026-12-14 21:28:31",
+          "text": "@进击的哈士奇 请教哈总一个问题，您的策略一年交易多少笔？我看您截图每天好几个，资金回转会不会漏掉不少标的啊！",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1896",
+          "author": "进击的哈士奇",
+          "time": "2026-12-14 21:30:25",
+          "text": "怎么个漏掉法",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G40736",
+          "author": "群友45",
+          "time": "2026-12-14 21:31:15",
+          "text": "股票还没抛，资金占用，下一轮标的买入仓位不够的问题",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1897",
+          "author": "进击的哈士奇",
+          "time": "2026-12-14 21:31:53",
+          "text": "所有就控制好仓位啊",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1898",
+          "author": "进击的哈士奇",
+          "time": "2026-12-14 21:32:21",
+          "text": "靠仓位和预算分配取胜，选股只是一方面",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "topic": "资金与退出",
+      "title": "为什么半仓滚动？",
+      "contains_direct_reply": true,
+      "interpretation": "他明确提出预留第二天资金、用余额和总资产分配。若高价股一手超预算，曾表示跳过且不递补。没有确认半仓专为做 T。",
+      "messages": [
+        {
+          "ref": "#665",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:18:06",
+          "text": "以及，短线高频需要让仓内资金滚动起来，首次建仓别买满，要保证第二天还有子弹，这个分配你们自己控制。我只能说这个部分也在算法里，策略会拉取账户余额和总资产做分配",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#666",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:22:52",
+          "text": "预算分配这块有大坑，比如说你选股出来一个 1200 块的科创板，买一手把钱花完了……这不裂开",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#667",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:25:28",
+          "text": "小资金的时候遇到这种策略就跳过了，也不会降级买下一顺位的。但是产品户就没所谓，当然人家赚的多，个人户就只能看着",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#669",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:26:32",
+          "text": "半仓内再做预算，剩下半仓备用",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G21616",
+          "author": "群友19",
+          "time": "2026-10-16 17:27:23",
+          "text": "有什么好的仓位算法吗   我这两天也一直在研究",
+          "quote_ref": "#665",
+          "mentions_target": false
+        },
+        {
+          "ref": "#671",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:27:38",
+          "text": "我们是雷打不动的 T+1 退出，半仓滚动",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G21632",
+          "author": "群友97",
+          "time": "2026-10-16 17:33:42",
+          "text": "@进击的哈士奇 留着半仓是为了做题 还是为了两个交易不影响买卖点？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#678",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:34:37",
+          "text": "怎么都行，还是要看你的主策略",
+          "quote_ref": "G21632",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "topic": "资金与退出",
+      "title": "排序靠前就买得更多吗？",
+      "contains_direct_reply": true,
+      "interpretation": "直接回答为两套算法。小规模可以先等权基准，另测按可用现金、单票上限和预估成交容量限额。不要把排名直接线性映射成仓位。",
+      "messages": [
+        {
+          "ref": "#1068",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:42:27",
+          "text": "还有预算权重，单票预算上限等等……别梭哈进去一个人把竞价盘子买满了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1069",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 17:43:41",
+          "text": "比如一个票竞价金额一共五千万，机构肯定不能分一千万进去，自己把流动性掐死了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39646",
+          "author": "群友293",
+          "time": "2026-12-11 10:09:41",
+          "text": "哈总有没有仓位控制策略，每只票买多少。还是简单均仓",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1839",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:10:00",
+          "text": "有，预算分配也是预测",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1840",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:11:27",
+          "text": "10 只可以等权分预算，20 只往上预算分配比排序更重要",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39653",
+          "author": "群友293",
+          "time": "2026-12-11 10:12:07",
+          "text": "我的理解排序越靠前，仓位越重",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1841",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:13:12",
+          "text": "这里是个大坑，谨慎处理，多试",
+          "quote_ref": "#1840",
+          "mentions_target": false
+        },
+        {
+          "ref": "G39658",
+          "author": "群友293",
+          "time": "2026-12-11 10:13:54",
+          "text": "是仓位和股票排序单独各自算法，或者就只排序，仓位按排名递减",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1842",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:14:16",
+          "text": "两套算法",
+          "quote_ref": "G39658",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1843",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:15:09",
+          "text": "我觉得各位买入预算过千万之前不需要考虑这个",
+          "quote_ref": "G39658",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "topic": "资金与退出",
+      "title": "连续两天选中同一只股票怎么处理？",
+      "contains_direct_reply": false,
+      "interpretation": "大晟文化是跨日重叠的具体例子。仅凭加仓叙述，不能区分旧仓完全保留、部分保留或先后买卖。验证时应保留买入批次。",
+      "messages": [
+        {
+          "ref": "#1023",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 15:22:18",
+          "text": "昨天买了 8 个，今天买了 10 个，有重叠",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1024",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 15:23:40",
+          "text": "大晟文化是 6 号早上建仓，昨天加仓，今天清的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1139",
+          "author": "进击的哈士奇",
+          "time": "2026-11-12 11:04:46",
+          "text": "OK 下班，18 只票全红",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1364",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 11:13:04",
+          "text": "那是明天的故事了……昨天买的已经全清了",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "topic": "资金与退出",
+      "title": "卖出是自动的吗，何时分流？",
+      "contains_direct_reply": true,
+      "interpretation": "他明确用 10:00 前半小时特征决定后续路径。1.4 倍是简化建议。未披露首半小时执行比例和路径分类阈值。不能在 09:30 预用 10:00 才知道的信号。",
+      "messages": [
+        {
+          "ref": "G33244",
+          "author": "群友74",
+          "time": "2026-11-19 18:02:09",
+          "text": "@进击的哈士奇 \n请教大佬一个问题，就是持仓多的时候，比如十几只甚至更多票的时候，一般是程序自动卖出还是手动卖出呢？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1320",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 18:02:39",
+          "text": "一直都是自动卖出",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1321",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 18:06:28",
+          "text": "符合高开特征点的票，上午加速卖出，11 点 30 之前强平。涨幅超过 9% / 18% 直接清仓\n符合反弹特征点的票，正常 VWAP 退出，14 点 50 强平\n\n特征点需要历史数据建模，每天 10 点根据前半小时的特征判断后续卖出路径",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1323",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 18:08:48",
+          "text": "主要是难点是特征点量化，其他的没什么可保密的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G33253",
+          "author": "群友206",
+          "time": "2026-11-19 18:11:50",
+          "text": "哈总，你的特征数据，用分笔数据学习的，还是用什么数据",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1324",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 18:11:55",
+          "text": "如果懒，设置上午的卖出速率是下午的 1.4 倍也能覆盖大部分行情",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1325",
+          "author": "进击的哈士奇",
+          "time": "2026-11-19 18:12:14",
+          "text": "🍉这个只能自己悟了",
+          "quote_ref": "G33253",
+          "mentions_target": false
+        },
+        {
+          "ref": "G39559",
+          "author": "群友97",
+          "time": "2026-12-11 09:27:49",
+          "text": "@进击的哈士奇 哈总，你昨天高抛是全自动的吗，还是主观接介入",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1815",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 09:30:02",
+          "text": "自动",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1816",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 09:30:14",
+          "text": "无人值守全自动",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "topic": "资金与退出",
+      "title": "T+1 是否绝对，是否看盘中价格？",
+      "contains_direct_reply": true,
+      "interpretation": "10 月有平均 1.5 天的说法，12 月 11 日谈个人版到点退出，16 日直接回答连板可延一天。当天“当然”明确指向“还看盘中价格？”。不可据此拟合固定涨幅止盈。",
+      "messages": [
+        {
+          "ref": "G20204",
+          "author": "群友251",
+          "time": "2026-10-15 09:35:29",
+          "text": "竞价买 昨天的持仓得卖吧❓",
+          "quote_ref": "#537",
+          "mentions_target": false
+        },
+        {
+          "ref": "#539",
+          "author": "进击的哈士奇",
+          "time": "2026-10-15 09:36:07",
+          "text": "平均持仓 1.5 天",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#540",
+          "author": "进击的哈士奇",
+          "time": "2026-10-15 09:36:24",
+          "text": "分情况卖",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39844",
+          "author": "群友97",
+          "time": "2026-12-11 13:05:40",
+          "text": "@进击的哈士奇 哈总如何在目前这样震荡行情中错过 你昨天如何判断清仓的",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1870",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 13:07:12",
+          "text": "很简单，目前在个人环境下，我没有预测 T+2 的能力，那就放掉\n\n机构是可以的，可以自适应拿着还是放掉，我是雷打不动到点就走",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39846",
+          "author": "群友97",
+          "time": "2026-12-11 13:07:59",
+          "text": "到点？是固定10个点止盈吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1871",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 13:08:25",
+          "text": "没有那么简单",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G41578",
+          "author": "群友84",
+          "time": "2026-12-16 17:47:43",
+          "text": "哈总的股票持仓几天",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1944",
+          "author": "进击的哈士奇",
+          "time": "2026-12-16 17:49:01",
+          "text": "默认 T+1，如果有连板趋势会再拿一天",
+          "quote_ref": "G41578",
+          "mentions_target": false
+        },
+        {
+          "ref": "G41590",
+          "author": "群友84",
+          "time": "2026-12-16 17:54:55",
+          "text": "还看盘中价格？",
+          "quote_ref": "#1944",
+          "mentions_target": false
+        },
+        {
+          "ref": "G41591",
+          "author": "群友63",
+          "time": "2026-12-16 18:04:46",
+          "text": "卖出应该是择时卖出的是吗",
+          "quote_ref": "#1944",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1946",
+          "author": "进击的哈士奇",
+          "time": "2026-12-16 18:04:46",
+          "text": "当然",
+          "quote_ref": "G41590",
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "topic": "资金与退出",
+      "title": "止损在尾盘，能否套到所有短线票？",
+      "contains_direct_reply": true,
+      "interpretation": "本人明确说过尾盘止损，但此段也在讨论哈空调和低频红利。高频止损比例被继续追问时未公开。不宜把固定个股止损幅度写进还原版。",
+      "messages": [
+        {
+          "ref": "G32489",
+          "author": "群友195",
+          "time": "2026-11-18 10:51:54",
+          "text": "哈总，你们的策略盘中会做些监控嘛？",
+          "quote_ref": "#1266",
+          "mentions_target": false
+        },
+        {
+          "ref": "G32492",
+          "author": "群友195",
+          "time": "2026-11-18 10:52:11",
+          "text": "比如说盘中看到大盘，成交量不对及时止损",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1268",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 10:53:14",
+          "text": "之前还有几连呢，我从 10 月下旬开始拿的",
+          "quote_ref": "G32491",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1269",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 10:54:04",
+          "text": "有止盈，止损在尾盘",
+          "quote_ref": "G32492",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1270",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 10:55:02",
+          "text": "红利是低频当然看长线啊[Emm]哪有天天调仓的红利，都不够交手续费的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G32498",
+          "author": "群友187",
+          "time": "2026-11-18 10:59:19",
+          "text": "哈空调为啥归到红利里面  看着挺拉跨的啊",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1271",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 11:00:21",
+          "text": "混合红利里含 10% 的微盘，冲高用的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G32603",
+          "author": "群友187",
+          "time": "2026-11-18 15:04:57",
+          "text": "哈总 你们的高频 也硬抗 不止损吗？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1297",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:06:42",
+          "text": "不啊，高频和红利在一个大资金池里，它只是策略的一部分",
+          "quote_ref": "G32603",
+          "mentions_target": false
+        },
+        {
+          "ref": "G32612",
+          "author": "群友187",
+          "time": "2026-11-18 15:07:58",
+          "text": "那怎么设置止损？总不能按总池子设吧",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1299",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:08:15",
+          "text": "🍉不能说了",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "topic": "资金与退出",
+      "title": "10%、半仓和不空仓指同一件事吗？",
+      "contains_direct_reply": true,
+      "interpretation": "10% 是机构大资金池里的短线配置上限。半仓是轮换预算。取消主动空仓表示没有这类择时开关，仍可能保留现金。MA10 是他给群友的建议。",
+      "messages": [
+        {
+          "ref": "#671",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 17:27:38",
+          "text": "我们是雷打不动的 T+1 退出，半仓滚动",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1297",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:06:42",
+          "text": "不啊，高频和红利在一个大资金池里，它只是策略的一部分",
+          "quote_ref": "G32603",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1298",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:06:57",
+          "text": "大概占 10% 的资金",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1300",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:10:28",
+          "text": "个人这边是高频红利分开跑的，机构不是。我说的这个比例是机构那边的，最严格按照设计执行的时候是这样",
+          "quote_ref": "#1298",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1301",
+          "author": "进击的哈士奇",
+          "time": "2026-11-18 15:11:49",
+          "text": "对，10% 是上限。如果高频要转入，那红利也要跟着加",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38337",
+          "author": "群友97",
+          "time": "2026-12-08 21:03:00",
+          "text": "是隔日交易吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1628",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 21:11:55",
+          "text": "对，不空仓，不熔断",
+          "quote_ref": "G38337",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1669",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 11:35:05",
+          "text": "不过 9 月份还没完全移植过来的时候还是有空仓机制的，现在删了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38621",
+          "author": "群友97",
+          "time": "2026-12-09 11:49:50",
+          "text": "@群友 居士  能分享下空仓策略吗 我就是控不住回撤 进攻还行",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1676",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 11:51:35",
+          "text": "跟踪的指数跌破 MA10 资金减半或者全空",
+          "quote_ref": "G38621",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1678",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 12:01:46",
+          "text": "自己跑也不空仓，策略有效的情况下，空仓反而是瓶颈",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1682",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 12:04:41",
+          "text": "兜不住的时候，才会加风控。我现在唯一的硬风控就是人工黑名单防止黑天鹅",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "topic": "验证与边界",
+      "title": "训练窗口如何滚动？",
+      "contains_direct_reply": false,
+      "interpretation": "他分别谈过年度样本外检验和季度更新。按年检验时用过去若干年训练，前一年验证，测试年单独留出。依标签结束日排除跨期交易，保留因停牌或卖不出而延迟的真实结束日。",
+      "messages": [
+        {
+          "ref": "G34650",
+          "author": "群友119",
+          "time": "2026-11-24 16:20:55",
+          "text": "模型训练的数据是2021之前的？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1387",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 16:22:11",
+          "text": "高频模型使用滑动训练窗口，不是扩展窗口。只取最近 5～7 年",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1445",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 20:11:45",
+          "text": "每个季度重新训练一次",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34838",
+          "author": "群友187",
+          "time": "2026-11-24 20:12:46",
+          "text": "所有策略都重新训练吗",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1446",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 20:18:29",
+          "text": "高频按季度，低频按年。 如果市场风格变化不大就增加更新，剧烈波动就重训",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G35793",
+          "author": "群友119",
+          "time": "2026-11-27 12:02:50",
+          "text": "这是样本内还是样本外啊",
+          "quote_ref": "#1472",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1474",
+          "author": "进击的哈士奇",
+          "time": "2026-11-27 12:04:13",
+          "text": "滑动窗口训练，每一年都是样本外",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G35799",
+          "author": "群友26",
+          "time": "2026-11-27 12:34:28",
+          "text": "滑动窗口不怕训崩吗，因为分布一直飘逸",
+          "quote_ref": "#1474",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1475",
+          "author": "进击的哈士奇",
+          "time": "2026-11-27 12:41:37",
+          "text": "逐年 walk-forward：train≤Y-2、valid=Y-1、test=Y；label_end_date、purge 防穿越；无超参搜索。2019–2025 训练。2026 样本外测试。",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1476",
+          "author": "进击的哈士奇",
+          "time": "2026-11-27 12:53:17",
+          "text": "我们理解的滑动窗口可能不是同一个意思……  窗口最短不低于两年，最长不超过七年。 2019 年 用 2019-7 到 2019-2 的年份训练，2019-1 验证。2019 回测的时候只用这个部分的模型。\n\n2020 年用 2020-7 到 2020-2 训练，回测只用 2013～2019 训练的模型\n\n到今年就是 2019-2025 训练和验证了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1477",
+          "author": "进击的哈士奇",
+          "time": "2026-11-27 12:54:02",
+          "text": "你在 26 年用 2019-2025 训练好的固定模型再回测 2019-2026 那肯定不对",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "topic": "验证与边界",
+      "title": "是否在比较不同排序版本？",
+      "contains_direct_reply": false,
+      "interpretation": "他披露过对照组与 QMT 裁剪试验，讨论过模型帮助融合不同规则。无法确定换了哪些特征、训练目标或算法版本。",
+      "messages": [
+        {
+          "ref": "#1534",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:20:35",
+          "text": "今天我是对照组，还是另一个版本的排序算法更好，明天改回去",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G37085",
+          "author": "群友164",
+          "time": "2026-12-02 15:30:18",
+          "text": "lightgbm对比排序？",
+          "quote_ref": "#1535",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1537",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:30:56",
+          "text": "✅",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G37088",
+          "author": "群友235",
+          "time": "2026-12-02 15:34:25",
+          "text": "一天对比就能看出好坏？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1538",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:35:13",
+          "text": "当然不是，最近都是对照组😂",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1539",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:36:46",
+          "text": "只是今天拿到 QMT 里跑下看看，裁剪以后的影响",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G37092",
+          "author": "群友19",
+          "time": "2026-12-02 15:36:52",
+          "text": "哈总的训练池一般都怎么选型设计",
+          "quote_ref": "#1534",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1540",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:37:09",
+          "text": "🐶不能说",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1541",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:39:18",
+          "text": "上 GBM 之前你得先有多套不同战位的规则策略在跑，模型的能力可以帮助你融合规则，解决一些非线性关系下的判定",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1542",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:40:03",
+          "text": "相当于一个策略路由的作用",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1544",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:43:49",
+          "text": "也不是无关，模型看到维度很多，肯定不止日线",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1547",
+          "author": "进击的哈士奇",
+          "time": "2026-12-02 15:51:07",
+          "text": "模型是给规则补强用的。比如主策略是做反弹的，但这段时间大盘连涨，高开连板的收益更高。模型可以自动扩容选入这部分的票，规则就不好写了。但是前提是你先有一套能跑的规则",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "topic": "验证与边界",
+      "title": "公告是选股主模型的必要输入吗？",
+      "contains_direct_reply": true,
+      "interpretation": "他的描述更支持公告原文识别后人工复核黑名单。回测曾去掉黑名单做压测。没有历史公告时间戳时，先测无名单版本，避免利用事后风险。",
+      "messages": [
+        {
+          "ref": "#1080",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 21:34:39",
+          "text": "得完整语义识别，公告标题叫近五年处罚情况你不炸了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1081",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 21:34:54",
+          "text": "只靠关键词不行",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1082",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 21:39:17",
+          "text": "这个链路是对的，就是要看公告原文",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1083",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 21:40:00",
+          "text": "然后语义识别，风控会人工复核并设置封禁几个交易日",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G36342",
+          "author": "群友119",
+          "time": "2026-11-30 10:40:01",
+          "text": "@进击的哈士奇 哈总，咨询一下，你日常读取公告用的是哪家平台的数据接口啊",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1502",
+          "author": "进击的哈士奇",
+          "time": "2026-11-30 10:40:53",
+          "text": "券商给的……",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1503",
+          "author": "进击的哈士奇",
+          "time": "2026-11-30 10:41:29",
+          "text": "迅投开了行情 VIP 以后也可以在盘外获取",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39628",
+          "author": "群友195",
+          "time": "2026-12-11 09:57:32",
+          "text": "哈总你用的数据源就这些吗？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1834",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 09:58:44",
+          "text": "加盘外公告原文",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1837",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 10:09:08",
+          "text": "多说一嘴，先把已有的基础数据挖透，数据维度越多推理消耗越大，家用电脑别跟服务器比算力\n\n另外还要注意多维数据融合时候的串扰，不是数据越丰富就越牛逼，特斯拉没有激光雷达不也一样跑",
+          "quote_ref": "G39628",
+          "mentions_target": false
+        },
+        {
+          "ref": "G39781",
+          "author": "群友101",
+          "time": "2026-12-11 11:51:16",
+          "text": "公告里面提取关键词质押？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1862",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 11:51:51",
+          "text": "全文语义识别，这个略复杂",
+          "quote_ref": "G39781",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1863",
+          "author": "进击的哈士奇",
+          "time": "2026-12-11 11:52:27",
+          "text": "优先级可以往后放，我的回测都是无公告黑名单下的压测",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "topic": "验证与边界",
+      "title": "净收益目标是否等于次日最低价？",
+      "contains_direct_reply": false,
+      "interpretation": "“隔日最低价”来自群友。本人只确认次日净收益、相对排名和隔夜损耗。先冻结一个可成交的卖出规则，再构造标签，另做卖法敏感性分析。",
+      "messages": [
+        {
+          "ref": "#1422",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 18:39:28",
+          "text": "因为是 T+1 交易，隔夜损失控制很重要，所以模型的训练目标实际是预测第二天的净收益率",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1423",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 18:40:24",
+          "text": "这只是个用于排名的相对比值评分，不能作为收益承诺",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1602",
+          "author": "进击的哈士奇",
+          "time": "2026-12-08 18:35:46",
+          "text": "老生常谈的问题，很多人都是撞在隔夜损耗上",
+          "quote_ref": "G38257",
+          "mentions_target": false
+        },
+        {
+          "ref": "#1666",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 11:28:52",
+          "text": "一般蹲的是短线回调或者分歧后的反抽机会，挡掉极小微盘，不设市值上限，不卡高换手，保留高人气活跃股\n\n但是这个池子里有好票，也有阴跌完继续跌的辣鸡或者借机洗盘的，就要靠第二步精选了\n\n不追连板，预测的是卖出后的净收益率，不管日内怎么波动保证落袋是正的。当然这时候一些涨停票自然就选进来了，这个是附带结果不是训练目标",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39657",
+          "author": "群友148",
+          "time": "2026-12-11 10:13:42",
+          "text": "好像悟了，直接预测隔日最低价卖出的收益率 目标留今天买入的收益",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G39659",
+          "author": "群友148",
+          "time": "2026-12-11 10:14:07",
+          "text": "原来不是看隔日哪个涨得好",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "topic": "验证与边界",
+      "title": "能用群里晒的成绩估计实盘胜率吗？",
+      "contains_direct_reply": false,
+      "interpretation": "他早期提到有亏损未展示，9 月谈到仿真与实盘，后来两次提到 2023 年。群友问及 61% 时他举的是同类策略，无法当成交割单核验结果。",
+      "messages": [
+        {
+          "ref": "G10601",
+          "author": "群友50",
+          "time": "2026-09-18 10:49:12",
+          "text": "@进击的哈士奇 大佬, 你这是什么类型的策略啊? 每天都赚, 好像跟大盘涨跌没关系了",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#255",
+          "author": "进击的哈士奇",
+          "time": "2026-09-18 10:49:55",
+          "text": "亏的时候没发啊🤦",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G13007",
+          "author": "群友97",
+          "time": "2026-09-25 16:06:40",
+          "text": "你前几天一天年薪也是模拟账户？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#290",
+          "author": "进击的哈士奇",
+          "time": "2026-09-25 16:09:04",
+          "text": "是啊，我一直说了是仿真柜台",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G13679",
+          "author": "群友97",
+          "time": "2026-09-29 14:56:44",
+          "text": "@进击的哈士奇 实盘？",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#301",
+          "author": "进击的哈士奇",
+          "time": "2026-09-29 14:56:55",
+          "text": "实盘",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G31765",
+          "author": "群友45",
+          "time": "2026-11-16 13:17:38",
+          "text": "哈总，上次是交易胜率是61%+，请问年化盈利率有多少？您的模型 @进击的哈士奇",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1204",
+          "author": "进击的哈士奇",
+          "time": "2026-11-16 13:18:46",
+          "text": "今年低很多，去年同类策略是 76-110%",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1205",
+          "author": "进击的哈士奇",
+          "time": "2026-11-16 13:19:12",
+          "text": "行业平均",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G34653",
+          "author": "群友119",
+          "time": "2026-11-24 16:22:27",
+          "text": "啥时候开始实盘的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1388",
+          "author": "进击的哈士奇",
+          "time": "2026-11-24 16:22:45",
+          "text": "23 年实盘的",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G38402",
+          "author": "群友204",
+          "time": "2026-12-09 10:15:34",
+          "text": "@进击的哈士奇 哈总策略是21年开始实盘的吗",
+          "quote_ref": null,
+          "mentions_target": true
+        },
+        {
+          "ref": "#1644",
+          "author": "进击的哈士奇",
+          "time": "2026-12-09 10:16:09",
+          "text": "23",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "topic": "验证与边界",
+      "title": "可检查哪些具体交易？",
+      "contains_direct_reply": false,
+      "interpretation": "新华文轩、海南橡胶、时代万恒和大晟文化都有本人叙述的买入或持仓时间。可回查当时哪些假设会错误排除这些股票。样本经过选择，未见成交单，不能用它们估收益。",
+      "messages": [
+        {
+          "ref": "#488",
+          "author": "进击的哈士奇",
+          "time": "2026-10-14 11:53:02",
+          "text": "早上买了 140 万的新华文轩[Lol]吃麻了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#553",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 11:08:13",
+          "text": "昨天入的海南橡胶，今天炸板全清仓了",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#554",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 11:09:23",
+          "text": "涨停就卖，不贪",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "G21031",
+          "author": "群友249",
+          "time": "2026-10-16 11:12:29",
+          "text": "哈总买入第二天不涨停就卖出了啊？",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#556",
+          "author": "进击的哈士奇",
+          "time": "2026-10-16 11:13:04",
+          "text": "有退出规则，不是开盘就卖",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#796",
+          "author": "进击的哈士奇",
+          "time": "2026-10-21 18:18:47",
+          "text": "我昨天买的时代万恒，冲高以后今天跟着宁德的财报一路跌停",
+          "quote_ref": null,
+          "mentions_target": false
+        },
+        {
+          "ref": "#1024",
+          "author": "进击的哈士奇",
+          "time": "2026-11-10 15:23:40",
+          "text": "大晟文化是 6 号早上建仓，昨天加仓，今天清的",
+          "quote_ref": null,
+          "mentions_target": false
+        }
+      ]
+    }
+  ]
+}

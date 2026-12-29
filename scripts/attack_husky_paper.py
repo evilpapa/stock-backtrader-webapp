@@ -1,4 +1,4 @@
-"""Daily milesone-1 paper trading. Market data only, with immutable auction decisions."""
+"""Daily milestone-1 paper trading. Market data only, with immutable auction decisions."""
 
 import argparse
 import json

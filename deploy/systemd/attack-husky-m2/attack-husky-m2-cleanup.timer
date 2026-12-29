@@ -1,0 +1,10 @@
+[Unit]
+Description=Attack Husky milestone-2 simulation cleanup schedule
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 14:55:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

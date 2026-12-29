@@ -1,0 +1,14 @@
+[Unit]
+Description=Attack Husky milestone-2 simulation reconcile
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data1/stock-backtrader-webapp
+EnvironmentFile=-/data1/stock-backtrader-webapp/.env
+Environment=TZ=Asia/Shanghai PYTHONUNBUFFERED=1 PYTHONPATH=/data1/stock-backtrader-webapp
+Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/attack_husky_milestone_2
+Environment=OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+ExecStart=/usr/bin/uv run --no-sync python -m scripts.attack_husky_daily reconcile --variant milestone-2 --capital 1000000
+TimeoutStartSec=5min

@@ -1,5 +1,5 @@
 [Unit]
-Description=交易日北京时间 08:35 运行 Attack Husky milesone-1 盘前准备
+Description=交易日北京时间 08:35 运行 Attack Husky milestone-1 盘前准备
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 08:35:00 Asia/Shanghai

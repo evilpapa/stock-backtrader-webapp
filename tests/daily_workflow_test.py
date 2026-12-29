@@ -119,7 +119,7 @@ def test_parse_daily_log_and_slot_matching_and_redaction(tmp_path: Path):
     assert artifacts["账户快照"] is True
     assert artifacts["目标权重"] is False
 
-    husky = {s.spec.step_id: s for s in by_id["attack_husky_milesone_1"].steps}
+    husky = {s.spec.step_id: s for s in by_id["attack_husky_milestone_1"].steps}
     assert husky["husky:prepare"].status == "completed"
     assert husky["husky:auction"].status == "completed"
     assert husky["husky:auction"].matched_run is not None
@@ -141,7 +141,7 @@ def test_parse_daily_log_and_slot_matching_and_redaction(tmp_path: Path):
     assert "/data3/stock_data" not in all_outcomes
 
     assert workflow_for_strategy("small_cap_v5_blend50") is not None
-    assert workflow_for_strategy("attack_husky_milesone_1") is not None
+    assert workflow_for_strategy("attack_husky_milestone_1") is not None
     assert workflow_for_strategy("sector_rotation_dual") is not None
     assert workflow_for_strategy("unknown_strategy") is None
     assert available_workflow_dates(logs_root=tmp_path / "logs", today=date(2026, 12, 25)) == [date(2026, 12, 25)]
@@ -180,11 +180,55 @@ def test_daily_workflow_streamlit_page_renders_and_filters(tmp_path: Path):
     assert at.header[0].value == "策略每日执行流程"
     subheaders = [item.value for item in at.subheader]
     assert "小市值 V5 双引擎 (V5_Blend50_QE)" in subheaders
-    assert "进击的哈士奇 (milesone-1)" in subheaders
+    assert "进击的哈士奇 (milestone-1)" in subheaders
     assert "共享行情数据采集与归档" in subheaders
+
+    # 验证流程看板内渲染为纵向时间线（左侧时间、中轴圆点、右侧详情卡片），且零缩进无多余换行
+    timeline_blocks = [item.value for item in at.markdown if 'class="stpl-timeline"' in item.value]
+    assert len(timeline_blocks) == 4
+    small_cap_tl = timeline_blocks[0]
+    assert "\n" not in small_cap_tl
+    assert '<div class="stpl-tl-time"><div class="stpl-tl-clock">08:30</div><div class="stpl-tl-subtime">实 08:30:01</div></div>' in small_cap_tl
+    assert '<div class="stpl-tl-axis"><span class="stpl-tl-dot stpl-tl-dot-completed"></span></div>' in small_cap_tl
+    assert '<span class="stpl-tl-card-title">盘前同步与信号生成</span>' in small_cap_tl
+    assert '<div class="stpl-tl-card stpl-tl-card-warning">' in small_cap_tl
+    assert '<div class="stpl-tl-clock">14:50</div><div class="stpl-tl-subtime">截止 14:51</div>' in small_cap_tl
+    husky_tl = timeline_blocks[1]
+    assert 'planned=5' in husky_tl
+    assert "99021736" not in husky_tl
 
     # 切换分类过滤为「策略执行」，仅展示两个策略执行卡片
     at.segmented_control(key="daily_workflow_category").set_value("策略执行").run()
     assert not at.exception
     filtered_headers = [item.value for item in at.subheader]
-    assert filtered_headers == ["小市值 V5 双引擎 (V5_Blend50_QE)", "进击的哈士奇 (milesone-1)"]
+    assert filtered_headers == ["小市值 V5 双引擎 (V5_Blend50_QE)", "进击的哈士奇 (milestone-1)"]
+    filtered_timelines = [item.value for item in at.markdown if 'class="stpl-timeline"' in item.value]
+    assert len(filtered_timelines) == 2
+
+
+def test_strategy_workflow_section_renders_vertical_timeline(tmp_path: Path):
+    _write_sample_repo(tmp_path)
+    fixed_now = datetime(2026, 12, 25, 14, 0, 0, tzinfo=SHANGHAI)
+
+    def _run_embedded(repo_root_str: str, now_iso: str):
+        from datetime import datetime
+        from pathlib import Path
+        from src.frames.daily_workflow import render_strategy_workflow_section
+
+        assert render_strategy_workflow_section(
+            "small_cap_v5_blend50",
+            repo_root=Path(repo_root_str),
+            now=datetime.fromisoformat(now_iso),
+            systemd_reader=None,
+        )
+
+    at = AppTest.from_function(
+        _run_embedded,
+        kwargs={"repo_root_str": str(tmp_path), "now_iso": fixed_now.isoformat()},
+    ).run()
+    assert not at.exception
+    timelines = [item.value for item in at.markdown if 'class="stpl-timeline"' in item.value]
+    assert len(timelines) == 1
+    assert 'class="stpl-tl-time"' in timelines[0]
+    assert 'class="stpl-tl-axis"' in timelines[0]
+    assert 'class="stpl-tl-card stpl-tl-card-completed"' in timelines[0]

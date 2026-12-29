@@ -6,7 +6,9 @@ Callbacks enqueue normalized events; polling repairs missed pub/sub messages.
 from __future__ import annotations
 
 import inspect
+import logging
 import math
+import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -18,6 +20,8 @@ from src.broker_contracts import BrokerEvent, OrderDisabled, OrderRequest
 from src.datahub.account_assets import AccountAssets, AssetPoint, Holding, holding_symbol
 from src.datahub.clock_sync import ClockGuard, guard_enabled, resync_local_clock
 from src.datahub.ticker import TickerMapper
+
+logger = logging.getLogger(__name__)
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 STATUSES = {48: "submitted", 49: "submitted", 50: "submitted", 51: "cancel_pending",
@@ -95,6 +99,38 @@ class QmtTradingProvider:
         self.account = SimpleNamespace(account_id=configured, account_type="STOCK")
         self.callback = None
         self.started = False
+        self._notified_position_anomalies: set[tuple[str, int, int]] = set()
+
+    def _report_position_anomalies(self, anomalies: list[dict[str, object]]) -> None:
+        fresh = []
+        for item in anomalies:
+            sig = (str(item["symbol"]), int(item["raw_quantity"]), int(item["raw_sellable"]))
+            if sig not in self._notified_position_anomalies:
+                self._notified_position_anomalies.add(sig)
+                fresh.append(item)
+        if not fresh:
+            return
+        details = ", ".join(
+            f"{item['symbol']}({item['name'] or '未知'}) volume={item['raw_quantity']} "
+            f"can_use={item['raw_sellable']} -> 已修正为 {item['corrected_quantity']}/{item['corrected_sellable']}"
+            for item in fresh
+        )
+        message = f"账户 {self.account_id} 检测到券商负持仓异常（已自动修正为 0，未阻断策略执行）：{details}"
+        logger.warning("%s", message)
+        try:
+            subprocess.run(
+                [
+                    "busctl", "--user", "--timeout=3s", "--", "call",
+                    "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+                    "QMT 持仓异常", "0", "dialog-warning",
+                    f"QMT 负持仓异常 · {self.account_id}", details,
+                    "0", "1", "urgency", "y", "2", "-1",
+                ],
+                check=True, capture_output=True, text=True, timeout=4,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning("QMT 负持仓桌面通知发送失败（不影响策略继续运行）：%s", exc)
 
     def _ping(self):
         return self.trader.client.call("ping")
@@ -278,23 +314,49 @@ class QmtTradingProvider:
         if not math.isfinite(cash) or not math.isfinite(frozen) or cash < 0 or frozen < 0:
             raise ValueError("invalid account cash")
         normalized_positions = []
+        position_anomalies = []
         for p in positions:
-            quantity, sellable = int(field(p, "volume")), int(field(p, "can_use_volume"))
-            if str(field(p, "account_id")) != self.account_id or not 0 <= sellable <= quantity:
+            if str(field(p, "account_id")) != self.account_id:
                 raise ValueError("invalid broker position")
+            raw_quantity, raw_sellable = int(field(p, "volume")), int(field(p, "can_use_volume"))
+            symbol = TickerMapper.normalize(field(p, "stock_code"))
+            name = str(field(p, "stock_name", "") or "")
+            market_value = optional_float(field(p, "market_value"))
+            if raw_quantity < 0 or raw_sellable < 0:
+                quantity = max(raw_quantity, 0)
+                sellable = min(max(raw_sellable, 0), quantity)
+                if quantity == 0 and market_value is not None and market_value < 0:
+                    market_value = 0.0
+                position_anomalies.append({
+                    "symbol": symbol,
+                    "name": name,
+                    "raw_quantity": raw_quantity,
+                    "raw_sellable": raw_sellable,
+                    "corrected_quantity": quantity,
+                    "corrected_sellable": sellable,
+                })
+            else:
+                quantity, sellable = raw_quantity, raw_sellable
+                if not 0 <= sellable <= quantity:
+                    raise ValueError("invalid broker position")
             normalized_positions.append({
-                "symbol": TickerMapper.normalize(field(p, "stock_code")),
-                "name": str(field(p, "stock_name", "") or ""),
+                "symbol": symbol,
+                "name": name,
                 "quantity": quantity,
                 "sellable": sellable,
                 "cost_price": optional_float(field(p, "cost_price", field(p, "avg_price"))),
                 "price": optional_float(field(p, "price")),
-                "market_value": optional_float(field(p, "market_value")),
+                "market_value": market_value,
             })
-        return {"account_id": self.account_id, "cash": cash, "frozen_cash": frozen,
-                "positions": normalized_positions,
-                "orders": [{"status": STATUSES.get(int(field(o, "order_status", 255)), "unknown"),
-                            "event": self.normalize("order", o)} for o in orders]}
+        if position_anomalies:
+            self._report_position_anomalies(position_anomalies)
+        result = {"account_id": self.account_id, "cash": cash, "frozen_cash": frozen,
+                  "positions": normalized_positions,
+                  "orders": [{"status": STATUSES.get(int(field(o, "order_status", 255)), "unknown"),
+                              "event": self.normalize("order", o)} for o in orders]}
+        if position_anomalies:
+            result["position_anomalies"] = position_anomalies
+        return result
 
     def read_test_assets(self) -> AccountAssets:
         account_id = self.account_id
@@ -310,28 +372,50 @@ class QmtTradingProvider:
             raise RuntimeError("QMT 测试盘账户资产或持仓响应不完整")
 
         holdings = []
+        position_anomalies = []
         for position in positions:
             if str(field(position, "account_id")) != account_id:
                 raise ValueError("QMT 持仓账户与测试盘配置不一致")
-            quantity = _optional_decimal(field(position, "volume"))
-            if quantity is None:
+            raw_quantity = _optional_decimal(field(position, "volume"))
+            if raw_quantity is None:
                 raise ValueError("QMT 持仓数量无效")
+            raw_sellable = _optional_decimal(field(position, "can_use_volume"))
+            symbol = holding_symbol(field(position, "stock_code"))
+            name = field(position, "stock_name", "") or ""
             cost = _optional_decimal(_first_field(position, "cost_price", "avg_price"))
             value = _optional_decimal(field(position, "market_value"))
+            quantity = raw_quantity
+            sellable = raw_sellable
+            if raw_quantity < 0 or (raw_sellable is not None and raw_sellable < 0):
+                quantity = max(raw_quantity, Decimal(0))
+                if raw_sellable is not None:
+                    sellable = min(max(raw_sellable, Decimal(0)), quantity)
+                if quantity == 0 and value is not None and value < 0:
+                    value = Decimal(0)
+                position_anomalies.append({
+                    "symbol": symbol,
+                    "name": name,
+                    "raw_quantity": int(raw_quantity),
+                    "raw_sellable": int(raw_sellable) if raw_sellable is not None else 0,
+                    "corrected_quantity": int(quantity),
+                    "corrected_sellable": int(sellable) if sellable is not None else 0,
+                })
             invested = cost * quantity if cost is not None else None
             profit = value - invested if invested is not None and invested != 0 and value is not None else None
             return_rate = profit / invested if profit is not None and invested is not None and invested > 0 else None
             holdings.append(Holding(
-                symbol=holding_symbol(field(position, "stock_code")),
-                name=field(position, "stock_name", "") or "",
+                symbol=symbol,
+                name=name,
                 quantity=quantity,
-                sellable=_optional_decimal(field(position, "can_use_volume")),
+                sellable=sellable,
                 price=_optional_decimal(field(position, "price")),
                 cost_price=cost,
                 market_value=value,
                 profit=profit,
                 return_rate=return_rate,
             ))
+        if position_anomalies:
+            self._report_position_anomalies(position_anomalies)
         now = datetime.now(SHANGHAI)
         return AccountAssets(
             source="test",

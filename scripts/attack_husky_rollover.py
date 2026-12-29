@@ -1,4 +1,4 @@
-"""Roll the frozen milesone-1 policy to the 2027 paper year, without modifying the research archive."""
+"""Roll the frozen milestone-1 policy to the 2027 paper year, without modifying the research archive."""
 
 import argparse
 import hashlib

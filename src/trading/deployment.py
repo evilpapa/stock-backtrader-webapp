@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 Environment = Literal["sim", "live"]
 SMALL = "small_cap_v5_blend50"
-HUSKY = "attack_husky_milesone_1"
+HUSKY = "attack_husky_milestone_1"
 ORDER_STAGES = {SMALL: {"execute", "resume", "cleanup"}, HUSKY: {"auction", "sell", "cleanup"}}
 
 

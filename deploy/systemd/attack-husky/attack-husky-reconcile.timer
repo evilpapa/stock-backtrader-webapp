@@ -1,5 +1,5 @@
 [Unit]
-Description=Attack Husky (milesone-1) QMT 模拟账号北京时间工作日 15:15 对账，16:05 刷新
+Description=Attack Husky (milestone-1) QMT 模拟账号北京时间工作日 15:15 对账，16:05 刷新
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 15:15:00 Asia/Shanghai

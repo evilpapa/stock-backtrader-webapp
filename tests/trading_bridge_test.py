@@ -409,7 +409,7 @@ def test_stage_context(runner, manifest, tmp_path, wires, monkeypatch, instance,
         assert args.state_dir == paths.state and args.ledger == paths.ledger
         assert args.strategy == item.strategy_id and args.account == "fake-sim"
         if daily is attack_husky_daily:
-            assert args.variant == "milesone-1"
+            assert args.variant == "milestone-1"
         if args.command == "prepare":
             targets(paths.state)
             return 0, "ok"

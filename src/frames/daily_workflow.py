@@ -92,41 +92,103 @@ def _fmt_size(size_bytes: int | None) -> str:
     return f"{size_bytes / (1024 * 1024):.1f} MB"
 
 
-def _step_card_detail(step_view: StepExecutionView) -> str:
+def _timeline_subtime(step_view: StepExecutionView) -> str:
+    run = step_view.matched_run
+    if run is not None and run.started_at is not None:
+        return f"实 {_fmt_clock(run.started_at)}"
+    if step_view.spec.cutoff_time:
+        return f"截止 {step_view.spec.cutoff_time}"
+    if step_view.status == "manual":
+        return step_view.spec.schedule_rule
+    return ""
+
+
+def _timeline_meta_html(step_view: StepExecutionView) -> str:
     run = step_view.matched_run
     if run is not None:
         start_text = _fmt_clock(run.started_at)
         end_text = _fmt_clock(run.finished_at)
         elapsed_text = _fmt_elapsed(run.elapsed_seconds)
         time_line = f"{start_text} → {end_text}（{elapsed_text}）" if run.finished_at else f"开始于 {start_text}"
-        return f"{time_line}  \n{run.outcome}"
+        parts = [
+            f'<span class="stpl-tl-card-runtime">{html.escape(time_line)}</span>',
+            f'<span class="stpl-tl-card-outcome">{html.escape(run.outcome)}</span>',
+        ]
+        return "".join(parts)
     if step_view.status == "pending":
         next_hint = step_view.unit_status.next_trigger if step_view.unit_status else step_view.spec.scheduled_time
-        return f"计划 {step_view.spec.scheduled_time}（截止 {step_view.spec.cutoff_time or '—'}）  \n下次：{next_hint}"
+        plan_text = f"计划 {step_view.spec.scheduled_time}（截止 {step_view.spec.cutoff_time or '—'}）· 超时 {step_view.spec.timeout_label}"
+        return (
+            f'<span class="stpl-tl-card-muted">{html.escape(plan_text)}</span>'
+            f'<span class="stpl-tl-card-outcome">下次触发：{html.escape(next_hint)}</span>'
+        )
+    if step_view.status == "running":
+        running_text = f"服务运行中 · 计划 {step_view.spec.scheduled_time} · 超时 {step_view.spec.timeout_label}"
+        return f'<span class="stpl-tl-card-runtime">{html.escape(running_text)}</span>'
     if step_view.status == "manual":
-        return f"{step_view.spec.schedule_rule} · {step_view.spec.scheduled_time} 后  \n{step_view.spec.summary}"
-    return f"计划 {step_view.spec.scheduled_time} · 当日无执行记录"
+        manual_text = (
+            f"{step_view.spec.schedule_rule} · {step_view.spec.scheduled_time} 后"
+            f"（截止 {step_view.spec.cutoff_time or '—'}）· {step_view.spec.timeout_label}"
+        )
+        return f'<span class="stpl-tl-card-muted">{html.escape(manual_text)}</span>'
+    missed_text = f"计划 {step_view.spec.scheduled_time}（截止 {step_view.spec.cutoff_time or '—'}）· 当日无执行记录"
+    return f'<span class="stpl-tl-card-muted">{html.escape(missed_text)}</span>'
 
 
-def _render_step_cards(steps: Sequence[StepExecutionView], *, key_prefix: str) -> None:
-    per_row = min(4, max(1, len(steps)))
-    for offset in range(0, len(steps), per_row):
-        row_items = steps[offset : offset + per_row]
-        columns = st.columns(len(row_items))
-        for column, item in zip(columns, row_items):
-            status_label, _ = STATUS_META[item.status]
-            status_tone = STATUS_TONE[item.status]
-            perm_badge = ("可下单", "amber") if item.spec.enable_orders else ("只读", "neutral")
-            step_key = f"stpl_step_{key_prefix}_{_safe_key(item.spec.step_id)}"
-            with column, st.container(border=True, key=step_key):
-                st.markdown(
-                    f'<div class="stpl-ui-eyebrow"><span>{html.escape(item.spec.scheduled_time or "手动")}</span>'
-                    f'{badges_html([(status_label, status_tone), perm_badge])}</div>'
-                    f'<div style="color:#0f172a;font-size:1.0rem;font-weight:700;margin:2px 0 4px 0;">'
-                    f"{html.escape(item.spec.title)}</div>",
-                    unsafe_allow_html=True,
-                )
-                st.caption(_step_card_detail(item))
+def _build_step_timeline_html(steps: Sequence[StepExecutionView]) -> str:
+    """将策略各执行阶段渲染为零缩进纵向时间线 HTML（左侧时间，右侧详情卡片）。"""
+    items_html: list[str] = []
+    for item in steps:
+        status_key = item.status if item.status in STATUS_META else "missed"
+        status_label, _ = STATUS_META[status_key]
+        status_tone = STATUS_TONE[status_key]
+        perm_badge = ("可下单", "amber") if item.spec.enable_orders else ("只读", "neutral")
+        badges: list[tuple[str, str]] = [(status_label, status_tone), perm_badge]
+        if item.run_count > 1:
+            badges.append((f"执行 {item.run_count} 次", "neutral"))
+
+        clock_text = item.spec.scheduled_time or "手动"
+        subtime_text = _timeline_subtime(item)
+        subtime_html = f'<div class="stpl-tl-subtime">{html.escape(subtime_text)}</div>' if subtime_text else ""
+
+        highlights_html = ""
+        if item.matched_run is not None and item.matched_run.highlights:
+            snippets = "".join(
+                f'<div class="stpl-tl-card-highlight">{html.escape(text)}</div>'
+                for text in item.matched_run.highlights[:3]
+            )
+            highlights_html = f'<div class="stpl-tl-card-highlights">{snippets}</div>'
+
+        items_html.append(
+            f'<div class="stpl-tl-item stpl-tl-item-{status_key}">'
+            f'<div class="stpl-tl-time">'
+            f'<div class="stpl-tl-clock">{html.escape(clock_text)}</div>'
+            f"{subtime_html}"
+            f"</div>"
+            f'<div class="stpl-tl-axis"><span class="stpl-tl-dot stpl-tl-dot-{status_key}"></span></div>'
+            f'<div class="stpl-tl-card-wrap">'
+            f'<div class="stpl-tl-card stpl-tl-card-{status_key}">'
+            f'<div class="stpl-tl-card-head">'
+            f'<div class="stpl-tl-card-title-group">'
+            f'<span class="stpl-tl-card-title">{html.escape(item.spec.title)}</span>'
+            f'<span class="stpl-tl-card-stage">{html.escape(item.spec.stage)}</span>'
+            f"</div>"
+            f"{badges_html(badges)}"
+            f"</div>"
+            f'<div class="stpl-tl-card-summary">{html.escape(item.spec.summary)}</div>'
+            f'<div class="stpl-tl-card-meta">{_timeline_meta_html(item)}</div>'
+            f"{highlights_html}"
+            f"</div>"
+            f"</div>"
+            f"</div>"
+        )
+    return f'<div class="stpl-timeline">{"".join(items_html)}</div>'
+
+
+def _render_step_timeline(steps: Sequence[StepExecutionView]) -> None:
+    if not steps:
+        return
+    st.markdown(_build_step_timeline_html(steps), unsafe_allow_html=True)
 
 
 def _steps_table_rows(steps: Sequence[StepExecutionView]) -> list[dict[str, str]]:
@@ -203,7 +265,7 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
             done_ratio = done_count / len(auto_steps)
             st.progress(done_ratio)
 
-        _render_step_cards(view.steps, key_prefix=f"{key_prefix}_{_safe_key(spec.workflow_id)}")
+        _render_step_timeline(view.steps)
 
         if view.artifacts:
             chips_html = "".join(

@@ -72,7 +72,7 @@ def case(tmp_path, monkeypatch, model):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(model)
     meta = dict(build="v1", project_commit="1"*40, adapter_commit="2"*40, parser_commit="3"*40,
-                ledger_schema=release.LEDGER_SCHEMA, risk_version=1, model_year=2026, variant="milesone-1")
+                ledger_schema=release.LEDGER_SCHEMA, risk_version=1, model_year=2026, variant="milestone-1")
     write(program / "release.json", meta)
     snap = dict(source="mock", version="s1", trade_date=DAY, signal_date=SIGNAL,
                 cutoff=SIGNAL+"T15:00:00+08:00", available_at=DAY+"T08:00:00+08:00",

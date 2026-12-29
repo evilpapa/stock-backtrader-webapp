@@ -33,7 +33,7 @@
     "skipped_late": 5,
     "mode": "emergency_stop",
     "balances": {
-      "attack_husky_milesone_1": {
+      "attack_husky_milestone_1": {
         "filled": 5,
         "positions": 5,
         "cash": 517456.794329,
@@ -55,7 +55,7 @@
       }
     },
     "cash": 1022386.157929,
-    "reference": "958006eb73175c56812bec159ce2dd7e5e077a2221853941c38d472c91b78245"
+    "reference": "a3592e65afd6f9ea107876cbb0e7e1d575def0ccfe40c558e45dc2ba45d6e1b2"
   },
   "alerts": [
     {

@@ -229,15 +229,15 @@ WORKFLOW_SPECS: tuple[WorkflowSpec, ...] = (
         ),
     ),
     WorkflowSpec(
-        workflow_id="attack_husky_milesone_1",
-        title="进击的哈士奇 (milesone-1)",
+        workflow_id="attack_husky_milestone_1",
+        title="进击的哈士奇 (milestone-1)",
         category="策略执行",
         cadence="每个交易日（新开仓截止 2026-12-31）",
         description="盘前校验 17 个冻结模型与候选池，集合竞价 09:24:57 评分并限时申报买单，盘中按涨停锁仓/炸板即卖状态机分批卖出，盘尾核验并盘后双轮对账。",
         log_subdir="attack_husky",
         log_prefix="attack_husky",
-        state_subdir="data/trading/attack_husky_milesone_1",
-        strategy_ids=("attack_husky_milesone_1", "attack_husky_k5_ens20_pos345", "attack_husky"),
+        state_subdir="data/trading/attack_husky_milestone_1",
+        strategy_ids=("attack_husky_milestone_1", "attack_husky_k5_ens20_pos345", "attack_husky"),
         steps=(
             WorkflowStepSpec(
                 step_id="husky:prepare",

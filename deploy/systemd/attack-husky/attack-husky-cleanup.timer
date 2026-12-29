@@ -1,5 +1,5 @@
 [Unit]
-Description=交易日北京时间 14:53 运行 Attack Husky milesone-1 盘尾核验
+Description=交易日北京时间 14:53 运行 Attack Husky milestone-1 盘尾核验
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 14:53:00 Asia/Shanghai

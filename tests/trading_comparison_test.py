@@ -92,7 +92,7 @@ def test_signal_membership_is_not_zero_and_signal_change_is_distinct():
     ("model_sha256", "e" * 64), ("parameters_sha256", "f" * 64), ("data_sha256", "a" * 64),
     ("data_cutoff", "2026-12-23T08:11:00+08:00"), ("trade_date", "2026-12-24"),
     ("previous_trade_date", "2026-12-21"), ("release", "different"), ("instance_id", "sim-small"),
-    ("strategy_id", "attack_husky_milesone_1"),
+    ("strategy_id", "attack_husky_milestone_1"),
 ])
 def test_refuse_unmatched_pair(key, value):
     with pytest.raises(ValueError):

@@ -43,7 +43,7 @@ class Program(_Metadata):
     ledger_schema: Digest
     risk_version: int = Field(gt=0)
     model_year: Literal[2026]
-    variant: Literal["milesone-1"]
+    variant: Literal["milestone-1"]
 
 
 class Snapshot(_Metadata):

@@ -1,4 +1,4 @@
-"""Incremental milesone-1 paper account. No broker, market connection or order submission."""
+"""Incremental milestone-1 paper account. No broker, market connection or order submission."""
 
 import hashlib
 import json
@@ -12,7 +12,7 @@ import pandas as pd
 from scripts.attack_husky.r23_batch import RATE, schedule
 from scripts.attack_husky_execution import Lot, PortfolioState, order_size, simulate
 from scripts.attack_husky.r17_exit import sell_features
-from scripts.attack_husky_milesone_1 import VERSION, select_orders
+from scripts.attack_husky_milestone_1 import VERSION, select_orders
 from scripts.attack_husky_panel import KEY
 from src.datahub.duckdb_frames import file_sha256
 from src.utils import attack_husky_live as live
@@ -25,7 +25,7 @@ def check_models():
     paths = live.verify_frozen_models()
     manifest = "".join(f"{key}:{file_sha256(Path(path))}\n" for key, path in sorted(paths.items()))
     if hashlib.sha256(manifest.encode()).hexdigest() != MODEL_SHA:
-        raise ValueError("milesone-1 model bundle changed")
+        raise ValueError("milestone-1 model bundle changed")
 
 
 def shortlist(premarket, frozen, path, models):

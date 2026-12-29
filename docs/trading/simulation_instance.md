@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | stable + auto | prepare | 首次登记实例、初始化独立钱包，复用原盘前流程。共享日频基础数据和冻结模型目录，交易计划写在实例目录 |
 | stable + auto，Small Cap | execute、resume | 仅使用当日目标。首次执行窗口 600 秒。续跑窗口 300 秒，必须存在当日调仓批次，沿用原目标股数和委托身份 |
-| stable + auto，Attack Husky | auction、sell | 固定 milesone-1，竞价仅买，卖出阶段仅卖。保留原 2026 模型年份和 2026-12-31 新开仓截止日期，未开放跨年自动延期 |
+| stable + auto，Attack Husky | auction、sell | 固定 milestone-1，竞价仅买，卖出阶段仅卖。保留原 2026 模型年份和 2026-12-31 新开仓截止日期，未开放跨年自动延期 |
 | stable + auto | cleanup、reconcile | 清理仅撤本策略未决单，小市值 180 秒、Husky 120 秒。对账同步回报并写本地净值，桥接只读 |
 | auto | status、holdings、plan | 从已登记钱包读取状态。持仓查询额外列出账户持仓与策略外持仓。计划只输出预览 |
 | observe | status、holdings | 通过只读桥接查看物理账户现金和持仓，不打开策略账本 |

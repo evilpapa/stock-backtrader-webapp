@@ -225,7 +225,7 @@ def _daily(item, profile, stage, day, layout, bridge, enable_orders, start_guard
     else:
         from scripts import attack_husky_daily as daily
 
-        argv.extend(["--variant", "milesone-1"])
+        argv.extend(["--variant", "milestone-1"])
     if enable_orders:
         argv.append("--enable-orders")
     if stage == "cleanup":

@@ -1,4 +1,4 @@
-# 进击的哈士奇 · milesone-1
+# 进击的哈士奇 · milestone-1
 
 2026-12-19 冻结研究版，来源为代码 7a5d0df 的 R23–25 selected。沿用用户指定的版本号。后续实验统一和这个版本配对比较。
 
@@ -12,7 +12,7 @@
 
 **年化 87.25%，收盘最大回撤 −24.03%，夏普 2.36，已平仓胜率 48.29%。** 基准资金 100 万元，2021-01-04 至 2026-11-30 连续复投 1,431 个交易日，按每年 242 日计。期末权益 4,081.99 万元，含 102.43 万元余仓。同期中证 500 累计 +3.23%，日收益回归年化 Alpha 64.88%（无风险利率取零），日均超额 0.264%。
 
-![milesone-1 净值、回撤与压力回放](milesone-1.png)
+![milestone-1 净值、回撤与压力回放](milestone-1.png)
 
 | 连续复投 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 至 11 月 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -65,7 +65,7 @@ agy 复核版本取舍，pi 复核账本、归档及执行边界。两者均建�
 
 ## 每日模拟盘
 
-五个用户级 systemd 服务统一调用 `python -m scripts.attack_husky_paper`，行情经 DataHub 读取，各阶段运行日志按北京日期追加记录在 `logs/attack_husky/YYYY-MM-DD.log`。模拟账户以 100 万元现金、空仓起步，独立目录为 `data/trading/attack_husky_milesone_1/`。R22 的资金和持仓保留在原账本。该入口只支持以下五个阶段，没有账户、发单或撤单参数。
+五个用户级 systemd 服务统一调用 `python -m scripts.attack_husky_paper`，行情经 DataHub 读取，各阶段运行日志按北京日期追加记录在 `logs/attack_husky/YYYY-MM-DD.log`。模拟账户以 100 万元现金、空仓起步，独立目录为 `data/trading/attack_husky_milestone_1/`。R22 的资金和持仓保留在原账本。该入口只支持以下五个阶段，没有账户、发单或撤单参数。
 
 | 北京时间 | 阶段 | 数据与处理 |
 | --- | --- | --- |
@@ -89,15 +89,15 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 uv run python -m scripts.a
 
 ## 使用与复核
 
-在「进击的哈士奇」回测页选择 **milesone-1**。可查看年度收益、压力表、资金曲线、回撤归因、逐夜损益和余仓清算。页面中的 pay20 指本版买入方案，完整策略以 release.json 为准。
+在「进击的哈士奇」回测页选择 **milestone-1**。可查看年度收益、压力表、资金曲线、回撤归因、逐夜损益和余仓清算。页面中的 pay20 指本版买入方案，完整策略以 release.json 为准。
 
 仓库根目录复跑，第二条用于快速核对已生成文件。
 
 ~~~bash
-uv run python -m scripts.attack_husky_milesone_1
-(cd data/attack_husky/milesone-1 && sha256sum --quiet --check sha256.txt)
+uv run python -m scripts.attack_husky_milestone_1
+(cd data/attack_husky/milestone-1 && sha256sum --quiet --check sha256.txt)
 ~~~
 
 - 本次环境为 Python 3.12.16、pandas 2.3.3、NumPy 2.4.6、DuckDB 2.0.1、LightGBM 4.6.0。脚本从本机已打分的 deep/pool、r22/sell_signals、volume/exits 和 hot、minute、path、exit、deep、r22、r23 分钟缓存及中证 500 序列起算。复跑范围是候选到订单和资金账。全量重训及数据准备参见各轮报告。
-- 归档位于 data/attack_husky/milesone-1/。comparison.csv 为 11 个情景。合并压力同时提前 3 秒、增加买入冲击 10 bp、卖出滑点调至 30 bp、竞价容量调至 5%，年化 30.38%、回撤 −31.07%。pay20/ 下有各情景资金账和主情景逐笔明细。nights.csv、drawdowns.csv、runoff.csv 分别为逐夜、最大回撤和期末清算。
+- 归档位于 data/attack_husky/milestone-1/。comparison.csv 为 11 个情景。合并压力同时提前 3 秒、增加买入冲击 10 bp、卖出滑点调至 30 bp、竞价容量调至 5%，年化 30.38%、回撤 −31.07%。pay20/ 下有各情景资金账和主情景逐笔明细。nights.csv、drawdowns.csv、runoff.csv 分别为逐夜、最大回撤和期末清算。
 - 两次复跑一致，14 份核心 CSV 与 R23 原文件逐字节一致。新归档先在临时目录核对再整体发布，已有归档发生差异时终止复跑。升级使用新目录，原版继续作为对照。字节校验对依赖版本及 CSV 浮点序列化敏感。

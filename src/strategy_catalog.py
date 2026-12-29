@@ -110,8 +110,8 @@ STRATEGY_CATALOG = {
             "targets",
         ),
         StrategyDefinition(
-            "attack_husky_milesone_1", "进击的哈士奇(milesone-1)",
-            "Attack Husky milesone-1 实跑版：集合竞价全推流式采集与 09:24:57 限时买单，叠加盘中因果涨停锁仓与分批卖出。",
+            "attack_husky_milestone_1", "进击的哈士奇(milestone-1)",
+            "Attack Husky milestone-1 实跑版：集合竞价全推流式采集与 09:24:57 限时买单，叠加盘中因果涨停锁仓与分批卖出。",
             "targets",
         ),
         StrategyDefinition(

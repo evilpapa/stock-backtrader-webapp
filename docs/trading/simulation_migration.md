@@ -2,7 +2,7 @@
 
 [实施计划](live_sim_plan.md) · [D08 实例入口](simulation_instance.md) · [迁移命令](../../scripts/trading_migrate.py) · [账本核验](../../src/trading/ledger_migration.py)
 
-本工具只处理同一模拟账户下的 Small Cap V5 和 Attack Husky milesone-1。两者必须在清单中登记为 stable + auto。候选和正式实例不参与。工具不启动服务，不连接 QMT、Valkey、行情或券商，不修改源文件。
+本工具只处理同一模拟账户下的 Small Cap V5 和 Attack Husky milestone-1。两者必须在清单中登记为 stable + auto。候选和正式实例不参与。工具不启动服务，不连接 QMT、Valkey、行情或券商，不修改源文件。
 
 **本次只做合成数据演练。** 切换现有账户前还需完成 D10。届时先停止旧调度，确认没有在途进程、未决委托或未入账成交。工具只检查本地记录，没有查询柜台，也无法阻止旧定时器在迁移后重启。
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | `<source>/portfolios.sqlite` 和配套 WAL | `<root>/sim/<account_alias>/portfolios.sqlite`，两个钱包共用 |
 | `<source>/small_cap_v05_blend50/` 或 `<source>/small_cap_v5_blend50/` | 账户目录下的 `instances/<小市值实例>/`，两者同时存在时拒绝自动选择 |
-| `<source>/attack_husky_milesone_1/` | 账户目录下的 `instances/<Husky 实例>/`，不把 R22 当作同一版本 |
+| `<source>/attack_husky_milestone_1/` | 账户目录下的 `instances/<Husky 实例>/`，不把 R22 当作同一版本 |
 | `<logs>/small_cap/` 和 `<logs>/attack_husky/` | 对应实例目录下的 `logs/`，缺失目录在 missing_log_dirs 中报告 |
 | 两个策略目录中的 `.lock` | 迁移期间尝试独占已有锁，目标创建全新的空锁。源锁文件不存在时不补写 |
 | 清单和私有配置 | 生成 D08 使用的 bindings.json，权限 0600，保存账户标识和绑定信息，排除 Valkey 用户名和密码 |

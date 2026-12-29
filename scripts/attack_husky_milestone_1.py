@@ -19,7 +19,7 @@ from scripts.attack_husky.r11_retention_review import verify
 from scripts.attack_husky.r05_sell import market
 from src.datahub.duckdb_frames import file_sha256, read_frame
 
-VERSION = "milesone-1"
+VERSION = "milestone-1"
 DEST = CACHE / VERSION
 YEARS = range(2021, 2027)
 # SHA-256 of the sorted sha256sum lines for the 14 original R23 selected files.

@@ -374,20 +374,20 @@ def test_paired_comparison_calendar_gaps_dirty_prev_contiguous_gate_and_pinned_s
     # Base has NaN/unreconciled NAV on 2027-01-07 -> BOTH 01-07 and 01-08 (dirty prev) are excluded (NO -2020 bp artifact!).
     pd.DataFrame(
         [
-            {"trade_date": "2026-12-31", "account_id": "99021736", "strategy_id": live.MILESONE_STRATEGY_ID,
+            {"trade_date": "2026-12-31", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
              "equity": 1_200_000.0, "cash": 1_200_000.0, "nav": 1.20, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2026-12-31T16:05:00+08:00"},
-            {"trade_date": "2027-01-04", "account_id": "99021736", "strategy_id": live.MILESONE_STRATEGY_ID,
+            {"trade_date": "2027-01-04", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
              "equity": 1_212_000.0, "cash": 600_000.0, "nav": 1.212, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-04T16:05:00+08:00"},
             # Both legs miss 2027-01-05!
-            {"trade_date": "2027-01-06", "account_id": "99021736", "strategy_id": live.MILESONE_STRATEGY_ID,
+            {"trade_date": "2027-01-06", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
              "equity": 1_236_361.2, "cash": 600_000.0, "nav": 1.212 * 1.0201, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-06T16:05:00+08:00"},
-            {"trade_date": "2027-01-07", "account_id": "99021736", "strategy_id": live.MILESONE_STRATEGY_ID,
+            {"trade_date": "2027-01-07", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
              "equity": np.nan, "cash": 600_000.0, "nav": np.nan, "unresolved_count": 1, "reconciliation_ok": False,
              "missed_auction": False, "updated_at": "2027-01-07T16:05:00+08:00"},
-            {"trade_date": "2027-01-08", "account_id": "99021736", "strategy_id": live.MILESONE_STRATEGY_ID,
+            {"trade_date": "2027-01-08", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
              "equity": 1_240_000.0, "cash": 600_000.0, "nav": 1.24, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-08T16:05:00+08:00"},
         ]
@@ -474,7 +474,7 @@ def test_paired_comparison_calendar_gaps_dirty_prev_contiguous_gate_and_pinned_s
         {
             "trade_date": pd.bdate_range("2027-01-04", periods=70).strftime("%Y-%m-%d").tolist(),
             "account_id": "99021736",
-            "strategy_id": live.MILESONE_STRATEGY_ID,
+            "strategy_id": live.MILESTONE_STRATEGY_ID,
             "equity": 900_000.0,
             "cash": 900_000.0,
             "nav": 0.9,
@@ -530,12 +530,12 @@ def test_daily_routing_abs_path_post_lock_error_guard_and_paper_lock_release(tmp
     assert daily._resolve_shadow_state_dir(live.PAPER_STATE_DIR.resolve()) == live.SHADOW_V2_VOL50_STATE_DIR
     assert paper._shadow_root(live.PAPER_STATE_DIR.resolve()) == live.SHADOW_V2_VOL50_STATE_DIR
 
-    args = daily.parse_args(["auction", "--variant", "milesone-1"])
-    assert args.strategy == live.MILESONE_STRATEGY_ID
+    args = daily.parse_args(["auction", "--variant", "milestone-1"])
+    assert args.strategy == live.MILESTONE_STRATEGY_ID
     assert args.state_dir == live.PAPER_STATE_DIR
     assert args.max_buy_date == "2027-12-30"
-    assert daily._milesone_buy_blocked_reason(args, "2026-12-31") is not None
-    assert daily._milesone_buy_blocked_reason(args, "2027-12-31") is not None
+    assert daily._milestone_buy_blocked_reason(args, "2026-12-31") is not None
+    assert daily._milestone_buy_blocked_reason(args, "2027-12-31") is not None
 
     # Pre-queued hook MUST NOT run when _run_daily exits non-zero, AND JSON null auction_frozen.json must NOT crash reconcile
     hook_called = []
@@ -545,7 +545,7 @@ def test_daily_routing_abs_path_post_lock_error_guard_and_paper_lock_release(tmp
     (fake_state / "runs" / "20270104").mkdir(parents=True)
     (fake_state / "runs" / "20270104" / "auction_frozen.json").write_text("null", encoding="utf-8")
     test_args = daily.parse_args(
-        ["reconcile", "--variant", "milesone-1", "--state-dir", str(fake_state), "--skip-calendar-check"]
+        ["reconcile", "--variant", "milestone-1", "--state-dir", str(fake_state), "--skip-calendar-check"]
     )
     monkeypatch.setattr(
         daily,
@@ -598,7 +598,7 @@ def test_daily_routing_abs_path_post_lock_error_guard_and_paper_lock_release(tmp
             return datetime(2027, 1, 5, 9, 26, 0, tzinfo=tz)
 
     monkeypatch.setattr(daily, "datetime", _FakeDatetime)
-    monkeypatch.setattr(daily, "_milesone_buy_blocked_reason", lambda *a, **kw: None)
+    monkeypatch.setattr(daily, "_milestone_buy_blocked_reason", lambda *a, **kw: None)
     monkeypatch.setattr(daily, "_load_daily_models", lambda *a, **kw: {"volume": object()})
     monkeypatch.setattr(daily, "load_prev_nav", lambda *a, **kw: 1_000_000.0)
     monkeypatch.setattr(daily, "_preload_auction_exchange_controls", lambda *a, **kw: (False, {}, {}))
@@ -641,11 +641,11 @@ def test_daily_routing_abs_path_post_lock_error_guard_and_paper_lock_release(tmp
 
     monkeypatch.setattr(daily, "WholeQuoteAuctionStream", _FakeStream)
     monkeypatch.setattr(daily, "StreamingAuctionCollector", _FakeCollector)
-    monkeypatch.setattr(daily, "score_milesone_1_candidates", lambda *a, **kw: (pd.DataFrame(), pd.DataFrame()))
+    monkeypatch.setattr(daily, "score_milestone_1_candidates", lambda *a, **kw: (pd.DataFrame(), pd.DataFrame()))
     monkeypatch.setattr(daily, "plan_auction_buy_orders", lambda *a, **kw: [])
 
     miss_args = daily.parse_args(
-        ["auction", "--variant", "milesone-1", "--state-dir", str(fake_state), "--enable-orders"]
+        ["auction", "--variant", "milestone-1", "--state-dir", str(fake_state), "--enable-orders"]
     )
     miss_args._post_lock_hooks = []
     fake_ledger = Mock(
@@ -808,7 +808,7 @@ def test_both_small_cap_and_attack_husky_profit_tabs_render_non_empty_cleanly(tm
     assert not at_sc.exception
     assert len(at_sc.metric) == 4  # Proves non-empty Small Cap path actually rendered!
 
-    # Attack Husky profit tab: default milesone-1 + switch to v2_vol50_shadow
+    # Attack Husky profit tab: default milestone-1 + switch to v2_vol50_shadow
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
     dates = ["2027-01-04", "2027-01-05"]

@@ -39,7 +39,7 @@ max_loss_yuan = 50000
 max_drawdown = 0.1
 
 [instances.sim-husky]
-strategy_id = "attack_husky_milesone_1"
+strategy_id = "attack_husky_milestone_1"
 release = "husky-m1-example"
 capital_yuan = 1000000
 max_order_yuan = 40000

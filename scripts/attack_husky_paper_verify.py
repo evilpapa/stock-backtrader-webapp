@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from scripts.attack_husky_milesone_1 import (
+from scripts.attack_husky_milestone_1 import (
     AUDIT_DIR,
     DEST,
     YEARS,

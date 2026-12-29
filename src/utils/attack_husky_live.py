@@ -62,9 +62,11 @@ from src.utils.small_cap_live import (
 STRATEGY_ID = "attack_husky_k5_ens20_pos345"
 VARIANT_NAME = "K5_ens20_pos345"
 DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
-PAPER_VERSION = "milesone-1"
-MILESONE_STRATEGY_ID = "attack_husky_milesone_1"
-PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESONE_STRATEGY_ID
+PAPER_VERSION = "milestone-1"
+MILESTONE_STRATEGY_ID = "attack_husky_milestone_1"
+MILESTONE_2_STRATEGY_ID = "attack_husky_milestone_2"
+MILESTONE_2_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESTONE_2_STRATEGY_ID
+PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESTONE_STRATEGY_ID
 SHADOW_V2_VOL50_VERSION = "v2_vol50_shadow"
 SHADOW_V2_VOL50_STRATEGY_ID = "attack_husky_v2_vol50_shadow"
 SHADOW_V2_VOL50_STATE_DIR = DEFAULT_STATE_DIR.parent / SHADOW_V2_VOL50_STRATEGY_ID
@@ -1019,7 +1021,7 @@ def score_k5_ens20_pos345_candidates(
 	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
 
 
-def score_milesone_1_candidates(
+def score_milestone_1_candidates(
 	premarket: pd.DataFrame,
 	frozen: pd.DataFrame,
 	path_df: pd.DataFrame,
@@ -1031,7 +1033,7 @@ def score_milesone_1_candidates(
 	deep_padding: float = 0.020,
 	precomputed_early: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-	"""执行 milesone-1（pay20）实时打分：确认深低开按 payoff 替补、全主池 +1.5% 限价、逆波动配权。"""
+	"""执行 milestone-1（pay20）实时打分：确认深低开按 payoff 替补、全主池 +1.5% 限价、逆波动配权。"""
 	shortlist = score_auction_shortlist(premarket, frozen, path_df, models, precomputed_early=precomputed_early)
 	if shortlist.empty:
 		return pd.DataFrame(), shortlist
@@ -1069,7 +1071,7 @@ def apply_v2_vol50_weights(
 	*,
 	tilt: float = SHADOW_V2_VOL50_TILT,
 ) -> pd.DataFrame:
-	"""保留 milesone-1 名单与限价，用主池涨停概率相对排名对逆波动权重做 ±tilt 倾斜。
+	"""保留 milestone-1 名单与限价，用主池涨停概率相对排名对逆波动权重做 ±tilt 倾斜。
 
 	严格失败关闭：主池缺失 hit_prob、存在重复键或概率越界 [0, 1] 时抛 ValueError，不回退等权或 V1。
 	"""
@@ -1138,10 +1140,10 @@ def score_v2_vol50_candidates(
 	deep_padding: float = 0.020,
 	precomputed_early: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-	"""执行 V2_vol50 影子打分：复用 milesone-1 名单与限价，用主池涨停概率排名倾斜逆波动权重。"""
+	"""执行 V2_vol50 影子打分：复用 milestone-1 名单与限价，用主池涨停概率排名倾斜逆波动权重。"""
 	if "hit" not in models:
 		raise KeyError("缺少 V2_vol50 涨停概率模型: hit")
-	picks, shortlist = score_milesone_1_candidates(
+	picks, shortlist = score_milestone_1_candidates(
 		premarket,
 		frozen,
 		path_df,
@@ -1169,7 +1171,7 @@ def release_fee_batched_target(
 	commission_rate: float = 0.0000854,
 	min_commission: float = 5.0,
 ) -> np.ndarray:
-	"""按 milesone-1 最低佣金门槛（5 元 / 万 0.854 ≈ 58,548 元）合并累计卖出目标，严格因果。"""
+	"""按 milestone-1 最低佣金门槛（5 元 / 万 0.854 ≈ 58,548 元）合并累计卖出目标，严格因果。"""
 	target = np.asarray(target_path, dtype=np.int64)
 	if len(target) == 0 or qty <= 0:
 		return target.copy()
@@ -1207,16 +1209,16 @@ class PlannedBuyOrder:
 	t0_meta: dict[str, Any]
 
 
-def auction_buy_client_id(trade_date: str, position: int, symbol: str) -> str:
+def auction_buy_client_id(trade_date: str, position: int, symbol: str, *, prefix: str = "ah") -> str:
 	day_tag = iso_day(trade_date).replace("-", "")
 	code6 = TickerMapper.normalize(symbol).split(".")[0]
-	return f"ah{day_tag}b{position}{code6}"
+	return f"{prefix}{day_tag}b{position}{code6}"
 
 
-def sell_slice_client_id(trade_date: str, slice_idx: int, symbol: str) -> str:
+def sell_slice_client_id(trade_date: str, slice_idx: int, symbol: str, *, prefix: str = "ah") -> str:
 	day_tag = iso_day(trade_date).replace("-", "")
 	code6 = TickerMapper.normalize(symbol).split(".")[0]
-	return f"ah{day_tag}s{slice_idx:02d}{code6}"
+	return f"{prefix}{day_tag}s{slice_idx:02d}{code6}"
 
 
 def plan_auction_buy_orders(
@@ -1226,6 +1228,7 @@ def plan_auction_buy_orders(
 	prev_nav: float,
 	available_cash: float,
 	fee_fn: Callable[[float], float],
+	prefix: str = "ah",
 ) -> list[PlannedBuyOrder]:
 	"""按半仓上限 min(prev_nav / 2, available_cash) 与逆波动比例计算每票整手买单。"""
 	if picks.empty or prev_nav <= 0 or available_cash <= 0:
@@ -1262,13 +1265,13 @@ def plan_auction_buy_orders(
 			"limit_price": limit_price,
 			"t0_gap": float(getattr(row, "gap", np.nan)),
 			"t0_vol": float(getattr(row, "volatility", np.nan)),
-			"t0_payoff": float(getattr(row, "payoff", np.nan)),
-			"t0_loss": float(getattr(row, "loss", np.nan)),
+			"t0_payoff": float(getattr(row, "sell_payoff", getattr(row, "payoff", np.nan))),
+			"t0_loss": float(getattr(row, "sell_loss", getattr(row, "loss", np.nan))),
 			"t0_log_matched": float(getattr(row, "t0_log_matched", np.nan)),
 		}
 		planned.append(
 			PlannedBuyOrder(
-				client_id=auction_buy_client_id(trade_date, int(row.position), symbol),
+				client_id=auction_buy_client_id(trade_date, int(row.position), symbol, prefix=prefix),
 				symbol=symbol,
 				position=int(row.position),
 				is_deep=bool(getattr(row, "is_deep", False)),
@@ -1834,7 +1837,7 @@ def load_attack_husky_daily_profit(
 	rows["status"] = "已对账"
 	rows.loc[rows["unresolved_count"].ne(0), "status"] = "委托未决"
 	rows.loc[~rows["reconciliation_ok"].eq(True), "status"] = "对账异常"
-	if paper and "missed_auction" in rows:
+	if (paper or target_strategy == MILESTONE_2_STRATEGY_ID) and "missed_auction" in rows:
 		rows.loc[rows["missed_auction"].eq(True), "status"] = "未冻结竞价"
 	history = rows[["trade_date", "period", "profit", "return_pct", "total_profit", "equity", "nav", "status"]]
 	if "updated_at" in rows:
@@ -2049,12 +2052,14 @@ __all__ = [
 	"save_auction_outputs",
 	"save_lots_state",
 	"score_k5_ens20_pos345_candidates",
-	"score_milesone_1_candidates",
+	"score_milestone_1_candidates",
 	"score_v2_vol50_candidates",
 	"apply_v2_vol50_weights",
 	"score_auction_shortlist",
 	"release_fee_batched_target",
-	"MILESONE_STRATEGY_ID",
+	"MILESTONE_STRATEGY_ID",
+	"MILESTONE_2_STRATEGY_ID",
+	"MILESTONE_2_STATE_DIR",
 	"PAPER_STATE_DIR",
 	"PAPER_VERSION",
 	"SHADOW_V2_VOL50_VERSION",

@@ -1,10 +1,10 @@
-"""Regression checks for the frozen milesone-1 release boundary."""
+"""Regression checks for the frozen milestone-1 release boundary."""
 
 import hashlib
 
 import pytest
 
-from scripts import attack_husky_milesone_1 as release
+from scripts import attack_husky_milestone_1 as release
 
 
 def test_replay_rejects_ledger_drift(tmp_path, monkeypatch):

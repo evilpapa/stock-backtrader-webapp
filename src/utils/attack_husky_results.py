@@ -21,22 +21,98 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"key": "overview",
 		"version": "跨版本",
 		"preferred": (
+			"milestone-2 (joint)",
+			"R44-45 联合方案 (joint)",
+			"R42-43 组合方案 (joint)",
+			"R36-37 容量换票 (r37)",
 			"R23-25 锁定方案 (selected)",
 			"R26-28 严格修复 (repair)",
 			"R22 分层限价 (K5_ens20_pos345)",
 			"R17-21 纯卖出模型基准 (K5_ml_exit)",
 		),
 		"benchmarks": ("R22 原卖法 (E0_base_take)", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND26_RESULTS.md",
+		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
 		"description": "沪深 A 股集合竞价反抽，100 万元连续复投，242 日复利年化。各轮成本与成交假设不同，请在同一轮内比较。历史区间已用于多轮研究。",
 	},
-	"milesone-1": {
-		"key": "milesone-1",
-		"version": "milesone-1",
+	"milestone-2": {
+		"key": "milestone-2",
+		"version": "milestone-2",
+		"preferred": ("joint", "mixed", "capital5m", "early", "pressure"),
+		"benchmarks": (BENCHMARK_NAME,),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
+		"description": "R42 按竞价承接与流动性配权，R45 按可用预算复核第五席，R44 在次日低开修复失败时提前卖出。主情景以 100 万元起步，假设两市均可在 09:24:57 决策。历史数据已多次参与选参。",
+	},
+	"R44-45 快卖否决": {
+		"key": "r44",
+		"version": "R44–R45",
+		"preferred": ("joint", "r45", "r44", "r42"),
+		"benchmarks": ("r42", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
+		"description": "以 R42 为核心基准，检验 R44 次日低开修复快卖（failed）与 R45 第五席预算否决（margin25）及两者联合方案（joint），同步 57 秒口径下完成 milestone-2 冻结。",
+	},
+	"R42-43 承接流动性": {
+		"key": "r42",
+		"version": "R42–R43",
+		"preferred": ("joint", "r42", "r43", "r37"),
+		"benchmarks": ("r37", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND42_RESULTS.md",
+		"description": "在 R37 基准上检验 R42 竞价承接与流动性配权及 R43 第五席机会成本否决，R42 成为独立增量最大的核心模块。",
+	},
+	"R40-41 弱市切换": {
+		"key": "r40",
+		"version": "R40–R41",
+		"preferred": ("r37", "r40", "r41"),
+		"benchmarks": ("r37", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND40_RESULTS.md",
+		"description": "检验 R40 弱市减仓与 R41 竞价时点切换，比较收益和回撤。",
+	},
+	"R38-39 多点校准": {
+		"key": "r38",
+		"version": "R38–R39",
+		"preferred": ("r37", "r39", "r38"),
+		"benchmarks": ("r37", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND38_RESULTS.md",
+		"description": "检验 R38 多时点换票与 R39 深低开报价校准。R39 在沪 57 深 54 时差情景占优，同步 57 秒仍以 R37 领先。",
+	},
+	"R36-37 容量换票": {
+		"key": "r36",
+		"version": "R36–R37",
+		"preferred": ("r37", "r36"),
+		"benchmarks": (BENCHMARK_NAME,),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND36_RESULTS.md",
+		"description": "检验 R36 深低开跳价与 R37 按成交容量换票。",
+	},
+	"R34-35 延迟替补": {
+		"key": "r34",
+		"version": "R34–R35",
+		"preferred": ("deep_wide", "raw18", "base"),
+		"benchmarks": ("base", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND34_RESULTS.md",
+		"description": "检验 R34 竞价末包延迟路由与 R35 第五席替换（raw18）；R35 收窄回撤但提前决策与近期重置落后，维持 milestone-1。",
+	},
+	"R32-33 深池扩池": {
+		"key": "r32",
+		"version": "R32–R33",
+		"preferred": ("deep_wide", "all_dynamic", "base"),
+		"benchmarks": ("base", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND32_RESULTS.md",
+		"description": "检验 R32 深低开限价放宽与 R33 触板回落扩池。",
+	},
+	"R29-31 触板修复": {
+		"key": "r29",
+		"version": "R29–R31",
+		"preferred": ("history", "base"),
+		"benchmarks": ("base", BENCHMARK_NAME),
+		"rerun_hint": "docs/strategies/attack_husky/ROUND29_RESULTS.md",
+		"description": "检验盘中触板回落、竞价修复重排及多时点行情时差。",
+	},
+	"milestone-1": {
+		"key": "milestone-1",
+		"version": "milestone-1",
 		"preferred": ("pay20",),
 		"benchmarks": (BENCHMARK_NAME,),
-		"rerun_hint": "uv run python -m scripts.attack_husky_milesone_1",
-		"description": "冻结 R23–25 的 selected 组合。主池前五，深低开确认候选最多替换一只。每日最多半仓，按逆波动配权，每个卖出分片独立计费。历史已用于多轮研究。每日模拟盘使用 milesone-1 独立账本。",
+		"rerun_hint": "uv run python -m scripts.attack_husky_milestone_1",
+		"description": "冻结 R23–25 的 selected 组合。主池前五，深低开确认候选最多替换一只。每日最多半仓，按逆波动配权，每个卖出分片独立计费。历史已用于多轮研究。每日模拟盘使用 milestone-1 独立账本。",
 	},
 	"R26-28 动态修复": {
 		"key": "r26",
@@ -226,22 +302,100 @@ _R26_MILESTONES = (
 	("defensive", "分层限价", "pos345 分层限价 + 盘中提前卖出（全段最低回撤）"),
 )
 
+_R29_SPECS = (
+	("history", "触板与回落重排候选（全段 57s，主池前 20 重排）"),
+	("base", "milestone-1 同口径对照基准"),
+)
+
+_R32_SPECS = (
+	("deep_wide", "R32 深低开限价放宽候选"),
+	("all_dynamic", "R33 叠加触板回落扩池候选"),
+	("base", "milestone-1 同口径对照基准"),
+)
+
+_R34_SPECS = (
+	("deep_wide", "R32 深低开限价放宽对照"),
+	("raw18", "R35 第五席替换候选（raw18）"),
+	("base", "milestone-1 / R34 基准对照"),
+)
+
+_R36_SPECS = (
+	("r37", "R37 按成交容量换票候选"),
+	("r36", "R36 深低开跳价候选"),
+)
+
+_R38_SPECS = (
+	("r37", "R37 同步 57s 研究基准"),
+	("r39", "R39 深低开报价校准（沪 57 深 54 占优）"),
+	("r38", "R38 多时点换票"),
+)
+
+_R40_SPECS = (
+	("r37", "R37 同步 57s 研究基准"),
+	("r40", "R40 弱市减仓候选"),
+	("r41", "R41 竞价时点切换候选"),
+)
+
+_R42_SPECS = (
+	("joint", "R42+R43 组合候选（承接流动性 + 第五席机会成本否决）"),
+	("r42", "R42 竞价承接与流动性配权（核心增量模块）"),
+	("r43", "R43 第五席机会成本否决"),
+	("r37", "R37 上轮研究基准"),
+)
+
+_R44_SPECS = (
+	("joint", "R42+R44+R45 联合方案（milestone-2 来源）"),
+	("r45", "R45 第五席预算否决（margin25）"),
+	("r44", "R44 次日低开修复快卖（failed）"),
+	("r42", "R42 承接与流动性基准"),
+)
+
+_MILESTONE_2_SCENARIOS = (
+	("joint", "full", INITIAL_CAPITAL, "milestone-2 主情景：R42+R44+R45 联合方案（100 万元，双市 57s 同步）"),
+	("mixed", "mixed", INITIAL_CAPITAL, "沪 57s / 深 54s 行情时差情景（100 万元）"),
+	("capital5m", "capital5m", 5_000_000.0, "初始资金 500 万元容量压力情景"),
+	("early", "early", INITIAL_CAPITAL, "双市提前 3 秒（54s）情景（100 万元）"),
+	("pressure", "pressure", INITIAL_CAPITAL, "联合成本与冲击压力情景（100 万元）"),
+)
+
+_STAGED_MILESTONES = (
+	("r29", "R29-31 触板修复 (history)", "R29-31", "full_57", "scenario", "variant", "history", "盘中触板回落与竞价修复重排"),
+	("r32", "R32-33 深池放宽 (deep_wide)", "R32-33", "base", "scenario", "name", "deep_wide", "放宽原版深低开限价报价"),
+	("r34", "R34-35 第五席替换 (raw18)", "R34-35", "full", "stage", "mode", "raw18", "第五席替换候选（低回撤）"),
+	("r36", "R36-37 容量换票 (r37)", "R36-37", "full", "stage", "mode", "r37", "按成交容量换票（同步 57s 研究基准）"),
+	("r38", "R38-39 报价校准 (r39)", "R38-39", "full", "stage", "mode", "r39", "深低开报价校准（时差情景改善）"),
+	("r40", "R40-41 弱市减仓 (r40)", "R40-41", "full", "stage", "mode", "r40", "弱市减仓风控对照"),
+	("r42", "R42-43 组合方案 (joint)", "R42-43", "full", "stage", "mode", "joint", "R42 承接流动性 + R43 第五席机会成本否决"),
+	("r44", "R44-45 联合方案 (joint)", "R44-45", "full", "stage", "arm", "joint", "R42 + R44 低开修复快卖 + R45 预算否决"),
+	("milestone-2", "milestone-2 (joint)", "milestone-2", "full", "stage", "arm", "joint", "首选发布版：冻结 R42+R44+R45 联合方案（100 万元，双市 57s）"),
+)
+
 _SCENARIO_LABELS = {
 	"base": "正常基准 (base)",
 	"main": "正常基准 (main)",
 	"take": "正常基准 (take)",
+	"full": "全段主情景 (57s)",
+	"full_57": "全段 57s (full_57)",
+	"full_54": "全段 54s (full_54)",
 	"early": "提前 3 秒 (54s)",
 	"earlier": "提前 3 秒 (54s)",
+	"mixed": "沪57/深54时差 (mixed)",
+	"pressure": "联合成本压力 (pressure)",
 	"impact10": "买入冲击 +10bp",
 	"cost30": "卖出滑点 30bp",
 	"cap05": "竞价容量 5%",
 	"combined": "四项联合压力",
+	"combined_54": "54s 联合压力",
 	"take_stress": "四项联合压力",
 	"capital5m": "初始资金 500 万",
 	"residual": "余单延迟撤销",
 	"trim": "去最高 1% 盈利重放",
 	"take_trim": "去最高 1% 盈利重放",
 	"undisclosed": "去全部披露日重放",
+	"recent": "2026 近期重置 (219日)",
+	"recent_57": "2026 近期 57s (219日)",
+	"recent_54": "2026 近期 54s (219日)",
+	"recent_48": "2026 近期 48s (219日)",
 	"2026": "2026 独立 100 万",
 	"undisclosed_2026": "2026 去披露日独立 100 万",
 	"2026dec": "2026-12 留出 (12日)",
@@ -273,7 +427,7 @@ def _nav_returns(nav: pd.Series, initial_nav: float = 1.0) -> pd.Series:
 	return values / shifted - 1.0
 
 
-def _read_ledger_nav(path: Path) -> tuple[pd.Series, pd.Series | None, pd.DataFrame]:
+def _read_ledger_nav(path: Path, initial_capital: float = INITIAL_CAPITAL) -> tuple[pd.Series, pd.Series | None, pd.DataFrame]:
 	frame = _read_csv(path)
 	if frame.empty or "date" not in frame or "nav" not in frame:
 		raise ValueError(f"{path} 缺少 date 或 nav 列")
@@ -283,7 +437,7 @@ def _read_ledger_nav(path: Path) -> tuple[pd.Series, pd.Series | None, pd.DataFr
 	raw_nav = pd.to_numeric(frame["nav"], errors="coerce")
 	if raw_nav.isna().any() or (raw_nav <= 0).any():
 		raise ValueError(f"{path} 存在非正或缺失净值")
-	norm_nav = pd.Series(raw_nav.to_numpy(dtype=float) / INITIAL_CAPITAL, index=dates)
+	norm_nav = pd.Series(raw_nav.to_numpy(dtype=float) / initial_capital, index=dates)
 	bench = None
 	if "benchmark" in frame:
 		raw_bench = pd.to_numeric(frame["benchmark"], errors="coerce")
@@ -319,6 +473,11 @@ def _match_stat_row(frame: pd.DataFrame, matcher: tuple[str, Any]) -> dict[str, 
 			& (frame["variant"].astype(str) == str(v))
 			& (frame["scenario"].astype(str) == str(s))
 		]
+	elif kind == "cols" and set(target) <= set(frame):
+		mask = pd.Series(True, index=frame.index)
+		for col, val in target.items():
+			mask &= frame[col].astype(str) == str(val)
+		matched = frame.loc[mask]
 	else:
 		return {}
 	return matched.iloc[0].to_dict() if not matched.empty else {}
@@ -459,7 +618,7 @@ def _format_stress_table(frame: pd.DataFrame) -> pd.DataFrame:
 	if frame.empty:
 		return frame
 	out = frame.copy()
-	for col in ("scenario", "case"):
+	for col in ("scenario", "case", "stage"):
 		if col in out:
 			out[col] = out[col].astype(str).map(lambda x: _SCENARIO_LABELS.get(x, x))
 	return out
@@ -491,6 +650,13 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 				f"R26-28 {label} ({variant})", "R26-28", f"{folder}/base_nav.csv", f"{folder}/trades.csv",
 				"r26/comparison.csv", ("name_scenario", (variant, "base")), desc,
 			))
+	for folder, label, stage_ver, main_stage, stage_col, arm_col, arm_val, desc in _STAGED_MILESTONES:
+		if (root / folder / "comparison.csv").is_file():
+			milestones.append((
+				label, stage_ver, f"{folder}/{main_stage}/{arm_val}/nav.csv",
+				f"{folder}/{main_stage}/{arm_val}/trades.csv",
+				f"{folder}/comparison.csv", ("cols", {stage_col: main_stage, arm_col: arm_val}), desc,
+			))
 	for name, stage, nav_rel, trade_rel, stat_rel, matcher, desc in milestones:
 		nav_path = root / nav_rel
 		if not nav_path.is_file():
@@ -506,13 +672,21 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 			sub = stat_df.copy()
 			if matcher[0] == "name_scenario" and "name" in sub:
 				sub = sub.loc[sub["name"].astype(str) == str(matcher[1][0])]
+			elif matcher[0] == "cols":
+				for col, val in matcher[1].items():
+					if col not in ("scenario", "case", "stage") and col in sub:
+						sub = sub.loc[sub[col].astype(str) == str(val)]
 			if "period" in sub:
 				sub = sub.loc[sub["period"].astype(str) == "continuous"]
 			if "year" in sub:
 				sub = sub.loc[sub["year"].astype(str) == "continuous"]
-			scen_col = "scenario" if "scenario" in sub else ("case" if "case" in sub else None)
+			scen_col = next((c for c in ("scenario", "case", "stage") if c in sub), None)
 			if scen_col is not None:
-				keep = {"base", "main", "take", "early", "earlier", "impact10", "cost30", "cap05", "combined", "take_stress", "capital5m", "residual", "trim", "take_trim", "undisclosed", "2026", "2026dec"}
+				keep = {
+					"base", "main", "take", "full", "full_57", "full_54", "early", "earlier", "mixed", "pressure",
+					"impact10", "cost30", "cap05", "combined", "combined_54", "take_stress", "capital5m",
+					"residual", "trim", "take_trim", "undisclosed", "recent", "recent_57", "2026", "2026dec",
+				}
 				sub = sub.loc[sub[scen_col].astype(str).isin(keep)].copy()
 				if not sub.empty:
 					sub.insert(0, "策略", name)
@@ -527,11 +701,12 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 	if not r1_stress.empty and "scenario" in r1_stress:
 		details["r1_reference"] = r1_stress.loc[r1_stress["scenario"].astype(str) == "base"].copy()
 	latest = next(
-		(folder for folder in ("r26", "r23", "r22", "r17_combine") if (root / folder / "comparison.csv").is_file()),
+		(folder for folder in ("milestone-2", "r44", "r42", "r26", "r23", "r22", "r17_combine") if (root / folder / "comparison.csv").is_file()),
 		"r17_combine",
 	)
 	details["paired"] = _read_csv(root / latest / "paired.csv")
-	details["drawdown_attr"] = _read_csv(root / latest / "drawdowns.csv")
+	dd_file = "drawdowns.csv" if (root / latest / "drawdowns.csv").is_file() else "drawdown_legs.csv"
+	details["drawdown_attr"] = _read_csv(root / latest / dd_file)
 	return _assemble_continuous_frames(
 		"跨版本",
 		entries,
@@ -542,7 +717,7 @@ def _load_overview(root: Path) -> AttackHuskyPanelFrames | None:
 			"root": str(root),
 			"initial_cash": INITIAL_CAPITAL,
 			"periods_per_year": PERIODS_PER_YEAR,
-			"note": "同时间轴连续复投里程碑横比（2021–2026-11，覆盖 R2 至 R28）；R1 为每年独立起资，单列于 R1 独立年起资明细。",
+			"note": "同时间轴连续复投里程碑横比（2021–2026-11，覆盖 R2 至 R45 与 milestone-2）；R1 为每年独立起资，单列于 R1 独立年起资明细。",
 		},
 	)
 
@@ -843,10 +1018,152 @@ def _load_r1_baseline(root: Path) -> AttackHuskyPanelFrames | None:
 	)
 
 
+def _load_staged_archive(
+	root: Path,
+	folder: str,
+	version_label: str,
+	main_stage: str,
+	stage_col: str,
+	arm_col: str,
+	specs: tuple[tuple[str, str], ...],
+	*,
+	extra_files: tuple[tuple[str, str], ...] = (),
+) -> AttackHuskyPanelFrames | None:
+	folder_root = root / folder
+	comp = _read_csv(folder_root / "comparison.csv")
+	entries = []
+	benchmark_series = None
+	for arm, desc in specs:
+		nav_path = folder_root / main_stage / arm / "nav.csv"
+		if not nav_path.is_file():
+			continue
+		nav, bench, account = _read_ledger_nav(nav_path)
+		if benchmark_series is None and bench is not None:
+			benchmark_series = bench
+		stat = _match_stat_row(comp, ("cols", {stage_col: main_stage, arm_col: arm}))
+		entries.append((arm, version_label, nav, stat, desc, account, nav_path.parent / "trades.csv"))
+
+	details: dict[str, pd.DataFrame] = {
+		"stress": _format_stress_table(comp),
+		"paired": _format_stress_table(_read_csv(folder_root / "paired.csv")),
+	}
+	for detail_key, filename in extra_files:
+		details[detail_key] = _read_csv(folder_root / filename)
+	return _assemble_continuous_frames(
+		version_label,
+		entries,
+		benchmark_series,
+		BENCHMARK_NAME,
+		details,
+		{
+			"root": str(folder_root),
+			"initial_cash": INITIAL_CAPITAL,
+			"periods_per_year": PERIODS_PER_YEAR,
+			"main_scenario": main_stage,
+		},
+	)
+
+
+def _load_milestone_2(root: Path) -> AttackHuskyPanelFrames | None:
+	import json
+
+	folder_root = root / "milestone-2"
+	comp = _read_csv(folder_root / "comparison.csv")
+	joint_comp = comp.loc[comp["arm"].astype(str) == "joint"].copy() if "arm" in comp else comp
+	entries = []
+	benchmark_series = None
+	for name, stage, cap, desc in _MILESTONE_2_SCENARIOS:
+		nav_path = folder_root / stage / "joint" / "nav.csv"
+		if not nav_path.is_file():
+			continue
+		nav, bench, account = _read_ledger_nav(nav_path, initial_capital=cap)
+		if benchmark_series is None and bench is not None:
+			benchmark_series = bench
+		stat = _match_stat_row(joint_comp, ("cols", {"stage": stage, "arm": "joint"}))
+		trade_path = nav_path.parent / "trades.csv"
+		entries.append((name, "milestone-2", nav, stat, desc, account, trade_path if trade_path.is_file() else None))
+
+	recent_df = pd.DataFrame()
+	recent_path = folder_root / "recent" / "joint" / "nav.csv"
+	if recent_path.is_file():
+		r_nav, r_bench, _ = _read_ledger_nav(recent_path, initial_capital=INITIAL_CAPITAL)
+		r_dd = drawdown_from_nav(r_nav, initial_peak=1.0)
+		recent_df = pd.DataFrame({
+			"Date": list(r_nav.index),
+			"净值": r_nav.to_numpy(dtype=float),
+			"累计收益率": r_nav.to_numpy(dtype=float) - 1.0,
+			"回撤": r_dd.to_numpy(dtype=float),
+		})
+		if r_bench is not None:
+			recent_df[BENCHMARK_NAME] = r_bench.to_numpy(dtype=float)
+
+	meta: dict[str, Any] = {
+		"root": str(folder_root),
+		"initial_cash": INITIAL_CAPITAL,
+		"periods_per_year": PERIODS_PER_YEAR,
+		"arm": "joint",
+		"main_scenario": "full",
+	}
+	release_path = folder_root / "release.json"
+	if release_path.is_file():
+		try:
+			release = json.loads(release_path.read_text(encoding="utf-8"))
+			meta["release"] = {k: v for k, v in release.items() if k != "files"}
+		except Exception:
+			pass
+
+	details: dict[str, pd.DataFrame] = {
+		"stress": _format_stress_table(joint_comp),
+		"milestone_arms": _format_stress_table(comp),
+		"paired": _format_stress_table(_read_csv(folder_root / "paired.csv")),
+		"drawdown_attr": _read_csv(folder_root / "drawdowns.csv"),
+		"recent_nav": recent_df,
+	}
+	return _assemble_continuous_frames(
+		"milestone-2",
+		entries,
+		benchmark_series,
+		BENCHMARK_NAME,
+		details,
+		meta,
+	)
+
+
 _LOADERS = {
+	"milestone-2": _load_milestone_2,
 	"overview": _load_overview,
-	"milesone-1": lambda root: _load_batch_archive(
-		root, "milesone-1", "milesone-1", (("pay20", "深低开确认替补 · 逆波动配权 · 按最低佣金门槛分批卖出"),),
+	"milestone-1": lambda root: _load_batch_archive(
+		root, "milestone-1", "milestone-1", (("pay20", "深低开确认替补 · 逆波动配权 · 按最低佣金门槛分批卖出"),),
+	),
+	"r44": lambda root: _load_staged_archive(
+		root, "r44", "R44–R45", "full", "stage", "arm", _R44_SPECS,
+		extra_files=(("drawdown_attr", "drawdowns.csv"),),
+	),
+	"r42": lambda root: _load_staged_archive(
+		root, "r42", "R42–R43", "full", "stage", "mode", _R42_SPECS,
+		extra_files=(("drawdown_attr", "drawdown_legs.csv"),),
+	),
+	"r40": lambda root: _load_staged_archive(
+		root, "r40", "R40–R41", "full", "stage", "mode", _R40_SPECS,
+	),
+	"r38": lambda root: _load_staged_archive(
+		root, "r38", "R38–R39", "full", "stage", "mode", _R38_SPECS,
+	),
+	"r36": lambda root: _load_staged_archive(
+		root, "r36", "R36–R37", "full", "stage", "mode", _R36_SPECS,
+		extra_files=(("examples", "examples.csv"),),
+	),
+	"r34": lambda root: _load_staged_archive(
+		root, "r34", "R34–R35", "full", "stage", "mode", _R34_SPECS,
+		extra_files=(("pairs", "pairs.csv"), ("examples", "examples.csv")),
+	),
+	"r32": lambda root: _load_staged_archive(
+		root, "r32", "R32–R33", "base", "scenario", "name", _R32_SPECS,
+		extra_files=(("examples", "examples.csv"),),
+	),
+	"r29": lambda root: _load_staged_archive(
+		root, "r29", "R29–R31", "full_57", "scenario", "variant", _R29_SPECS,
+		extra_files=(("development", "development.csv"), ("examples", "examples.csv")),
 	),
 	"r26": lambda root: _load_batch_archive(root, "r26", "R26–R28", _R26_SPECS),
 	"r23": lambda root: _load_batch_archive(root, "r23", "R23–R25", _R23_SPECS),

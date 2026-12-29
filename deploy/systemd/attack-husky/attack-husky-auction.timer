@@ -1,5 +1,5 @@
 [Unit]
-Description=交易日北京时间 09:19:30 启动 Attack Husky milesone-1 竞价委托冻结
+Description=交易日北京时间 09:19:30 启动 Attack Husky milestone-1 竞价委托冻结
 
 [Timer]
 OnCalendar=Mon..Fri *-*-* 09:19:30 Asia/Shanghai

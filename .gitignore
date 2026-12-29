@@ -1,13 +1,13 @@
 *.h5
 *.ipynb
 .pytest_cache/
-.vscode/
 tests/unused/*
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
-.idea/
+
 # C extensions
 *.so
 
@@ -29,11 +29,6 @@ var/
 *.egg-info/
 .installed.cfg
 *.egg
-qb/
-r/
-data/*
-*.duckdb
-*.duckdb.wal
 
 # PyInstaller
 #  Usually these files are written by a python script from a template
@@ -157,6 +152,7 @@ __marimo__
 
 # IDEs
 .idea/
+.vscode/
 
 # agents
 .claude/
@@ -169,13 +165,7 @@ __marimo__
 .opencode/
 .pi/
 .omx/
-*.log
 /.codebase-memory/
-/bigqmt_signal_trader_client_config.py
-qmt-adapter
-/claude.sh
-sync.sh
-/.stfolder/syncthing-folder-48040e.txt
 
 # AOCI agent host integration (machine-bound; do not commit)
 .mcp.json
@@ -186,8 +176,18 @@ GOAL.txt
 
 .github/
 !/docs/strategies/small_cap/
-.stfolder/
-
-run.sh
-
+!/docs/strategies/attack_husky/exports/
 .stignore
+.stfolder/
+/.stfolder/syncthing-folder-48040e.txt
+
+# Project files
+qb/
+r/
+data/*
+*.duckdb
+*.duckdb.wal
+sync.sh
+/bigqmt_signal_trader_client_config.py
+qmt-adapter
+run.sh

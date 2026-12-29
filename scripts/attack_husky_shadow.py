@@ -1,10 +1,10 @@
 """2027 V2_vol50 shadow / dual-track paper account.
 
-Strictly read-only toward broker and milesone-1:
-- Shares the exact same verified 2027 base 17-model bundle and frozen 09:24:57 auction inputs as milesone-1.
+Strictly read-only toward broker and milestone-1:
+- Shares the exact same verified 2027 base 17-model bundle and frozen 09:24:57 auction inputs as milestone-1.
 - Adds only 1 yearly rolling LightGBM binary model (`hit.txt`, 97 PATH_FEATURES) predicting closing
   limit-up probability (`close >= ceiling`), trained strictly on 2022–2026 (`date < 2027-01-01`).
-- Keeps milesone-1 picks, order, deep replacement, and +1.5% / +2.0% limits unchanged; tilts only
+- Keeps milestone-1 picks, order, deep replacement, and +1.5% / +2.0% limits unchanged; tilts only
   inverse-volatility weights by `1 + 0.50 * signal` (deep replacements stay neutral at 1.0, capped at 0.34).
 - Runs an isolated 1,000,000 CNY paper ledger starting 2027-01-04 and maintains paired daily excess
   attribution (`paired_nav_log.csv`, `paired_summary.json`) toward the 60-day contiguous review gate.
@@ -37,7 +37,7 @@ from scripts.attack_husky.r17_exit import block_bootstrap_diff
 from scripts.attack_husky.r23_batch import RATE
 from scripts.attack_husky_daily import ENTRY_MODEL_KEYS, _append_daily_nav_log, _exclusive_lock
 from scripts.attack_husky_execution import Lot, PortfolioState, order_size
-from scripts.attack_husky_milesone_1 import select_orders
+from scripts.attack_husky_milestone_1 import select_orders
 from scripts.attack_husky_panel import KEY, daily_signals, execution
 from scripts.attack_husky_paper_book import CAPITAL, close_day
 from scripts.attack_husky_year_data import MINUTES_ROOT, market_history, matching
@@ -155,7 +155,7 @@ def hit_active(shadow_root: Path, day: str) -> bool:
 
 
 def bundles_ready(base_root: Path, shadow_root: Path, day: str) -> bool:
-    """True when both milesone-1 and hit 2027 bundles exist and pass integrity checks for `day`."""
+    """True when both milestone-1 and hit 2027 bundles exist and pass integrity checks for `day`."""
     year = pd.Timestamp(day).year
     if year != YEAR or not FIRST_SESSION <= day <= LAST_SESSION:
         return False
@@ -169,7 +169,7 @@ def bundles_ready(base_root: Path, shadow_root: Path, day: str) -> bool:
 
 
 def shadow_active(base_root: Path, shadow_root: Path, day: str) -> bool:
-    """True only during 2027 buy sessions when both milesone-1 and hit 2027 bundles are verified."""
+    """True only during 2027 buy sessions when both milestone-1 and hit 2027 bundles are verified."""
     return rollover.active(Path(base_root), day) and hit_active(Path(shadow_root), day)
 
 
@@ -906,8 +906,8 @@ def _resolve_pinned_source(
         "paper": ("paper", live.PAPER_VERSION, f"{live.PAPER_VERSION}(paper)"),
         "sim": (
             live.DEFAULT_SIM_ACCOUNT_ID,
-            live.MILESONE_STRATEGY_ID,
-            f"{live.MILESONE_STRATEGY_ID}({live.DEFAULT_SIM_ACCOUNT_ID})",
+            live.MILESTONE_STRATEGY_ID,
+            f"{live.MILESTONE_STRATEGY_ID}({live.DEFAULT_SIM_ACCOUNT_ID})",
         ),
     }
     cfg_path = Path(shadow_root) / "paired_config.json"
@@ -1152,7 +1152,7 @@ def maybe_train_2027(base_root: Path, shadow_root: Path, client: Any, day: str) 
                 bundle = train_hit(sroot, broot, client, LAST_LABEL, preview=False)
             _LOGGER.info("V2_vol50 影子 2027 hit 模型就绪 | bundle=%s", bundle)
             return f"影子 2027 hit 模型已发布: {bundle}"
-    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milesone-1
+    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milestone-1
         _LOGGER.warning("V2_vol50 影子 2027 模型训练跳过/失败（不影响主盘）| day=%s err=%s", day, exc)
     return None
 
@@ -1171,7 +1171,7 @@ def maybe_prepare(base_root: Path, shadow_root: Path, day: str, previous: str, c
             settled = catch_up_shadow(sroot, broot, previous, client)
             refresh_paired_comparison(sroot, broot)
         return f"影子盘前补结 {settled} 日" if settled else "无待补结影子日"
-    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milesone-1
+    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milestone-1
         _LOGGER.warning("V2_vol50 影子盘前补结失败（不影响主盘）| day=%s err=%s", day, exc)
     return None
 
@@ -1187,7 +1187,7 @@ def maybe_freeze_auction(
     *,
     source: str = "paper",
 ) -> str | None:
-    """Safely freeze V2_vol50 shadow auction plan after main milesone-1 auction finishes."""
+    """Safely freeze V2_vol50 shadow auction plan after main milestone-1 auction finishes."""
     if day < FIRST_SESSION or day >= LAST_SESSION:
         return None
     try:
@@ -1198,7 +1198,7 @@ def maybe_freeze_auction(
             )
         _LOGGER.info("V2_vol50 影子竞价冻结 | day=%s source=%s outcome=%s", day, source, outcome)
         return outcome
-    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milesone-1
+    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milestone-1
         _LOGGER.warning("V2_vol50 影子竞价冻结失败（不影响主盘）| day=%s err=%s", day, exc)
         return None
 
@@ -1221,7 +1221,7 @@ def maybe_freeze_from_ticks(
         return maybe_freeze_auction(
             base_root, shadow_root, day, previous, premarket, frozen_inputs, path_inputs, source="paper"
         )
-    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milesone-1
+    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milestone-1
         _LOGGER.warning("V2_vol50 影子 tick 抽取/冻结失败（不影响主盘）| day=%s err=%s", day, exc)
         return None
 
@@ -1262,7 +1262,7 @@ def maybe_reconcile(
             REVIEW_MIN_DAYS,
         )
         return outcome
-    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milesone-1
+    except Exception as exc:  # noqa: BLE001 - shadow failure must never break milestone-1
         _LOGGER.warning("V2_vol50 影子对账失败（不影响主盘）| day=%s err=%s", day, exc)
         return None
 
@@ -1332,7 +1332,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--trade-date", default=None, help="目标交易日 YYYY-MM-DD（默认今日）")
     p_rec.add_argument("--base-source", choices=("paper", "sim"), default=None, help="固定主盘对照来源")
 
-    p_cmp = sub.add_parser("compare", help="刷新并输出 milesone-1 与 V2_vol50 影子双轨对照摘要")
+    p_cmp = sub.add_parser("compare", help="刷新并输出 milestone-1 与 V2_vol50 影子双轨对照摘要")
     p_cmp.add_argument("--base-source", choices=("paper", "sim"), default=None, help="固定主盘对照来源")
 
     sub.add_parser("status", help="只读查看 V2_vol50 影子模型包校验状态与累计样本进度")

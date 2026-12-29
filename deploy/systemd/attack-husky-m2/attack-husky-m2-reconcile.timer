@@ -1,0 +1,11 @@
+[Unit]
+Description=Attack Husky milestone-2 simulation reconcile schedule
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:18:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 16:08:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
