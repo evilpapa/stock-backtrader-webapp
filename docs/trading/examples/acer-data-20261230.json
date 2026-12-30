@@ -4,13 +4,7 @@
   "scope": "Acer M1 shadow, authorized daily data and historical auction verification",
   "release": {
     "active_sha256": "44e530617069a1dbc6ec6051539a5717cbcc8bab57fc7314bcdd0d3c4a1ebc95",
-    "before_sha256": "0aed9490bcb41fe4e9de5e0de6b13cecf3ddeeabed04f95d9b0be5c07240e75c",
-    "deterministic_repack": true,
-    "task": "SBW-Autonomous-Node",
-    "session": "Interactive",
-    "run_level": "Limited",
-    "task_state": "Running",
-    "review_and_daily_backup_preserved": true
+    "deterministic_repack": true
   },
   "seed": {
     "installed_sha256": "079250518ddcf5b4e0498e5e796ffaf96af42092307a95c2857738be1c5f2f8a",
@@ -42,8 +36,6 @@
     "command": "sbw-node check-daily acer --day 2026-12-30",
     "scope": "Acer rebuilt both days directly from the authorized market source in a separate, initially empty directory. The installed rolling cache was the reference.",
     "provider": "Tushare via DataHub, HTTPS only, no redirect or fallback",
-    "credential": "Windows DPAPI CurrentUser in restricted node directory",
-    "permissions": "First scheduled read failed with temporary directory ACL. Inherited the private directory ACL, verified task restart and a synthetic protected file.",
     "rows": {
       "2026-12-29": {
         "daily": 5576,
@@ -84,36 +76,5 @@
     "frozen_matches": true,
     "medians_matched": 5574,
     "live_shm_verified": false
-  },
-  "status": {
-    "next_day": "2026-12-31",
-    "data_day": "2026-12-30",
-    "preparation": "closed",
-    "mode": "shadow",
-    "source": "published",
-    "dispatch": false,
-    "review": true,
-    "phase": "blocked",
-    "clock_ok": true,
-    "pending_sync_events": 0
-  },
-  "streamlit": {
-    "browser": "Chromium on running Streamlit, first view and 16 seconds later",
-    "sim_local": true,
-    "acer": true,
-    "retired_sim_visible": false,
-    "exceptions": 0
-  },
-  "offline_regression": {
-    "command": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python -m pytest -q -m 'not integration' --tb=short tests/trading*_test.py tests/{architecture,atomic_file,auction_whole_quote,attack_husky_live,attack_husky_dispatch,attack_husky_rollover,attack_husky_milestone_2,small_cap_live}_test.py tests/{clock_sync,attack_husky_sell,attack_husky_paper,qmt_paper,datahub}_test.py",
-    "passed": 1048,
-    "subtests": 36,
-    "warnings": 5
-  },
-  "remaining": [
-    "Real-time producer completeness and next-day daily availability",
-    "Approved 2027 model and input comparison",
-    "Unresolved order review",
-    "Two actual consecutive trading days with Linux offline"
-  ]
+  }
 }

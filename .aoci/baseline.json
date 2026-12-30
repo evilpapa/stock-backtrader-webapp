@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-30T13:39:35Z",
+  "updated_at": "2026-12-30T16:58:19Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -851,15 +851,15 @@
     },
     ".agents/skills/quant-workspace-map/SKILL.md": {
       "role": "index",
-      "sha256": "a82d8356383edda0aa13609040ba08cf4897d41779e6aa65f246e8106910bc59",
-      "size": 3559,
-      "normalized_sha256": "a82d8356383edda0aa13609040ba08cf4897d41779e6aa65f246e8106910bc59"
+      "sha256": "aaaca15f574dd8c7cc9440db03cde1cfd0e8ef7bef1513c599a1f095fb3b6c48",
+      "size": 3550,
+      "normalized_sha256": "aaaca15f574dd8c7cc9440db03cde1cfd0e8ef7bef1513c599a1f095fb3b6c48"
     },
     ".agents/skills/quant-workspace-map/references/quant-projects-guide.md": {
       "role": "index",
-      "sha256": "d6be91290a28a9e9a395c59712f34abfc2bbc2689722dfa5211760a8cc27d3dc",
-      "size": 33157,
-      "normalized_sha256": "d6be91290a28a9e9a395c59712f34abfc2bbc2689722dfa5211760a8cc27d3dc"
+      "sha256": "61f49c423cd3f4a8ef052c8079de1ee8facf82607bbdf5ed7bb48a7ae7217aee",
+      "size": 32644,
+      "normalized_sha256": "61f49c423cd3f4a8ef052c8079de1ee8facf82607bbdf5ed7bb48a7ae7217aee"
     },
     ".agents/skills/rdagent-scenario-workflows/SKILL.md": {
       "role": "index",
@@ -1072,9 +1072,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "b67e314c8c2029d47b9eeea06e5d36ae8de536d64cea61ab53bec84a5387e754",
-      "size": 323273,
-      "normalized_sha256": "b67e314c8c2029d47b9eeea06e5d36ae8de536d64cea61ab53bec84a5387e754"
+      "sha256": "80a312abb25452aca87edc2cb2bb55b077854ea2f05515cee51e7c1aec9293eb",
+      "size": 321793,
+      "normalized_sha256": "80a312abb25452aca87edc2cb2bb55b077854ea2f05515cee51e7c1aec9293eb"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -2856,27 +2856,27 @@
     },
     "docs/trading/README.md": {
       "role": "index",
-      "sha256": "d0cb13667b5dbe35d646445e697ed82652096e08c9ae1155a28859969047a43f",
-      "size": 2196,
-      "normalized_sha256": "d0cb13667b5dbe35d646445e697ed82652096e08c9ae1155a28859969047a43f"
+      "sha256": "a91d31048f4282c0e926c43695e38e4e6c6a27da9973b14ee1356b58112f02e4",
+      "size": 1120,
+      "normalized_sha256": "a91d31048f4282c0e926c43695e38e4e6c6a27da9973b14ee1356b58112f02e4"
     },
     "docs/trading/arch_01.md": {
       "role": "index",
-      "sha256": "4095678da20f54bac50b75dcd44b62486941dae77534d2fa261e80fc192e6b8d",
-      "size": 16218,
-      "normalized_sha256": "4095678da20f54bac50b75dcd44b62486941dae77534d2fa261e80fc192e6b8d"
+      "sha256": "1b43fc4cd4a3241585337157ca2b1ec61cbbfffea404e416c120b715e9647ce4",
+      "size": 2637,
+      "normalized_sha256": "1b43fc4cd4a3241585337157ca2b1ec61cbbfffea404e416c120b715e9647ce4"
     },
     "docs/trading/bridge_binding.md": {
       "role": "index",
-      "sha256": "1b9b6f9b74b41dfbd1146c3726f8098364a7d09c2ab0954b546c35223c78e40e",
-      "size": 7039,
-      "normalized_sha256": "1b9b6f9b74b41dfbd1146c3726f8098364a7d09c2ab0954b546c35223c78e40e"
+      "sha256": "d024cb6291fa04aa67be765e016a582936d637ef91211793316dd2e7dc5695a3",
+      "size": 3086,
+      "normalized_sha256": "d024cb6291fa04aa67be765e016a582936d637ef91211793316dd2e7dc5695a3"
     },
     "docs/trading/daily_comparison.md": {
       "role": "index",
-      "sha256": "b0541a8d597f6d5ec14734df1f46fc2511f7993635130606bfc0a5d2fddfcef8",
-      "size": 7693,
-      "normalized_sha256": "b0541a8d597f6d5ec14734df1f46fc2511f7993635130606bfc0a5d2fddfcef8"
+      "sha256": "c8ac0d7f07496126b4bb6b3b8959212ba86a22aa8c3f6c8bc0aaa235e105401b",
+      "size": 4813,
+      "normalized_sha256": "c8ac0d7f07496126b4bb6b3b8959212ba86a22aa8c3f6c8bc0aaa235e105401b"
     },
     "docs/trading/debian13_docker.md": {
       "role": "index",
@@ -2886,21 +2886,21 @@
     },
     "docs/trading/examples/acer-20261230.json": {
       "role": "index",
-      "sha256": "20f5659a4d357859ab4b794e61d7c32bb7910411f5b36574f3879706aa7f9917",
-      "size": 4950,
-      "normalized_sha256": "20f5659a4d357859ab4b794e61d7c32bb7910411f5b36574f3879706aa7f9917"
+      "sha256": "6c1eaae508dedb8d54fe4c15fcc2c0b69eb62889e3242dce4bca37b370b56b32",
+      "size": 1948,
+      "normalized_sha256": "6c1eaae508dedb8d54fe4c15fcc2c0b69eb62889e3242dce4bca37b370b56b32"
     },
     "docs/trading/examples/acer-auction-20261231.json": {
       "role": "index",
-      "sha256": "3ccd0f44249ac8fe6ed5e1bc88132c50e5ad221e9eeb1171345a4ee7b25142fe",
-      "size": 6009,
-      "normalized_sha256": "3ccd0f44249ac8fe6ed5e1bc88132c50e5ad221e9eeb1171345a4ee7b25142fe"
+      "sha256": "5337b27415b888c771fa7c894a97c49b978b238bc8c5d65e46e708f407cb9350",
+      "size": 2543,
+      "normalized_sha256": "5337b27415b888c771fa7c894a97c49b978b238bc8c5d65e46e708f407cb9350"
     },
     "docs/trading/examples/acer-data-20261230.json": {
       "role": "index",
-      "sha256": "fd18ff6aefe096d3c38a420d753c06bf8571c24e39fed3f48ffca5af09e03e68",
-      "size": 4337,
-      "normalized_sha256": "fd18ff6aefe096d3c38a420d753c06bf8571c24e39fed3f48ffca5af09e03e68"
+      "sha256": "4036661117cd0104caae097fe34d64534b445acc26bc6d77408aece7710ed837",
+      "size": 2648,
+      "normalized_sha256": "4036661117cd0104caae097fe34d64534b445acc26bc6d77408aece7710ed837"
     },
     "docs/trading/examples/autonomous-20261230.json": {
       "role": "index",
@@ -2916,15 +2916,15 @@
     },
     "docs/trading/examples/d17/candidates.md": {
       "role": "index",
-      "sha256": "5c42e02ffbb8e3f7689048de4d81ff98e0874092d96248ecef995e48bf9343d7",
-      "size": 2686,
-      "normalized_sha256": "5c42e02ffbb8e3f7689048de4d81ff98e0874092d96248ecef995e48bf9343d7"
+      "sha256": "3af3556b5729012e7acd0bfa921951b1541f5b241dff2c13e5b464b86c01b1c3",
+      "size": 2713,
+      "normalized_sha256": "3af3556b5729012e7acd0bfa921951b1541f5b241dff2c13e5b464b86c01b1c3"
     },
     "docs/trading/examples/d17/comparison.md": {
       "role": "index",
-      "sha256": "bb1f906428d41acefa7e79049d31fb46666466beef1b3a55fde81b694d5d8b6e",
-      "size": 5535,
-      "normalized_sha256": "bb1f906428d41acefa7e79049d31fb46666466beef1b3a55fde81b694d5d8b6e"
+      "sha256": "068f8c025c099a0260d9086599183add2acedc94cee7e05e2701c4c33265901c",
+      "size": 5607,
+      "normalized_sha256": "068f8c025c099a0260d9086599183add2acedc94cee7e05e2701c4c33265901c"
     },
     "docs/trading/examples/d17/decision.json": {
       "role": "index",
@@ -3186,21 +3186,21 @@
     },
     "docs/trading/mixed_account.md": {
       "role": "index",
-      "sha256": "dda060173e46d423f81a1d74a034c4c2aae1c3b0b98a1c7d590cf8c2903852c1",
-      "size": 10311,
-      "normalized_sha256": "dda060173e46d423f81a1d74a034c4c2aae1c3b0b98a1c7d590cf8c2903852c1"
+      "sha256": "6e56bc208a63ad0c777bb5008109175289fa2e12a4f1892b520bf890ef3198f9",
+      "size": 5559,
+      "normalized_sha256": "6e56bc208a63ad0c777bb5008109175289fa2e12a4f1892b520bf890ef3198f9"
     },
     "docs/trading/open_auction_execution.md": {
       "role": "index",
-      "sha256": "02576536d0d10036e3f87060ebf2c86a885f8d136740a8434eac2ed85c6aba38",
-      "size": 8929,
-      "normalized_sha256": "02576536d0d10036e3f87060ebf2c86a885f8d136740a8434eac2ed85c6aba38"
+      "sha256": "b758ca699a706c5777cd1e816a4338d2108a4750497b1ca8638b0d686687fbe9",
+      "size": 2420,
+      "normalized_sha256": "b758ca699a706c5777cd1e816a4338d2108a4750497b1ca8638b0d686687fbe9"
     },
     "docs/trading/order_lifecycle.md": {
       "role": "index",
-      "sha256": "95f7fefb80b4889e0d48ff2c468431b704fa0fd1d91c60fbe0eadc38617b70f8",
-      "size": 5547,
-      "normalized_sha256": "95f7fefb80b4889e0d48ff2c468431b704fa0fd1d91c60fbe0eadc38617b70f8"
+      "sha256": "7e8e5321a2772e2101bad72f67bbaf399e94420a2743cc44bf206c0b70956c8e",
+      "size": 4153,
+      "normalized_sha256": "7e8e5321a2772e2101bad72f67bbaf399e94420a2743cc44bf206c0b70956c8e"
     },
     "docs/trading/simulation_acceptance.md": {
       "role": "index",
@@ -3210,51 +3210,51 @@
     },
     "docs/trading/simulation_instance.md": {
       "role": "index",
-      "sha256": "e0853a9940bf157b32d7ce9b7fef2efca8ac2d2c0fd5620d8e166befaecd8571",
-      "size": 5737,
-      "normalized_sha256": "e0853a9940bf157b32d7ce9b7fef2efca8ac2d2c0fd5620d8e166befaecd8571"
+      "sha256": "b218367f5542a80c6f3536ce06e325fcdba685e83288812cd785734fe88ef5c2",
+      "size": 2810,
+      "normalized_sha256": "b218367f5542a80c6f3536ce06e325fcdba685e83288812cd785734fe88ef5c2"
     },
     "docs/trading/simulation_migration.md": {
       "role": "index",
-      "sha256": "9741f375b62a00b678b7f1e71ff3736e8193cc25f84261e3a804ab663600a34a",
-      "size": 6455,
-      "normalized_sha256": "9741f375b62a00b678b7f1e71ff3736e8193cc25f84261e3a804ab663600a34a"
+      "sha256": "10d51d727e5e9fbd38d5ba6aff59c876a06e001a788d2a409a8936bbd3e810a7",
+      "size": 4130,
+      "normalized_sha256": "10d51d727e5e9fbd38d5ba6aff59c876a06e001a788d2a409a8936bbd3e810a7"
     },
     "docs/trading/simulation_release.md": {
       "role": "index",
-      "sha256": "4c526b2dcaa7a07bcd71b742a824649a3bae3dafdd4a1d55abfc1b985df42f42",
-      "size": 7757,
-      "normalized_sha256": "4c526b2dcaa7a07bcd71b742a824649a3bae3dafdd4a1d55abfc1b985df42f42"
+      "sha256": "fa14c1314ecbc4095d3cf4a9020376d58976787f9df3cfb55bd4b5616cb7f379",
+      "size": 5421,
+      "normalized_sha256": "fa14c1314ecbc4095d3cf4a9020376d58976787f9df3cfb55bd4b5616cb7f379"
     },
     "docs/trading/simulation_risk.md": {
       "role": "index",
-      "sha256": "e05fced66cf40cf644d83325ac9d50add2c1fb7d5f3cacc191a055acceb66f20",
-      "size": 6433,
-      "normalized_sha256": "e05fced66cf40cf644d83325ac9d50add2c1fb7d5f3cacc191a055acceb66f20"
+      "sha256": "54d2fe9290c245cbf322042d5e765bbe113afdc8f6a34377f1ca9b92c42c7840",
+      "size": 4071,
+      "normalized_sha256": "54d2fe9290c245cbf322042d5e765bbe113afdc8f6a34377f1ca9b92c42c7840"
     },
     "docs/trading/simulation_schedule.md": {
       "role": "index",
-      "sha256": "6c4dfa27fef1274f2f3b6167b7b1554903a6f0d38efc38157e389d59f7613bb7",
-      "size": 6827,
-      "normalized_sha256": "6c4dfa27fef1274f2f3b6167b7b1554903a6f0d38efc38157e389d59f7613bb7"
+      "sha256": "1abc9f5e7e7dc2f84fed8f6c443dc00e97755ae07333e12d1c6953427c1cc824",
+      "size": 3722,
+      "normalized_sha256": "1abc9f5e7e7dc2f84fed8f6c443dc00e97755ae07333e12d1c6953427c1cc824"
     },
     "docs/trading/strategies.md": {
       "role": "index",
-      "sha256": "52d1c9bf7e670f7a93cdcf461caf1f337c64e5029ab235a98d280ed85391b7bb",
-      "size": 1501,
-      "normalized_sha256": "52d1c9bf7e670f7a93cdcf461caf1f337c64e5029ab235a98d280ed85391b7bb"
+      "sha256": "3c928dd599b8eed1fd3573461b3ee66696c744cb081405590de6873316da0fee",
+      "size": 2214,
+      "normalized_sha256": "3c928dd599b8eed1fd3573461b3ee66696c744cb081405590de6873316da0fee"
     },
     "docs/trading/trading_monitor.md": {
       "role": "index",
-      "sha256": "ff75dbab599bf6e6e2722ecbb2baed179a84b081d354de50a626387d42557f4d",
-      "size": 9819,
-      "normalized_sha256": "ff75dbab599bf6e6e2722ecbb2baed179a84b081d354de50a626387d42557f4d"
+      "sha256": "e972f4483812c855c02ed4eeb46e32f11a94f44aa7f450794928a57e5e626554",
+      "size": 6634,
+      "normalized_sha256": "e972f4483812c855c02ed4eeb46e32f11a94f44aa7f450794928a57e5e626554"
     },
     "docs/trading/windows_autonomous.md": {
       "role": "index",
-      "sha256": "1f95759f69073ef7f2208d7003afd9cfd35e542f1b0b52afb2670682c9011885",
-      "size": 15793,
-      "normalized_sha256": "1f95759f69073ef7f2208d7003afd9cfd35e542f1b0b52afb2670682c9011885"
+      "sha256": "799b993ed48afcd678c7b85a65fd3463de6584a48c4dccb73dd06e5f220534cd",
+      "size": 10436,
+      "normalized_sha256": "799b993ed48afcd678c7b85a65fd3463de6584a48c4dccb73dd06e5f220534cd"
     },
     "docs/trading/windows_prototype.md": {
       "role": "index",

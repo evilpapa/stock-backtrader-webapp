@@ -14,7 +14,7 @@ description: 本机个人量化项目体系总览与跨仓库导航地图。凡�
 
 | 任务类型 | 目标仓库 / 入口 | 优先复用工具 / Skill | 关键红线 |
 |---|---|---|---|
-| 策略研发、回测、评分、账本与风控 | `/data1/stock-backtrader-webapp`（注意活跃 worktree `sbw-small-cap`、`sbw-oversold`） | `aoci-stock-backtrader-webapp` MCP、`quant-strategy-research` skill、`fin-quant-reports` skill | 禁止绕过 `src/datahub` 直连数据源；财务回测严格 PIT；遵守 `tests/architecture_test.py` 门禁 |
+| 策略研发、回测、评分、账本与风控 | `/data1/stock-backtrader-webapp`（用 `git worktree list` 确认当前工作树） | `aoci-stock-backtrader-webapp` MCP、`quant-strategy-research` skill、`fin-quant-reports` skill | 禁止绕过 `src/datahub` 直连数据源；财务回测严格 PIT；遵守 `tests/architecture_test.py` 门禁 |
 | Small5 自动模拟盘调仓排查 | `/data1/stock-backtrader-webapp`（`small-cap-v05-*.timer`） | `journalctl --user -u small-cap-v05-*.service` | 宿主机 PST 时区，所有调度按 `Asia/Shanghai`（08:30–15:10）；交易时段勿盲目重放 `--enable-orders` |
 | 1m 收盘归档 / DuckDB & KDB-X 同步 | `/data1/qmt-sync`（`qmt-minute-sync`、`qmt-market-sync`） | 每日 16:00 CST systemd timer | 已从 `stock-backtrader-webapp` 独立拆出；`xtquant` 与 `tushare` 库双向防混源；默认 `--preserve-existing` |
 | Big QMT 远程桥接 / RPC / 委托查询 | `/data1/bigqmt-adapter`（含 `bigqmt-strategy-query-fix`） | `xtquant-xtdata`、`xtquant-xttrade`、AOCI MCP | **大 QMT 侧禁文件读写、禁 Socket/HTTP**；默认禁远程下单；注意确认 Python 3.12 环境 |

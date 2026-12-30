@@ -1,4 +1,4 @@
-> **合成数据演示** · [复现步骤](../../daily_comparison.md)
+> [候选合成输入](candidate.json) · [复现日报](../../daily_comparison.md#复现样例)
 
 # 候选独立日报 · small_cap_v5_blend50（2026-12-23）
 

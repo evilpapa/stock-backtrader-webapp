@@ -1,4 +1,4 @@
-> **合成数据演示** · [复现步骤](../../daily_comparison.md)
+> 合成输入来自[稳定模拟](stable.json)和[正式侧影子](production.json)。[复现对照](../../daily_comparison.md#复现样例)
 
 # 同版本日对照 · small_cap_v5_blend50（2026-12-23）
 

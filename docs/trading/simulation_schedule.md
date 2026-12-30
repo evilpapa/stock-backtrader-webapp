@@ -1,12 +1,24 @@
-# D10 · 模拟实例的 systemd 调度
+# Linux 模拟调度
 
-[交易架构 v1](arch_01.md) · [实例运行](simulation_instance.md) · [迁移与恢复](simulation_migration.md) · [调度入口](../../scripts/trading_schedule.py)
+## 计划时点
 
-本阶段交付用户级 systemd 模板、启动检查和离线演练。**当前两套模拟任务仍由原定时器运行。** 渲染命令只向新目录输出文件，不安装、启停、屏蔽或重载任何服务。正式主机和候选实例不在范围内。
+[按策略部署的用户单元](../../deploy/systemd/)直接调用日脚本。下表列出仓库定时器的触发时间。工作日运行，小市值 16:00 对账每天触发。
 
-## 离线复验
+| 策略 | 盘前准备 | 调仓或竞价 | 续跑或卖出 | 清理 | 对账 |
+| --- | --- | --- | --- | --- | --- |
+| [Small Cap V5](../../deploy/systemd/small-cap-v5/) | 08:30 | 09:31 调仓 | 10:00、13:30 续跑 | 14:50 | 15:10、16:00 |
+| [Husky M1](../../deploy/systemd/attack-husky/) | 08:35 | 09:19:30 竞价 | 09:30:30 卖出 | 14:53 | 15:15、16:05 |
+| [Husky M2](../../deploy/systemd/attack-husky-m2/) | 08:42 | 09:18:30 竞价 | 09:30:35 卖出 | 14:55 | 15:18、16:08 |
 
-在仓库根目录执行。渲染时使用当前项目绝对路径和项目内的 Python 虚拟环境。输出目录必须尚不存在，项目路径仅支持英文字母、数字、斜杠、点、下划线、加减号。
+## Husky 跨年
+
+[M1 和 M2](../../scripts/attack_husky_daily.py) 在 2026-12-31、2027-12-31 只处理旧仓，禁止新开。2027 年首个交易日起须使用[核准年度模型](../strategies/attack_husky/ROLLOVER.md)，拒绝预览包。
+
+[M1 竞价服务](../../deploy/systemd/attack-husky/attack-husky-auction.service)显式传入 `--max-buy-date 2026-12-31`，优先于脚本默认值。跨年启用前需核对已安装单元的截止日。
+
+## 实例调度模板
+
+[调度入口](../../scripts/trading_schedule.py)只覆盖上表前两行，按[实例](simulation_instance.md)生成 10 对用户级 [service](../../deploy/trading/systemd/stage@.service.in) 和 [timer](../../deploy/trading/systemd/stage@.timer.in) 模板。`render` 只写入新目录。使用发布包时按[发布步骤](simulation_release.md#切换步骤)指定 `--release-home`。
 
 ```bash
 work=$(mktemp -d)
@@ -16,47 +28,24 @@ SYSTEMD_UNIT_PATH="$work/units:/usr/lib/systemd/user" \
 .venv/bin/python -m pytest -q tests/trading_schedule_test.py
 ```
 
-[服务模板](../../deploy/trading/systemd/stage@.service.in)和[定时器模板](../../deploy/trading/systemd/stage@.timer.in)生成 10 对 `@.service` 和 `@.timer`。实例名由 systemd 的 `%i` 原样传入。例如 `small-cap-v5-execute@sim-small.timer` 触发 `small-cap-v5-execute@sim-small.service`。定时器不持久补跑，服务不自动重启，精度为 1 秒，无随机延迟。日志写入实例的 `logs/YYYY-MM-DD.log`，启动失败和标准输出还可从对应用户单元的 journal 查看。
+例如 `small-cap-v5-execute@sim-small.timer` 通过 `%i` 传入实例名。定时精度 1 秒，错过不补跑，失败不自动重启。查实例 `logs/YYYY-MM-DD.log` 和用户单元 journal 定位失败。
 
-D15 可用 [发布模式](simulation_release.md) 的 `render --release-home` 生成指向本地 current 的单元。发布模式要求实例入口核对程序目录、解释器及快照，prepare 改为验证已发布输入。未指定该参数时仍生成原路径模板。
+| 阶段 | 最长启动宽限 | 服务超时（分钟） |
+| --- | --- | --- |
+| prepare | 15 分钟 | 20 |
+| execute / resume | 1 分钟 | 15 / 10 |
+| auction / sell | 30 秒 / 1 分钟 | 15 / 340 |
+| cleanup | 1 分钟 | 5 |
+| reconcile | 15 分钟 | 5 |
 
-## 启动时点与截止时间
+每次启动绑定一个时段，截止秒排除在外。周末、休市跳过。工作日通过 DataHub 用 `TUSHARE_TOKEN` 查询上交所日历，失败即退出。查日历、取锁、建连及校时后复核窗口，竞价还须在 09:20 前完成订阅。
 
-全部时点为 Asia/Shanghai。表中截止时间不包含该秒。沿用旧定时器的触发时间和服务超时。启动宽限是本轮模拟调度的初始选择，切换前用模拟桥接复测启动耗时。执行开始后仍由原策略约束交易窗口。
+## 本机配置与切换
 
-| 策略 | 阶段 | 计划启动 | 最迟在此时之前启动 | 服务超时 |
-| --- | --- | --- | --- | --- |
-| Small Cap V5 | prepare | 08:30 | 08:45 | 20 分钟 |
-| Small Cap V5 | execute | 09:31 | 09:32 | 15 分钟 |
-| Small Cap V5 | resume | 10:00、13:30 | 10:01、13:31 | 10 分钟 |
-| Small Cap V5 | cleanup | 14:50 | 14:51 | 5 分钟 |
-| Small Cap V5 | reconcile | 15:10、16:00 | 15:25、16:15 | 5 分钟 |
-| Attack Husky | prepare | 08:35 | 08:50 | 20 分钟 |
-| Attack Husky | auction | 09:19:30 | 09:20 | 15 分钟 |
-| Attack Husky | sell | 09:30:30 | 09:31:30 | 340 分钟 |
-| Attack Husky | cleanup | 14:53 | 14:54 | 5 分钟 |
-| Attack Husky | reconcile | 15:15、16:05 | 15:30、16:20 | 5 分钟 |
+在 `~/.config/quant/` 配置 [schedule.toml](../../deploy/trading/schedule.example.toml)、[instances.toml](../../deploy/trading/instances.example.toml) 和 [sim.toml](bridge_binding.md#端点与凭据)。主机角色为 `sim`，主机名匹配本机，时区和 `TZ` 均为 `Asia/Shanghai`。`root` 使用绝对路径，有效日期含首尾日。核准调度开关和有效期，委托阶段还需 `enable_orders=true`。
 
-- 定时器工作日触发。保留小市值 16:00 每日触发的兼容设置，周末直接跳过。工作日通过 DataHub 单独查询 Tushare 的上交所当日日历，不允许备用 QMT 接管该请求。休市正常跳过，日历缺失、错误或不可用时失败退出。原策略的信号日期校验仍执行。
-- 每次启动绑定当日的单个时段。查完日历、取得实例锁、建连前和同步校时后复查，避免等待后越过截止点。Husky 竞价订阅建立后再查一次，09:20 或之后不补采、不追发。原有 09:24:57 至 09:25 的报单限制以及 2026-12-31 新开仓截止日仍然有效。
-- 不在窗口内的调用返回非零。上午续跑不能在等待后变成下午续跑。两次续跑均要求已存在当日批次。对账失败和未决状态保留 D08 的退出码，不自动重放。
+**同一账户只能启用一套调度。**
 
-## 本机配置与互斥
-
-模板从运行用户的 `~/.config/quant/` 读取三个文件。
-
-| 文件 | 用途 |
-| --- | --- |
-| [schedule.toml](../../deploy/trading/schedule.example.toml) | 运行用户独占的主机配置。要求 role 为 sim、hostname 与本机一致、时区与进程 TZ 均为 Asia/Shanghai、当日在有效期内（含首尾日）。root 采用 D09 独立数据根目录的绝对路径。示例中调度和委托开关均关闭 |
-| [instances.toml](../../deploy/trading/instances.example.toml) | 实例名必须对应任务指定的策略、稳定角色和 auto 模式。发布标识、预算和账号绑定需与已登记内容一致 |
-| [sim.toml](simulation_instance.md#配置和目录) | 模拟桥接私有参数。与 schedule.toml 一样使用当前用户所有的普通文件，建议权限 0600。模板不写入账号或密码 |
-
-预检查日历使用项目 .env 或环境中的 TUSHARE_TOKEN。模板不导入整份 .env。定时准备也要求已有实例状态和钱包，避免数据盘丢失时新建空仓。只有需要委托或撤单的阶段才传入 `--enable-orders`，同时要求主机配置的 enable_orders 为 true 以及 [D07/D08 桥接权限](bridge_binding.md)通过。关闭委托开关也会阻断自动撤单。还需在已登记账本安装 [D14 独立授权](simulation_risk.md)，逐笔核验账户与实例停发状态。定时器不会自行授权或解除停发。
-
-新任务在工作日通过 `systemctl --user show` 只读检查同一用户下两套旧任务的 10 个定时器及 10 个服务。全部必须处于持久 masked 且 inactive 状态。仅停用、仅临时屏蔽、状态缺失、查询超时均拒绝启动。此设计避免通过冲突指令强行终止仍在处理订单的旧服务。新任务运行期间还会独占同策略在项目 `data/trading/<strategy_id>/` 下已有的旧 .lock，再由原日脚本获取实例锁。旧锁不存在时不会创建。其他用户、其他工作区或自定义旧状态目录的手工调用不受这两层检查完全覆盖。
-
-## 演练结果与切换边界
-
-2026-12-23 在临时目录验证了全部 20 个生成单元。使用 `systemctl --global --root=<临时根> is-enabled` 离线读取用户单元启用状态，使用替身模拟用户管理器的活动状态和交易日历。实际文件锁验证双向排斥。旧定时器启用、旧服务仍启动中或旧脚本持锁均阻断新任务。模拟校时跨过窗口后，两个日脚本都未向 PaperBroker 发出委托。
-
-实际切换单独安排。先核实桥接部署和登录用户，停止旧触发，等待在途任务退出，按 D09 核对柜台、迁移并验证两个钱包。备份旧用户单元及启用链接后，再为旧名称设置持久屏蔽。用户目录已有普通文件时需先妥善保留原件。核对用户管理器的实际状态后，分阶段启用新实例，先验证准备和对账。若需回退，先停新任务并核实未决委托和最新成交，再评估旧程序与最新账本兼容性。不得用旧备份覆盖切换后的新成交。本次未演练真实用户管理器的启停、跨重启恢复或线上切换。
+1. 停止原触发，等待在途任务退出。核实柜台后按需[迁移账本](simulation_migration.md)，核对钱包与[授权](simulation_risk.md)。
+2. 备份原单元与启用链接。调度器要求同一用户下 V5、M1 的 10 个 timer 和 10 个 service 全部持久 `masked` 且 `inactive`，并独占项目默认状态目录中已有的 `.lock`。另行核实 M2、其他用户和自定义目录的任务，这些入口超出自动检查范围。
+3. 先验证准备和对账，再启用其余阶段。回切前停用实例调度，按[故障恢复](order_lifecycle.md#故障恢复)核账并确认原程序兼容最新账本。
