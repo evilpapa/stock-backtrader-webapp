@@ -20,7 +20,7 @@ from src.frames.strategy_template import (
 )
 from src.utils.attack_husky_live import (
 	DEFAULT_SIM_ACCOUNT_ID,
-	MILESTONE_STRATEGY_ID,
+	MILESTONE_1_STRATEGY_ID,
 	MILESTONE_2_STATE_DIR,
 	MILESTONE_2_STRATEGY_ID,
 	PAPER_STATE_DIR,
@@ -1549,11 +1549,11 @@ def _render_attack_husky_profit() -> None:
 	paired_summary: dict[str, object] = {}
 	try:
 		if version == PAPER_VERSION:
-			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESTONE_STRATEGY_ID}）。")
+			st.caption(f"接入 QMT 模拟账号 {DEFAULT_SIM_ACCOUNT_ID} 自动委托与盘后对账（策略 ID：{MILESTONE_1_STRATEGY_ID}）。")
 			history = load_attack_husky_daily_profit(
 				PAPER_STATE_DIR,
 				account_id=DEFAULT_SIM_ACCOUNT_ID,
-				strategy_id=MILESTONE_STRATEGY_ID,
+				strategy_id=MILESTONE_1_STRATEGY_ID,
 			)
 			if history.empty:
 				history = load_attack_husky_daily_profit(PAPER_STATE_DIR, paper=True)

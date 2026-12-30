@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime
+import math
 from typing import Literal
 from uuid import uuid4
 
@@ -208,6 +209,33 @@ class _Market:
         session = getattr(self.api, "_quote_session", None)
         if session is not None:
             session.stop()
+
+
+def production_probe(profile: BridgeProfile, *, snapshot: bool = False) -> dict:
+    """One verified handshake, optionally followed by three fixed, redacted account reads."""
+    if (profile.environment != "live" or profile.qmt_host != "192.168.0.200"
+            or profile.channel != "live-vk" or (profile.valkey_port, profile.valkey_db) != (6380, 5)
+            or type(snapshot) is not bool):
+        raise ProviderPermissionError("dedicated production channel required")
+    with closing(_connect(profile)) as vk:
+        return _probe(profile, vk, snapshot)
+
+
+def _probe(profile, vk, snapshot):
+    with closing(_BoundRpc(profile, vk, None)) as rpc:
+        rpc.call("ping")
+        result = {"identity_verified": True, "remote_orders": False}
+        if snapshot:
+            params = {"account_id": profile.account_id, "account_type": "STOCK"}
+            asset = rpc.call("query_stock_asset", params)
+            positions = rpc.call("query_stock_positions", params)
+            orders = rpc.call("query_stock_orders", {**params, "cancelable_only": False, "strategy_name": ""})
+            if (not isinstance(asset, dict) or not isinstance(positions, (dict, list)) or not isinstance(orders, list)
+                    or any(type(asset.get(k)) not in (int, float) or not math.isfinite(asset[k]) or asset[k] < 0
+                           for k in ("cash", "frozen_cash"))):
+                raise DataValidationError("invalid account snapshot")
+            result.update(asset_checked=True, position_rows=len(positions), order_rows=len(orders))
+        return result
 
 
 class _ExecutionQuotes(XtQuantProvider):

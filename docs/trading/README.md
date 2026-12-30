@@ -19,6 +19,7 @@ uv run python -m examples.intraday_execution paper --help
 - [同版本日对照与候选独立日报](daily_comparison.md) · [稳定对照样例](examples/d17/comparison.md) · [候选样例](examples/d17/candidates.md)
 - [Mac Kiri 服务部署、复验与恢复](kiri_drill.md)
 - [本机 Kiri 备用、出门前交接与一键启停](kiri_standby.md)
+- [1 月 4 日前的正式环境配置、可选试跑和阻塞项](live_trial.md)
 - [上线前模拟演练、故障处置和待确认参数](simulation_acceptance.md)
 - [模拟账户授权与停发](simulation_risk.md)
 - [混合账户建账、划拨与净值核算](mixed_account.md)

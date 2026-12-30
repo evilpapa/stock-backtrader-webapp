@@ -94,3 +94,143 @@ def test_completed_bar_exit_parity(hold):
         signal = -0.005 if i >= 29 else None
         actual = m2.sell_target(code, lot, history, i, 9.7, 10, 9.7, signal)
         assert actual == expected[i + 1]
+
+
+def test_preload_exchange_controls_shares_daily_cache_and_respects_deadline(tmp_path, monkeypatch):
+    queried_chunks: list[tuple[str, ...]] = []
+
+    class _FakeService:
+        def get_trade_calendar(self, req, use_cache=False):
+            return pd.DataFrame({"trade_date": ["2026-12-30"], "is_open": [1]})
+
+        def query(self, kind, req, use_cache=False):
+            queried_chunks.append(tuple(req.symbols))
+            df = pd.DataFrame(
+                [
+                    {"symbol": s, "UpStopPrice": 11.0, "DownStopPrice": 9.0, "PriceTick": 0.01, "IsTrading": False}
+                    for s in req.symbols
+                ]
+            )
+            df.attrs["source"] = "xtquant"
+            return df
+
+    cache_path = tmp_path / ".auction_exchange_controls_2026-12-30.json"
+    cal1, meta1, limits1 = daily._preload_auction_exchange_controls(
+        _FakeService(),
+        ["000001.SZ", "600000.SH", "688001.SH"],
+        "2026-12-30",
+        cache_path=cache_path,
+        chunk_size=2,
+        max_seconds=60.0,
+    )
+    assert cal1 is True
+    assert set(meta1) == {"000001.SZ", "600000.SH", "688001.SH"}
+    assert limits1["600000.SH"] == (9.0, 11.0)
+    assert len(queried_chunks) == 2
+
+    # Second strategy (M1 after M2) reuses shared daily cache with zero instrument RPCs.
+    queried_chunks.clear()
+    cal2, meta2, limits2 = daily._preload_auction_exchange_controls(
+        _FakeService(),
+        ["000001.SZ", "600000.SH"],
+        "2026-12-30",
+        cache_path=cache_path,
+        chunk_size=2,
+        max_seconds=60.0,
+    )
+    assert cal2 is True
+    assert set(meta2) == {"000001.SZ", "600000.SH"}
+    assert limits2["000001.SZ"] == (9.0, 11.0)
+    assert queried_chunks == []
+
+    # Deadline cutoff stops fetching new chunks cleanly and persists partial results.
+    now_clock = [100.0]
+
+    class _SlowService(_FakeService):
+        def query(self, kind, req, use_cache=False):
+            now_clock[0] += 10.0
+            return super().query(kind, req, use_cache=use_cache)
+
+    monkeypatch.setattr(daily.time_mod, "monotonic", lambda: now_clock[0])
+    queried_chunks.clear()
+    cal3, meta3, _ = daily._preload_auction_exchange_controls(
+        _SlowService(),
+        ["000001.SZ", "000002.SZ", "600001.SH", "600002.SH"],
+        "2026-12-30",
+        cache_path=cache_path,
+        chunk_size=1,
+        max_seconds=15.0,
+    )
+    assert cal3 is True
+    assert len(queried_chunks) == 2  # stops once monotonic exceeds started + 15.0
+    assert "000001.SZ" in meta3 and len(meta3) == 3  # 1 cached + 2 fetched before cutoff
+
+
+def test_milestone_2_auction_preloads_only_orderable_symbols_after_stream_starts(tmp_path, monkeypatch):
+    state_dir = tmp_path / "attack_husky_milestone_2"
+    state_dir.mkdir(parents=True)
+    pm = pd.DataFrame({"ts_code": ["600000.SH"], "pre_close": [10.0]})
+    from src.datahub.duckdb_frames import write_frame
+
+    write_frame(state_dir / "premarket_20261230.duckdb", pm)
+    (state_dir / "premarket_20261230.json").write_text(
+        '{"snapshot_version": 22, "signal_date": "2026-12-29"}', encoding="utf-8"
+    )
+
+    events: list[tuple[str, object]] = []
+
+    class _FakeStream:
+        def __init__(self, service, *, target_date, markets, collector):
+            self.collector = collector
+            events.append(("stream_init", set(collector._codes)))
+
+        def __enter__(self):
+            events.append(("stream_enter", True))
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def supplement_snapshot(self, **kwargs):
+            return 0
+
+    def fake_preload(service, symbols, target_day, **kwargs):
+        events.append(("preload", list(symbols)))
+        return True, {"600000.SH": {"upper": 11.0, "lower": 9.0, "tick": 0.01, "is_trading": False}}, {
+            "600000.SH": (9.0, 11.0)
+        }
+
+    fake_ctx = SimpleNamespace(
+        daily_symbols={"600000.SH", "000001.SZ", "000002.SZ", "300001.SZ"},
+        touch=pd.DataFrame({"ts_code": ["000001.SZ"]}),
+    )
+    monkeypatch.setattr(m2, "prepare", lambda *a, **k: fake_ctx)
+    monkeypatch.setattr(daily, "WholeQuoteAuctionStream", _FakeStream)
+    monkeypatch.setattr(daily, "_preload_auction_exchange_controls", fake_preload)
+    monkeypatch.setattr(daily, "_load_daily_models", lambda *a, **k: {"volume": object()})
+    monkeypatch.setattr(daily, "_sleep_until", lambda *a, **k: None)
+    monkeypatch.setattr(daily, "load_prev_nav", lambda *a, **k: 1_000_000.0)
+    monkeypatch.setattr(m2, "score", lambda *a, **k: (pd.DataFrame(), pd.DataFrame()))
+
+    class _PastCutoff(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 30, 9, 25, 1, tzinfo=live.SHANGHAI)
+
+    monkeypatch.setattr(daily, "datetime", _PastCutoff)
+    ledger = Mock()
+    ledger.available_cash.return_value = 1_000_000.0
+    ledger.orders.return_value = []
+    ledger.positions.return_value = {}
+    broker = SimpleNamespace(account_id="99021736")
+    args = daily.parse_args(["auction", "--variant", "milestone-2", "--enable-orders"])
+    args.state_dir = state_dir
+    args.raw_data_dir = tmp_path
+
+    daily._run_auction(args, "2026-12-30", state_dir / "runs" / "20261230", ledger, broker, Mock(), Mock(), "2026-12-29")
+
+    # 1. Stream collects full daily_symbols (4) and starts BEFORE preloading instrument controls.
+    # 2. Preload ONLY queries orderable symbols (premarket | touch = 2), NOT breadth-only daily_symbols.
+    assert [name for name, _ in events] == ["stream_init", "stream_enter", "preload"]
+    assert events[0][1] == {"600000.SH", "000001.SZ", "000002.SZ", "300001.SZ"}
+    assert events[2][1] == ["000001.SZ", "600000.SH"]

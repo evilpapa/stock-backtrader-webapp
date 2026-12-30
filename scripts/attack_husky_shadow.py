@@ -906,8 +906,8 @@ def _resolve_pinned_source(
         "paper": ("paper", live.PAPER_VERSION, f"{live.PAPER_VERSION}(paper)"),
         "sim": (
             live.DEFAULT_SIM_ACCOUNT_ID,
-            live.MILESTONE_STRATEGY_ID,
-            f"{live.MILESTONE_STRATEGY_ID}({live.DEFAULT_SIM_ACCOUNT_ID})",
+            live.MILESTONE_1_STRATEGY_ID,
+            f"{live.MILESTONE_1_STRATEGY_ID}({live.DEFAULT_SIM_ACCOUNT_ID})",
         ),
     }
     cfg_path = Path(shadow_root) / "paired_config.json"

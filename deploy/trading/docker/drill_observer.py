@@ -77,7 +77,8 @@ def serve(host):
 
 
 def fetch(ctx, trusted, host='mac'):
-    with socket.create_connection((HOSTS[host], PORT), timeout=4) as sock:
+    # Both publishers accept only the observer's LAN address, even with a VPN route.
+    with socket.create_connection((HOSTS[host], PORT), timeout=4, source_address=(DELL, 0)) as sock:
         with ctx.wrap_socket(sock, server_hostname='sbw-' + host) as tls:
             if tls.getpeercert(binary_form=True) != trusted:
                 raise ValueError

@@ -525,16 +525,6 @@ class StreamingAuctionCollector:
         self._limit_mult = np.array([_price_limit_mult(code) for code in ordered], dtype=np.float64)
         self._ext_lo = np.zeros(n, dtype=np.float64)
         self._ext_hi = np.zeros(n, dtype=np.float64)
-        if limits:
-            for sym, pair in limits.items():
-                try:
-                    norm = TickerMapper.normalize(sym)
-                except TickerMappingError:
-                    continue
-                idx = self._sym_to_idx.get(norm)
-                if idx is not None and pair[0] > 0 and pair[1] > 0:
-                    self._ext_lo[idx] = float(pair[0])
-                    self._ext_hi[idx] = float(pair[1])
 
         # base 槽 (09:23:30..09:24:00)
         self._base_md = np.full(n, -1, dtype=np.int64)
@@ -593,6 +583,29 @@ class StreamingAuctionCollector:
         self._accepted_rows = 0
         self._path_version = 0
         self._early_version = 0
+        if limits:
+            self.update_limits(limits)
+
+    def update_limits(self, limits: Mapping[str, tuple[float, float]]) -> int:
+        """线程安全地增量写入外部核验的涨跌停价（允许在全推启动后异步补全）。"""
+        if not limits:
+            return 0
+        pairs: list[tuple[int, float, float]] = []
+        for sym, pair in limits.items():
+            try:
+                norm = TickerMapper.normalize(sym)
+            except TickerMappingError:
+                continue
+            idx = self._sym_to_idx.get(norm)
+            if idx is not None and pair[0] > 0 and pair[1] > 0:
+                pairs.append((idx, float(pair[0]), float(pair[1])))
+        if not pairs:
+            return 0
+        with self._lock:
+            for idx, lo, hi in pairs:
+                self._ext_lo[idx] = lo
+                self._ext_hi[idx] = hi
+        return len(pairs)
 
     def _resolve_idx(self, raw_symbol: str) -> int:
         idx = self._alias_to_idx.get(raw_symbol, _MISSING)

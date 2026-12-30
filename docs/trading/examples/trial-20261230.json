@@ -1,0 +1,147 @@
+{
+  "base": "c50e206daebf647c029fd4e2373dd18b060caa64",
+  "sha256": {
+    "deploy/trading/live-trial.toml": "2d8323db407a1932a127991e08507b9489aeaffa7396b25594d451ac1e4d99e7",
+    "deploy/trading/instances.example.toml": "74ce6b1f72a36719d392341753db6661163b7999ce7bdf3a0e009bfcfdad5577",
+    "deploy/trading/docker/pack_trial.sh": "f2034f4f7716460fc046ec3900248ed48d5430ad86097b016f5850f83ff7702b",
+    "deploy/trading/docker/install_trial.sh": "2c42fb4b7c943ae87b75ebcf6dd16bbe1844295304125239dfba63958dc5c9bf",
+    "deploy/trading/docker/trial_control.py": "12581205a10a488f7a810801290b41956926f797e798932d04dee1ed791bb74d",
+    "deploy/trading/docker/drill_observer.py": "608d3c60af8425b50a80a8fc13153d045fdb1478d669b7f417dc801ec42b9c36",
+    "scripts/trading_trial.py": "dfa7c0af4af9ae46deaec25a22d8655d4a5f586335823f4a6f8540172ca50077",
+    "src/datahub/providers/qmt_bridge.py": "294abb4fa79731bed49756a32c07864af0bd18026b822da9f1496bdb995d16f2",
+    "src/datahub/providers/qmt_fixture.py": "58213ad57f7aca83a2a99f8983a848da583943356f55018cfae35d1ef986793a",
+    "tests/trading_trial_test.py": "b3f2f3797e57f85378d4a9c3d5737a393d699f3a2b95d31a4f6329f0daf65aa0",
+    "docs/trading/examples/d18/kiri/fixture.txt": "d1311d1eb248004b608015ae09e242822257a47ac37cf271d3be27ecd23b2c93",
+    "docs/trading/examples/d18/kiri/x86.json": "a3592e65afd6f9ea107876cbb0e7e1d575def0ccfe40c558e45dc2ba45d6e1b2",
+    "uv.lock": "e1060d2a815a32549cdfd4b18543937aca719db0afe08c65faddda05aeb8a4b0"
+  },
+  "kiri_bundle_sha256": "bc88413f34627a5d0b5da1e93d46c1ca0ad2d0db3896f2f18abc65a2f09a0426",
+  "kiri_files_sha256": "c8747e6134efa20fbfee7b87d68ce25fbb3d32b0abc34a277f3d8956256ce005",
+  "synthetic_only": true,
+  "real_qmt_rpc": false,
+  "windows_link_recovered_at": 1798594025,
+  "results": {
+    "mac": {
+      "host": "Darwin",
+      "saved": [
+        "identity",
+        "snapshot",
+        "small",
+        "husky"
+      ],
+      "result": {
+        "environment": "live",
+        "target_session": "2027-01-04",
+        "checked": "2026-12-30T01:43:20.077115+00:00",
+        "source": "synthetic",
+        "enabled": [
+          "husky",
+          "identity",
+          "small",
+          "snapshot"
+        ],
+        "live_capital": null,
+        "dispatch": false,
+        "cancel": false,
+        "scheduled": false,
+        "authorized_for_trading": false,
+        "plans": {
+          "small": {
+            "instance": "live-small",
+            "fixture_date": "2026-12-18",
+            "fixture_capital": 1000000,
+            "plans": 14,
+            "notional": 495000.0,
+            "matched": true
+          },
+          "husky": {
+            "instance": "live-husky",
+            "fixture_date": "2026-12-18",
+            "fixture_capital": 1000000,
+            "plans": 5,
+            "notional": 495383.0,
+            "matched": true
+          }
+        },
+        "bridge": {
+          "identity_verified": true,
+          "remote_orders": false,
+          "asset_checked": true,
+          "position_rows": 0,
+          "order_rows": 0,
+          "fixture_methods": [
+            "ping",
+            "query_stock_asset",
+            "query_stock_positions",
+            "query_stock_orders"
+          ]
+        },
+        "modes": {
+          "live-small": "shadow",
+          "live-husky": "shadow"
+        }
+      }
+    },
+    "local": {
+      "host": "Linux",
+      "saved": [
+        "identity",
+        "snapshot",
+        "small",
+        "husky"
+      ],
+      "result": {
+        "environment": "live",
+        "target_session": "2027-01-04",
+        "checked": "2026-12-30T01:43:20.602575+00:00",
+        "source": "synthetic",
+        "enabled": [
+          "husky",
+          "identity",
+          "small",
+          "snapshot"
+        ],
+        "live_capital": null,
+        "dispatch": false,
+        "cancel": false,
+        "scheduled": false,
+        "authorized_for_trading": false,
+        "plans": {
+          "small": {
+            "instance": "live-small",
+            "fixture_date": "2026-12-18",
+            "fixture_capital": 1000000,
+            "plans": 14,
+            "notional": 495000.0,
+            "matched": true
+          },
+          "husky": {
+            "instance": "live-husky",
+            "fixture_date": "2026-12-18",
+            "fixture_capital": 1000000,
+            "plans": 5,
+            "notional": 495383.0,
+            "matched": true
+          }
+        },
+        "bridge": {
+          "identity_verified": true,
+          "remote_orders": false,
+          "asset_checked": true,
+          "position_rows": 0,
+          "order_rows": 0,
+          "fixture_methods": [
+            "ping",
+            "query_stock_asset",
+            "query_stock_positions",
+            "query_stock_orders"
+          ]
+        },
+        "modes": {
+          "live-small": "shadow",
+          "live-husky": "shadow"
+        }
+      }
+    }
+  }
+}

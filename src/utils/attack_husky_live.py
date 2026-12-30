@@ -63,10 +63,10 @@ STRATEGY_ID = "attack_husky_k5_ens20_pos345"
 VARIANT_NAME = "K5_ens20_pos345"
 DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
 PAPER_VERSION = "milestone-1"
-MILESTONE_STRATEGY_ID = "attack_husky_milestone_1"
+MILESTONE_1_STRATEGY_ID = "attack_husky_milestone_1"
 MILESTONE_2_STRATEGY_ID = "attack_husky_milestone_2"
 MILESTONE_2_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESTONE_2_STRATEGY_ID
-PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESTONE_STRATEGY_ID
+PAPER_STATE_DIR = DEFAULT_STATE_DIR.parent / MILESTONE_1_STRATEGY_ID
 SHADOW_V2_VOL50_VERSION = "v2_vol50_shadow"
 SHADOW_V2_VOL50_STRATEGY_ID = "attack_husky_v2_vol50_shadow"
 SHADOW_V2_VOL50_STATE_DIR = DEFAULT_STATE_DIR.parent / SHADOW_V2_VOL50_STRATEGY_ID
@@ -2057,7 +2057,7 @@ __all__ = [
 	"apply_v2_vol50_weights",
 	"score_auction_shortlist",
 	"release_fee_batched_target",
-	"MILESTONE_STRATEGY_ID",
+	"MILESTONE_1_STRATEGY_ID",
 	"MILESTONE_2_STRATEGY_ID",
 	"MILESTONE_2_STATE_DIR",
 	"PAPER_STATE_DIR",

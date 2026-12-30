@@ -374,20 +374,20 @@ def test_paired_comparison_calendar_gaps_dirty_prev_contiguous_gate_and_pinned_s
     # Base has NaN/unreconciled NAV on 2027-01-07 -> BOTH 01-07 and 01-08 (dirty prev) are excluded (NO -2020 bp artifact!).
     pd.DataFrame(
         [
-            {"trade_date": "2026-12-31", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
+            {"trade_date": "2026-12-31", "account_id": "99021736", "strategy_id": live.MILESTONE_1_STRATEGY_ID,
              "equity": 1_200_000.0, "cash": 1_200_000.0, "nav": 1.20, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2026-12-31T16:05:00+08:00"},
-            {"trade_date": "2027-01-04", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
+            {"trade_date": "2027-01-04", "account_id": "99021736", "strategy_id": live.MILESTONE_1_STRATEGY_ID,
              "equity": 1_212_000.0, "cash": 600_000.0, "nav": 1.212, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-04T16:05:00+08:00"},
             # Both legs miss 2027-01-05!
-            {"trade_date": "2027-01-06", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
+            {"trade_date": "2027-01-06", "account_id": "99021736", "strategy_id": live.MILESTONE_1_STRATEGY_ID,
              "equity": 1_236_361.2, "cash": 600_000.0, "nav": 1.212 * 1.0201, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-06T16:05:00+08:00"},
-            {"trade_date": "2027-01-07", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
+            {"trade_date": "2027-01-07", "account_id": "99021736", "strategy_id": live.MILESTONE_1_STRATEGY_ID,
              "equity": np.nan, "cash": 600_000.0, "nav": np.nan, "unresolved_count": 1, "reconciliation_ok": False,
              "missed_auction": False, "updated_at": "2027-01-07T16:05:00+08:00"},
-            {"trade_date": "2027-01-08", "account_id": "99021736", "strategy_id": live.MILESTONE_STRATEGY_ID,
+            {"trade_date": "2027-01-08", "account_id": "99021736", "strategy_id": live.MILESTONE_1_STRATEGY_ID,
              "equity": 1_240_000.0, "cash": 600_000.0, "nav": 1.24, "unresolved_count": 0, "reconciliation_ok": True,
              "missed_auction": False, "updated_at": "2027-01-08T16:05:00+08:00"},
         ]
@@ -474,7 +474,7 @@ def test_paired_comparison_calendar_gaps_dirty_prev_contiguous_gate_and_pinned_s
         {
             "trade_date": pd.bdate_range("2027-01-04", periods=70).strftime("%Y-%m-%d").tolist(),
             "account_id": "99021736",
-            "strategy_id": live.MILESTONE_STRATEGY_ID,
+            "strategy_id": live.MILESTONE_1_STRATEGY_ID,
             "equity": 900_000.0,
             "cash": 900_000.0,
             "nav": 0.9,
@@ -531,7 +531,7 @@ def test_daily_routing_abs_path_post_lock_error_guard_and_paper_lock_release(tmp
     assert paper._shadow_root(live.PAPER_STATE_DIR.resolve()) == live.SHADOW_V2_VOL50_STATE_DIR
 
     args = daily.parse_args(["auction", "--variant", "milestone-1"])
-    assert args.strategy == live.MILESTONE_STRATEGY_ID
+    assert args.strategy == live.MILESTONE_1_STRATEGY_ID
     assert args.state_dir == live.PAPER_STATE_DIR
     assert args.max_buy_date == "2027-12-30"
     assert daily._milestone_buy_blocked_reason(args, "2026-12-31") is not None

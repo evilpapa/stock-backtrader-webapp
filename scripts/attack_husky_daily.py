@@ -30,7 +30,7 @@ import os
 import sys
 import time as time_mod
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime
 from datetime import time as dt_time
 from pathlib import Path
@@ -66,7 +66,7 @@ from src.utils.attack_husky_live import (
 	DEFAULT_SIM_CAPITAL,
 	DEFAULT_STATE_DIR,
 	DEFAULT_TRADING_CONFIG,
-	MILESTONE_STRATEGY_ID,
+	MILESTONE_1_STRATEGY_ID,
 	MILESTONE_2_STATE_DIR,
 	MILESTONE_2_STRATEGY_ID,
 	PAPER_STATE_DIR,
@@ -460,17 +460,74 @@ def _confirmed_count(engine, events):
 	return count
 
 
+def _load_exchange_controls_cache(cache_path: Path | None, target_day: str) -> dict[str, dict[str, Any]]:
+	if cache_path is None or not cache_path.is_file():
+		return {}
+	try:
+		payload = json.loads(cache_path.read_text(encoding="utf-8"))
+	except (OSError, ValueError):
+		return {}
+	if not isinstance(payload, dict) or payload.get("trade_date") != target_day:
+		return {}
+	raw = payload.get("meta")
+	if not isinstance(raw, dict):
+		return {}
+	loaded: dict[str, dict[str, Any]] = {}
+	for sym, item in raw.items():
+		if not isinstance(item, dict):
+			continue
+		try:
+			upper = float(item["upper"])
+			lower = float(item["lower"])
+			tick = float(item["tick"])
+			is_trading = bool(item.get("is_trading", False))
+		except (KeyError, TypeError, ValueError):
+			continue
+		if math.isfinite(upper) and math.isfinite(lower) and math.isfinite(tick) and lower > 0 and upper >= lower and tick > 0:
+			loaded[TickerMapper.normalize(str(sym))] = {
+				"upper": upper,
+				"lower": lower,
+				"tick": tick,
+				"is_trading": is_trading,
+			}
+	return loaded
+
+
+def _save_exchange_controls_cache(
+	cache_path: Path | None,
+	target_day: str,
+	meta_map: dict[str, dict[str, Any]],
+) -> None:
+	if cache_path is None or not meta_map:
+		return
+	try:
+		cache_path.parent.mkdir(parents=True, exist_ok=True)
+		with atomic_file(cache_path) as staged:
+			staged.write_text(
+				json.dumps({"trade_date": target_day, "meta": meta_map}, ensure_ascii=False, separators=(",", ":")),
+				encoding="utf-8",
+			)
+	except OSError as exc:
+		_SERVICE_LOGGER.warning("写入盘前合约元数据缓存失败（不影响当前运行）: %s", exc)
+
+
 def _preload_auction_exchange_controls(
 	service: Any,
 	symbols: list[str],
 	target_day: str,
+	*,
+	cache_path: Path | None = None,
+	chunk_size: int = 50,
+	max_seconds: float | None = None,
 ) -> tuple[bool, dict[str, dict[str, Any]], dict[str, tuple[float, float]]]:
-	"""在 09:24:57 关键路径之前一次性预加载交易所日历与标的静态合约控制（涨跌停、价差、可交易态）。"""
+	"""在 09:24:57 关键路径之前预加载交易所日历与可买标的静态合约控制（支持跨策略当日共享缓存与超时截止）。"""
 	calendar_verified = False
 	meta_map: dict[str, dict[str, Any]] = {}
 	limits_map: dict[str, tuple[float, float]] = {}
 	if not symbols or not hasattr(service, "get_trade_calendar") or not hasattr(service, "query"):
 		return False, meta_map, limits_map
+	started = time_mod.monotonic()
+	deadline = None if max_seconds is None else started + max(0.0, float(max_seconds))
 	try:
 		cal = service.get_trade_calendar(DataRequest(start=target_day, end=target_day, exchange="SH"), use_cache=False)
 		if cal is not None and not cal.empty and {"trade_date", "is_open"}.issubset(cal):
@@ -480,32 +537,70 @@ def _preload_auction_exchange_controls(
 		_SERVICE_LOGGER.warning("盘前预校验交易日历失败（报单时回落 live_quotes）: %s", exc)
 	if not calendar_verified:
 		return False, meta_map, limits_map
+
+	normalized = sorted({TickerMapper.normalize(str(s)) for s in symbols})
+	lock_wait = max(0.0, deadline - time_mod.monotonic()) if deadline is not None else 300.0
+	lock_ctx = _exclusive_lock(cache_path.with_suffix(".lock"), wait_seconds=lock_wait) if cache_path is not None else nullcontext()
+	cached_all: dict[str, dict[str, Any]] = {}
+	fetched_new = 0
+	timed_out = False
 	try:
-		details = service.query(
-			DataKind.INSTRUMENT,
-			DataRequest(symbols=tuple(symbols), frequency="tick", adjust="none"),
-			use_cache=False,
-		)
-	except Exception as exc:  # noqa: BLE001
-		_SERVICE_LOGGER.warning("盘前预加载合约元数据失败（报单时回落 live_quotes）: %s", exc)
-		return calendar_verified, meta_map, limits_map
-	if details is None or details.empty or details.attrs.get("source") != "xtquant" or details["symbol"].duplicated().any():
-		return calendar_verified, meta_map, limits_map
-	for row in details.itertuples(index=False):
-		sym = TickerMapper.normalize(str(row.symbol))
-		upper = float(getattr(row, "UpStopPrice", 0.0) or 0.0)
-		lower = float(getattr(row, "DownStopPrice", 0.0) or 0.0)
-		tick = float(getattr(row, "PriceTick", 0.01) or 0.01)
-		raw_trading = getattr(row, "IsTrading", True)
-		is_trading = False if pd.isna(raw_trading) else bool(raw_trading)
-		if math.isfinite(upper) and math.isfinite(lower) and math.isfinite(tick) and lower > 0 and upper >= lower and tick > 0:
-			meta_map[sym] = {
-				"upper": upper,
-				"lower": lower,
-				"tick": tick,
-				"is_trading": is_trading,
-			}
-			limits_map[sym] = (lower, upper)
+		with lock_ctx:
+			cached_all = _load_exchange_controls_cache(cache_path, target_day)
+			missing = [s for s in normalized if s not in cached_all]
+			step = max(1, int(chunk_size))
+			for idx in range(0, len(missing), step):
+				if deadline is not None and time_mod.monotonic() >= deadline:
+					timed_out = True
+					break
+				chunk = missing[idx : idx + step]
+				try:
+					details = service.query(
+						DataKind.INSTRUMENT,
+						DataRequest(symbols=tuple(chunk), frequency="tick", adjust="none"),
+						use_cache=False,
+					)
+				except Exception as exc:  # noqa: BLE001
+					_SERVICE_LOGGER.warning("盘前预加载合约元数据失败（报单时回落 live_quotes）: %s", exc)
+					break
+				if details is None or details.empty or details.attrs.get("source") != "xtquant" or details["symbol"].duplicated().any():
+					continue
+				for row in details.itertuples(index=False):
+					sym = TickerMapper.normalize(str(row.symbol))
+					upper = float(getattr(row, "UpStopPrice", 0.0) or 0.0)
+					lower = float(getattr(row, "DownStopPrice", 0.0) or 0.0)
+					tick = float(getattr(row, "PriceTick", 0.01) or 0.01)
+					raw_trading = getattr(row, "IsTrading", True)
+					is_trading = False if pd.isna(raw_trading) else bool(raw_trading)
+					if math.isfinite(upper) and math.isfinite(lower) and math.isfinite(tick) and lower > 0 and upper >= lower and tick > 0:
+						cached_all[sym] = {
+							"upper": upper,
+							"lower": lower,
+							"tick": tick,
+							"is_trading": is_trading,
+						}
+						fetched_new += 1
+			if fetched_new > 0:
+				_save_exchange_controls_cache(cache_path, target_day, cached_all)
+	except RuntimeError:
+		timed_out = True
+		cached_all = _load_exchange_controls_cache(cache_path, target_day)
+
+	for sym in normalized:
+		item = cached_all.get(sym)
+		if item is not None:
+			meta_map[sym] = dict(item)
+			limits_map[sym] = (item["lower"], item["upper"])
+	_SERVICE_LOGGER.info(
+		"盘前合约元数据预加载完成 | trade_date=%s requested=%d loaded=%d fetched=%d cache_hit=%d timed_out=%s elapsed=%.2fs",
+		target_day,
+		len(normalized),
+		len(meta_map),
+		fetched_new,
+		max(0, len(meta_map) - fetched_new),
+		timed_out,
+		time_mod.monotonic() - started,
+	)
 	return calendar_verified, meta_map, limits_map
 
 
@@ -680,18 +775,26 @@ def _run_auction(
 	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
 	models = _load_daily_models(args, target_day, ENTRY_MODEL_KEYS)
 	premarket_symbols = {TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()}
+	orderable_symbols = set(premarket_symbols)
+	stream_symbols = set(premarket_symbols)
 	variant = getattr(args, "variant", "k5_ens20_pos345")
 	if variant == "milestone-2":
 		from scripts import attack_husky_milestone_2 as m2
 
 		context = m2.prepare(args.raw_data_dir, signal_day, target_day)
-		premarket_symbols.update(context.daily_symbols)
-	symbols = sorted(premarket_symbols)
+		if "ts_code" in context.touch:
+			orderable_symbols.update(
+				TickerMapper.normalize(str(c)) for c in context.touch["ts_code"].dropna()
+			)
+		stream_symbols.update(orderable_symbols)
+		stream_symbols.update(context.daily_symbols)
+	symbols = sorted(stream_symbols)
+	preload_symbols = sorted(orderable_symbols)
 	# --single-pass 离线补采或无独立全市场录制器时才扩展至全市场；正常全推流只聚焦盘前候选，
 	# 全市场 5500+ 只竞价归档由专职 market-data-open-auction.service 单一真源落盘。
 	if args.single_pass and signal_day:
 		daily = read_frame(args.raw_data_dir / "raw" / "daily" / f"{signal_day.replace('-', '')}.duckdb", columns=["ts_code"])
-		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | premarket_symbols)
+		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | stream_symbols)
 
 	if args.enable_orders:
 		ledger.create_portfolio(broker.account_id, args.strategy, args.capital, target_day)
@@ -719,10 +822,6 @@ def _run_auction(
 	instrument_meta: dict[str, dict[str, Any]] = {}
 	verified_limits: dict[str, tuple[float, float]] = {}
 	security_statuses: dict[str, int] = {}
-	if args.enable_orders and not args.single_pass:
-		calendar_verified, instrument_meta, verified_limits = _preload_auction_exchange_controls(
-			service, symbols, target_day
-		)
 	t_critical_start = time_mod.monotonic()
 	try:
 		if args.single_pass:
@@ -743,8 +842,8 @@ def _run_auction(
 			early_prebuild_at = dt_time(9, 24, 54, 500_000)
 			streaming_collector = StreamingAuctionCollector(
 				target_day,
-				premarket_symbols,
-				limits=verified_limits or None,
+				stream_symbols,
+				limits=None,
 				min_md_time=92000000,
 				max_md_time=92457000,
 			)
@@ -755,6 +854,17 @@ def _run_auction(
 				collector=streaming_collector,
 			)
 			stream.__enter__()
+			if args.enable_orders:
+				cache_path = args.state_dir.parent / f".auction_exchange_controls_{target_day}.json"
+				calendar_verified, instrument_meta, verified_limits = _preload_auction_exchange_controls(
+					service,
+					preload_symbols,
+					target_day,
+					cache_path=cache_path,
+					max_seconds=210.0,
+				)
+				if verified_limits:
+					streaming_collector.update_limits(verified_limits)
 			if start_guard := getattr(args, "start_guard", None):
 				start_guard()
 			_sleep_until(dt_time(9, 20, 0))
@@ -1340,7 +1450,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	elif args.strategy == MILESTONE_2_STRATEGY_ID or (args.state_dir and args.state_dir.resolve() == MILESTONE_2_STATE_DIR.resolve()):
 		parser.error("milestone-2 使用独立策略和目录")
 	if args.strategy is None:
-		args.strategy = MILESTONE_STRATEGY_ID if args.variant == "milestone-1" else STRATEGY_ID
+		args.strategy = MILESTONE_1_STRATEGY_ID if args.variant == "milestone-1" else STRATEGY_ID
 	if args.state_dir is None:
 		args.state_dir = PAPER_STATE_DIR if args.variant == "milestone-1" else DEFAULT_STATE_DIR
 	if args.max_buy_date is None:
