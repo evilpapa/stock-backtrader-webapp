@@ -1,6 +1,6 @@
-# D09 · 模拟账户离线迁移与恢复
+# 模拟账户离线迁移与恢复
 
-[实施计划](live_sim_plan.md) · [D08 实例入口](simulation_instance.md) · [迁移命令](../../scripts/trading_migrate.py) · [账本核验](../../src/trading/ledger_migration.py)
+[交易架构 v1](arch_01.md) · [实例入口](simulation_instance.md) · [迁移命令](../../scripts/trading_migrate.py) · [账本核验](../../src/trading/ledger_migration.py)
 
 本工具只处理同一模拟账户下的 Small Cap V5 和 Attack Husky milestone-1。两者必须在清单中登记为 stable + auto。候选和正式实例不参与。工具不启动服务，不连接 QMT、Valkey、行情或券商，不修改源文件。
 

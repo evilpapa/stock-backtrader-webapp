@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from deploy.trading.docker.synthetic_market import auction_market as _make_premarket_and_ticks
+from tests._synthetic_market import auction_market as _make_premarket_and_ticks
 from scripts import attack_husky_daily
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.duckdb_frames import write_frame

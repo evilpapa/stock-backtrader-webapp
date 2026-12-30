@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-30",
+  "timezone": "Asia/Shanghai",
+  "scope": "Acer M1 shadow only",
+  "topology": {
+    "linux": "simulation scheduler and only programmatic simulation writer, monitoring replica",
+    "dell": "simulation QMT and DB5 bridge only, prior node disabled and unregistered",
+    "acer": "interactive autonomous manager, local SHM, old bridge retained",
+    "remote_control": "fixed SSH commands, no production Valkey channel"
+  },
+  "deployment": {
+    "task": "SBW-Autonomous-Node",
+    "principal": "Interactive/Limited",
+    "session": 2,
+    "python": "3.12.10",
+    "release_sha256": "0aed9490bcb41fe4e9de5e0de6b13cecf3ddeeabed04f95d9b0be5c07240e75c",
+    "program_rebuilt_identically": true,
+    "previous_sha256": "169877c50b55a9092c4b49fedd5cc52c5f6cf8c9621d59de3276d75f63f4765e",
+    "review_and_day_backup_same_sha256": true,
+    "dependency_check": "pip check passed",
+    "heartbeat": {
+      "issued": "2026-12-30T19:00:21.016862+08:00",
+      "state": "Running",
+      "phase": "blocked",
+      "account": "idle",
+      "unknown": null,
+      "review": true,
+      "dispatch": false,
+      "stopped": false,
+      "clock_ok": true,
+      "backup": true,
+      "watch": true,
+      "source": "published",
+      "preparation": "seed",
+      "worker": {
+        "strategy": "M1",
+        "mode": "shadow",
+        "stage": "missed",
+        "plans": 0
+      }
+    },
+    "clock": {
+      "earlier_readback": "Initial post-close check failed. A later sync succeeded, then a stale sample blocked the node clock check.",
+      "source": "time.windows.com,0x9",
+      "rediscovered": "2026-12-30T18:56:56+08:00",
+      "last_error": 0,
+      "reported_phase_seconds": -0.2000506,
+      "absolute_error_certified": false
+    }
+  },
+  "synthetic_only": {
+    "environment": "Linux and Acer Windows Session 0, same program and synthetic models, no broker or network, simulated dates",
+    "daily_sessions": 120,
+    "auction_sessions": 20,
+    "model_count": 17,
+    "models_sha256": "34e6e720f73476812b25ff978d82180ad60f6c8cb64fc9fb23eddfb3a3e38bb9",
+    "windows_rc": 0,
+    "windows_duration_ms": 33842,
+    "comparison": {
+      "candidates": "assert_frame_equal incl. row and column order, check_dtype=False, atol=rtol=1e-10",
+      "plans": "identical ordered shadow order JSON SHA-256",
+      "day_two_uses_day_one_new_daily_and_auction": true
+    },
+    "days": [
+      {
+        "day": "2027-01-05",
+        "signal_date": "2027-01-04",
+        "candidates": 6,
+        "matched": 6,
+        "plans": 5,
+        "plan_sha256": "8c955a3083e1cbba2e8fc32f541a8a64f165ddb3bcbb07459f8e3564926c82e6",
+        "dispatch": false
+      },
+      {
+        "day": "2027-01-06",
+        "signal_date": "2027-01-05",
+        "candidates": 8,
+        "matched": 8,
+        "plans": 5,
+        "plan_sha256": "da7f920af4e18dfc4b884cbe8ce8817cbaf7e5cffc3b377c15b752ce7d14d63d",
+        "dispatch": false
+      }
+    ]
+  },
+  "replication": {
+    "protocol": "SSH",
+    "linux_status_interval_seconds": 25,
+    "linux_sync_interval_seconds": 75,
+    "observer": "Linux",
+    "notifications": "local journals only",
+    "as_of": "2026-12-30T11:00:02.465133Z",
+    "last_seq": 5,
+    "pending": 0,
+    "daily_count": 1,
+    "daily_date": "2026-12-30",
+    "daily_initial_export_release": "c99aca6b5aaaf51df8e7575259c3cf0881ad2b1d6ff8eec2cf89b76efb77d7e8",
+    "daily_actual_checks": 1,
+    "daily_runs": 0,
+    "interrupted_copy": {
+      "isolated_receiver": true,
+      "interruption": "synthetic failure before daily fetch after event commit",
+      "first_status": "partial",
+      "resume_status": "ok",
+      "files_requested_on_resume": [
+        "manifest.json",
+        "daily-2026-12-30.json"
+      ],
+      "repeat_status": "ok",
+      "duplicate_events": 0,
+      "sqlite_integrity_check": "ok"
+    }
+  },
+  "linux_regression": {
+    "command": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python -m pytest -q -m 'not integration' --tb=short tests/trading*_test.py tests/{architecture,atomic_file,auction_whole_quote,attack_husky_live,attack_husky_dispatch,attack_husky_rollover,attack_husky_milestone_2,small_cap_live}_test.py tests/{clock_sync,attack_husky_sell,attack_husky_paper,qmt_paper,datahub}_test.py",
+    "passed": 1035,
+    "subtests_passed": 36,
+    "warnings": 5,
+    "exit_code": 0
+  },
+  "pending": [
+    "Manual attribution and broker status review for order status 86",
+    "Authorized 120-day daily and 20-day auction seed and local daily source",
+    "Production-side SHM completeness evidence or verified replacement partitions",
+    "Approved 2027 M1 release, no preview",
+    "Candidate, ranking and order parity on approved data before local cutover",
+    "Two actual consecutive trading days with Linux offline",
+    "Old bridge dependency review before SHM-only maintenance",
+    "Separate authorization and implementation for real order submission, cancellation and position management"
+  ]
+}

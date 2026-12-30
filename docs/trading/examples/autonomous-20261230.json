@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-30",
+  "timezone": "Asia/Shanghai",
+  "release_sha256": "efd77014bd3e4a4c110fc30c93a38429903463a8b68d20192ac341e6a5be0148",
+  "runtime_sha256": "df4d010ef3d135d0b6f96109f1dbf0c9ab7695615d97eac8aeb40b39481fd606",
+  "task": "SBW-Autonomous-Node",
+  "principal": "Interactive/Limited",
+  "startup": "AtLogOn",
+  "mode": "shadow",
+  "transport": "local SHM",
+  "qmt_order_methods_used": false,
+  "dispatch": false,
+  "cancel": false,
+  "synthetic_reference_cny": 1000000,
+  "synthetic_checks": {
+    "description": "Isolated Session 0. Generated test boosters and quotes. No broker.",
+    "acer": {
+      "duration_seconds": 17.8,
+      "plans": {
+        "M1": 5
+      },
+      "accepted": {
+        "M1": 48
+      }
+    },
+    "dell": {
+      "initial_result": "M2 rejected with mixed dates",
+      "repair": "Aligned synthetic premarket and touch tables to 2026-12-30 and added publisher validation",
+      "duration_seconds": 32.657,
+      "plans": {
+        "M1": 5,
+        "M2": 5,
+        "SmallCap": 1
+      },
+      "accepted": {
+        "M1": 48,
+        "M2": 732,
+        "SmallCap": 1
+      },
+      "low_free_mib": 2184.7
+    }
+  },
+  "observation": {
+    "source": "acer",
+    "observer": "dell",
+    "protocol": "mutual TLS",
+    "alerts": "local",
+    "service_upgrade": [
+      {
+        "at": "15:47:24",
+        "state": "offline"
+      },
+      {
+        "at": "15:48:41",
+        "state": "unknown"
+      }
+    ]
+  },
+  "linux": {
+    "status_interval_seconds": 25,
+    "publish_at": [
+      "08:53",
+      "09:06"
+    ],
+    "first_scheduled_publish_pending": true
+  },
+  "regression": {
+    "passed": 1157,
+    "subtests": 14,
+    "warnings": 5
+  },
+  "pending": [
+    "morning input publication",
+    "real auction timing and upstream loss accounting",
+    "full offline day",
+    "manual unknown order review",
+    "2027 M1 release",
+    "account writer handover",
+    "old lot management and sell logic",
+    "external notification delivery"
+  ],
+  "after_close": {
+    "acer": {
+      "host": "acer",
+      "phase": "blocked",
+      "session": 2,
+      "issued": "2026-12-30T16:10:21.346830+08:00",
+      "account": "ok",
+      "unknown": 1,
+      "dispatch": false,
+      "review": true,
+      "backup": true,
+      "snapshot": {
+        "integrity": "ok",
+        "checks": [
+          "16:05"
+        ],
+        "runs": 0
+      }
+    },
+    "dell": {
+      "host": "dell",
+      "phase": "idle",
+      "session": 2,
+      "issued": "2026-12-30T16:10:16.713650+08:00",
+      "account": "ok",
+      "unknown": 0,
+      "dispatch": false,
+      "review": false,
+      "backup": true,
+      "snapshot": {
+        "integrity": "ok",
+        "checks": [
+          "16:00",
+          "16:05",
+          "16:08"
+        ],
+        "runs": 0
+      }
+    }
+  },
+  "program_rebuilt_identically": true
+}

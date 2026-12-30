@@ -11,13 +11,9 @@ from src.trading.deployment import Manifest, load_manifest
 
 
 def platform_checks() -> dict[str, bool]:
-    try:
-        os_info = platform.freedesktop_os_release()
-    except OSError:
-        os_info = {}
     return {
-        "debian_13": os_info.get("ID") == "debian" and os_info.get("VERSION_ID") == "13",
-        "arm64": platform.machine().lower() in {"aarch64", "arm64"},
+        "linux": sys.platform.startswith("linux"),
+        "x86_64": platform.machine().lower() in {"x86_64", "amd64"},
         "python_312": sys.version_info[:2] == (3, 12),
         "systemd": Path("/run/systemd/system").is_dir(),
     }
@@ -38,7 +34,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="离线部署检查，不连接 QMT，不授予委托权限")
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--root", type=Path, required=True, help="用于预览的交易数据根目录")
-    parser.add_argument("--check-host", action="store_true", help="同时检查当前 Linux 虚拟机平台")
+    parser.add_argument("--check-host", action="store_true", help="同时检查当前 Linux 运行主机平台")
     args = parser.parse_args(argv)
     try:
         manifest = load_manifest(args.manifest)

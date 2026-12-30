@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from deploy.trading.docker.synthetic_market import daily_market as _build_synthetic_v5_market
+from tests._synthetic_market import daily_market as _build_synthetic_v5_market
 from scripts import small_cap_v5_daily as daily
 from src.broker_contracts import BrokerEvent, OrderRequest
 from src.datahub.clock_sync import ClockGuard, ClockSkewError

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from datetime import date, datetime
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -16,6 +17,48 @@ from ..exceptions import DataSourceTimeout, ProviderPermissionError, ProviderUna
 from ..models import BarTimestamp, DataKind, DataRequest, DataResult
 from ..provider import MarketDataProvider
 from ..ticker import TickerMapper
+
+
+class DailyHttpsClient:
+    """Bounded Tushare Pro transport for the node. No SDK HTTP default or redirect."""
+
+    _methods = frozenset({'daily', 'daily_basic', 'moneyflow', 'stock_st', 'index_daily'})
+    _endpoint = 'https://api.waditu.com/dataapi'
+
+    def __init__(self, token: str, *, timeout: float = 12):
+        if not token or not token.isascii() or not token.isprintable() or ' ' in token:
+            raise ValueError('missing or invalid daily source')
+        self._token = token
+        self._timeout = timeout
+
+    def __getattr__(self, name: str):
+        if name not in self._methods:
+            raise AttributeError(name)
+        return partial(self._query, name)
+
+    def _query(self, method, /, *, fields='', **params):
+        import requests
+
+        if method not in self._methods:
+            raise ValueError('unsupported daily method')
+        params['ts_type_name'] = self._endpoint
+        body = dict(api_name=method, token=self._token, params=params, fields=fields)
+        try:
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.post(f'{self._endpoint}/{method}', json=body,
+                                        timeout=self._timeout, allow_redirects=False)
+                if response.status_code != 200:
+                    raise ValueError('daily transport')
+                payload = response.json()
+                data = payload['data']
+                if (payload['code'] != 0 or data.get('has_more') or not isinstance(data['items'], list)
+                        or not isinstance(data['fields'], list) or len(data['fields']) != len(set(data['fields']))):
+                    raise ValueError('daily response')
+                return pd.DataFrame(data['items'], columns=data['fields'])
+        except Exception:
+            # Vendor error messages and request bodies may include the credential.
+            raise ProviderUnavailable('daily data unavailable or incomplete') from None
 
 
 def _standard_stock_rows(frame: pd.DataFrame) -> pd.DataFrame:

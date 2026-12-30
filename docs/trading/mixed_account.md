@@ -1,6 +1,6 @@
 # 混合账户建账、订单归属与净值核算
 
-[实施计划](live_sim_plan.md) · [账户归属设计](live_sim_architecture.md) · [账本接口](../../src/trading/allocation.py) · [模拟验收](../../tests/trading_allocation_test.py)
+[交易架构 v1](arch_01.md) · [订单状态与恢复](order_lifecycle.md) · [账本接口](../../src/trading/allocation.py) · [模拟验收](../../tests/trading_allocation_test.py)
 
 本阶段提供 Python 记账接口和离线演练。日常入口不会自动建基线、分配柜台余额或连接正式账户。已有模拟服务继续使用原账本。未建基线的钱包仍以初始资金为份额，累计净划入为零。
 

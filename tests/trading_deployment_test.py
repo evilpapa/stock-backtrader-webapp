@@ -84,16 +84,15 @@ def test_cli_offline_and_host_check(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "must-never-appear" not in output
     assert json.loads(output)["host_checks"] is None
-    monkeypatch.setattr(trading_preflight.platform, "freedesktop_os_release",
-                        lambda: {"ID": "debian", "VERSION_ID": "13"})
-    monkeypatch.setattr(trading_preflight.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(trading_preflight.sys, "platform", "linux")
+    monkeypatch.setattr(trading_preflight.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(trading_preflight.sys, "version_info", (3, 12))
     monkeypatch.setattr(Path, "is_dir", lambda self: str(self) == "/run/systemd/system")
     assert trading_preflight.main(args + ["--check-host"]) == 0
     assert all(json.loads(capsys.readouterr().out)["host_checks"].values())
-    monkeypatch.setattr(trading_preflight.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(trading_preflight.platform, "machine", lambda: "aarch64")
     assert trading_preflight.main(args + ["--check-host"]) == 1
-    assert not json.loads(capsys.readouterr().out)["host_checks"]["arm64"]
+    assert not json.loads(capsys.readouterr().out)["host_checks"]["x86_64"]
     assert not list(tmp_path.iterdir())
 
 

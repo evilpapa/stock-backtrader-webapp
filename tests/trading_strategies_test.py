@@ -58,7 +58,14 @@ class StrategyAdapterTest(unittest.TestCase):
             if spec.kind != "backtrader":
                 continue
             with self.subTest(strategy=spec.strategy_id):
-                signals = run_backtrader_signals(spec.strategy_id, self.prices, self.days,
+                prices = self.prices
+                if spec.strategy_id == 'cycle_agnostic':
+                    from src.strategy.cycle_agnostic_core import DEFAULT_BUCKET_MAP
+                    # Reuse the two synthetic series under the strategy's ETF universe.
+                    frames = tuple(self.prices.values())
+                    prices = {symbol: frames[i % len(frames)].copy()
+                              for i, symbol in enumerate(DEFAULT_BUCKET_MAP)}
+                signals = run_backtrader_signals(spec.strategy_id, prices, self.days,
                                                 params=params.get(spec.strategy_id), initial_cash=100_000.)
                 self.assertTrue(signals, spec.strategy_id)
                 for signal in signals:

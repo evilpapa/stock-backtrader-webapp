@@ -1,10 +1,10 @@
-# D08 · 模拟实例入口
+# 模拟实例入口
 
-[实施计划](live_sim_plan.md) · [配置样例](../../deploy/trading/instances.example.toml) · [桥接端契约](bridge_binding.md)
+[交易架构 v1](arch_01.md) · [配置样例](../../deploy/trading/instances.example.toml) · [桥接端契约](bridge_binding.md)
 
-`python -m scripts.trading_instance` 每次运行一个实例的一个阶段。仅接受模拟环境。现有 systemd 服务仍调用原脚本，未切换到新入口。**同一账户不能并行运行新旧调度。** 旧账本和状态须先完成 [D09 迁移](simulation_migration.md)及 [D10 调度互斥演练](simulation_schedule.md)。
+`python -m scripts.trading_instance` 每次运行一个实例的一个阶段。仅接受模拟环境。现有 systemd 服务仍调用原脚本，未切换到新入口。**同一账户不能并行运行新旧调度。** 旧账本和状态须先完成 [迁移](simulation_migration.md)及 [调度互斥演练](simulation_schedule.md)。
 
-已导入 [D15 发布包](simulation_release.md) 的账户必须从本地生效程序及对应 Python 环境运行。此时 prepare 核验每日快照，执行和续跑直接使用已发布的只读输入，不再在本地重新生成。下表的首次准备流程用于尚未发布的模拟目录。
+已导入 [发布包](simulation_release.md) 的账户必须从本地生效程序及对应 Python 环境运行。此时 prepare 核验每日快照，执行和续跑直接使用已发布的只读输入，不再在本地重新生成。下表的首次准备流程用于尚未发布的模拟目录。
 
 ## 支持范围
 
@@ -19,7 +19,7 @@
 | shadow | status、holdings、plan | 查看隔离状态目录或物理持仓。计划以独立预算和空仓为起点，不借用稳定实例的计划或钱包 |
 
 - 只有 execute、resume、auction、sell、cleanup 接受且要求显式传入 `--enable-orders`。清单必须为 stable + auto，桥接必须为模拟主机并明确允许委托。新方法与服务端拦截规则见[桥接契约](bridge_binding.md)。
-- 所有正式实例、未知策略、disabled、静态 sell_only 和未实现的阶段组合均拒绝。只卖通过 [D14 运行控制](simulation_risk.md)对已登记的 auto 实例设置。新单与清理还必须有独立有效的账户及实例授权。命令行不允许覆盖账户、资金、日期、日历、模型版本、账本或状态目录。使用上海时区当日日期。
+- 所有正式实例、未知策略、disabled、静态 sell_only 和未实现的阶段组合均拒绝。只卖通过 [运行控制](simulation_risk.md)对已登记的 auto 实例设置。新单与清理还必须有独立有效的账户及实例授权。命令行不允许覆盖账户、资金、日期、日历、模型版本、账本或状态目录。使用上海时区当日日期。
 - 查询与预览只写标准输出，不运行旧脚本的同步、文件锁、日志或报告归档。已关闭的账本仅在没有 WAL 时用只读不可变方式读取，若查询期间账本变化则拒绝结果。活动账本通过 SQLite 只读事务读取已提交的 WAL 数据。
 - 影子预览需要预先放好当日输入。小市值从本实例的 `targets_YYYYMMDD.csv` 读取权重，用同一桥接的新鲜行情测算目标股数。Husky 从 `picks_YYYYMMDD.csv` 读取已评分候选，复用半仓预算和整手计算。缺失输入报错。此阶段不生成影子选股输入，不模拟持续成交。
 - 旧脚本的行情日历与盘前基础数据依赖仍保留。手工入口不走旧脚本的服务日志和桌面通知封装。D10 定时入口单独记录实例日志，阶段退出码沿用原脚本。当前只验证了替身数据，未连接任何终端。

@@ -108,3 +108,60 @@ def store_summary(directory: Path, summary: Summary) -> None:
                 raise
     finally:
         os.close(fd)
+
+
+class ShadowStatus(_Record):
+    strategy: Literal['M1']
+    mode: Literal['disabled', 'observe', 'shadow']
+    stage: Literal['missing', 'ready', 'closed', 'calendar', 'running', 'stopped', 'missed',
+                   'offline', 'worker', 'push', 'clock', 'input', 'done', 'disabled', 'observe',
+                   'interrupted', 'memory', 'timeout', 'unverified']
+    plans: Count = 0
+    protected: Count = 0
+
+
+class AutonomousSummary(_Record):
+    host: Literal['acer']
+    issued: AwareDatetime
+    release: str = Field(pattern='^[0-9a-f]{64}$')
+    session: int = Field(gt=0)
+    phase: Literal['idle', 'running', 'stopped', 'shutdown', 'blocked']
+    stopped: bool
+    dispatch: Literal[False]
+    account: Literal['ok', 'offline', 'idle']
+    checked: AwareDatetime | None
+    unknown: Count | None
+    frozen: bool | None
+    workers: list[ShadowStatus] = Field(min_length=1, max_length=1)
+    watch: bool
+    review: bool
+    backup: bool
+    source: Literal['published', 'local'] = 'published'
+    preparation: Literal['waiting', 'running', 'seed', 'source', 'daily', 'auction', 'model',
+                         'candidate', 'ready', 'matched', 'mismatch', 'closed', 'error'] = 'waiting'
+    data_day: str | None = Field(default=None, pattern=r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+    clock_ok: bool | None = None
+    outbox: bool = False
+
+    @model_validator(mode='after')
+    def scope(self) -> Self:
+        if [w.strategy for w in self.workers] != ['M1']:
+            raise ValueError('unexpected strategy scope')
+        ok = self.account == 'ok'
+        if (ok != (self.unknown is not None) or ok != (self.frozen is not None)
+                or ok != (self.checked is not None) or self.checked and self.checked > self.issued):
+            raise ValueError('inconsistent account check')
+        if self.stopped != (self.phase == 'stopped') and self.phase != 'shutdown':
+            raise ValueError('inconsistent stop state')
+        if any(w.protected > w.plans for w in self.workers):
+            raise ValueError('invalid counts')
+        return self
+
+
+def autonomous_snapshot(raw: bytes, host: str, now: datetime, max_age: int = 60) -> AutonomousSummary:
+    if len(raw) > 8192:
+        raise ValueError('oversized node summary')
+    item = AutonomousSummary.model_validate_json(raw)
+    if item.host != host or not 0 <= (now - item.issued).total_seconds() <= max_age:
+        raise ValueError('wrong or stale node summary')
+    return item

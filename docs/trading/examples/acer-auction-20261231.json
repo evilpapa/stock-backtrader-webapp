@@ -1,0 +1,244 @@
+{
+  "date": "2026-12-30",
+  "timezone": "Asia/Shanghai",
+  "target_session": "2026-12-31",
+  "host": "acer",
+  "live_auction_result": null,
+  "dispatch": false,
+  "review_preserved": true,
+  "rolling_publish": false,
+  "release": {
+    "sha256": "47e783a25fef908d6902712d9fa72f5ee055ef2ec21fb28565d1bdd2253b7f9d",
+    "previous": "44e530617069a1dbc6ec6051539a5717cbcc8bab57fc7314bcdd0d3c4a1ebc95",
+    "deterministic_repack": true,
+    "installed_probe_sha256": "39edf8f4e993a94d67ab0edec35c38afd2b9f9e4b59084e2d656f796a9c16eb6",
+    "manager": "Running",
+    "manager_release_verified": true,
+    "backup_preserved": true
+  },
+  "clock": {
+    "previous_server": "time.windows.com,0x9",
+    "previous_special_poll_interval_s": 32768,
+    "previous_samples": 4,
+    "previous_timeouts": 3,
+    "previous_leap": 3,
+    "peers": [
+      "ntp.aliyun.com,0x8",
+      "ntp.tencent.com,0x8",
+      "time.cloudflare.com,0x8"
+    ],
+    "config_read_back": true,
+    "initial_sync": {
+      "local_time": "21:11:54",
+      "source": "ntp.aliyun.com",
+      "leap": 0,
+      "error": 0,
+      "phase_ms": -69.0546
+    },
+    "next_sample": {
+      "local_time": "21:12:10",
+      "source": "time.cloudflare.com",
+      "leap": 0,
+      "error": 0,
+      "phase_ms": -77.5233
+    },
+    "stripchart": {
+      "samples_per_peer": 5,
+      "success_ms": {
+        "ntp.aliyun.com": [
+          -51.98,
+          -53.61,
+          -53.6,
+          -54.87,
+          -56.29
+        ],
+        "ntp.tencent.com": [
+          -53.29,
+          -57.72,
+          -55.66,
+          -53.87
+        ],
+        "time.cloudflare.com": [
+          -88.93,
+          -65.85,
+          -101.73,
+          -94.68,
+          -62.55
+        ]
+      }
+    },
+    "fixed_poll_trial": {
+      "peers": [
+        "ntp.aliyun.com,0x9",
+        "ntp.tencent.com,0x9",
+        "time.cloudflare.com,0x9"
+      ],
+      "interval_s": 1200,
+      "last_sync_error_before_next_poll": 2,
+      "stale_sample_at": "21:31:05",
+      "age_s": 1135.62,
+      "next_success": "21:31:54",
+      "last_sync_error_after": 0,
+      "phase_ms_after": -43.2215
+    },
+    "mode": "adaptive",
+    "poll_interval_s": [
+      128,
+      512
+    ],
+    "previous_min_max_exponents": [
+      10,
+      15
+    ],
+    "min_max_exponents": [
+      7,
+      9
+    ],
+    "adaptive_sync": {
+      "local_time": "21:32:31",
+      "source": "ntp.aliyun.com",
+      "leap": 0,
+      "error": 0,
+      "phase_ms": -45.3333
+    },
+    "observation": {
+      "start_local": "21:33:13",
+      "end_local": "21:37:24",
+      "nominal_interval_seconds": 10,
+      "samples": 26,
+      "stale_error_2_times": [
+        "21:34:44",
+        "21:34:54"
+      ],
+      "automatic_syncs": [
+        {
+          "time": "21:34:56",
+          "phase_ms": -43.7506,
+          "error": 0
+        },
+        {
+          "time": "21:37:04",
+          "phase_ms": -42.207,
+          "error": 0
+        }
+      ],
+      "source": "ntp.aliyun.com",
+      "long_term_stability_verified": false
+    }
+  },
+  "windows_tasks": {
+    "clock": {
+      "name": "SBW-Auction-Clock-20261231",
+      "triggers": [
+        "08:35",
+        "09:01"
+      ],
+      "next_run_as_read": "2026-12-31T08:35:35+08:00",
+      "enabled": true,
+      "wake": true,
+      "active_resync_cutoff": "09:06"
+    },
+    "capture": {
+      "name": "SBW-Auction-Capture-20261231",
+      "state": "Ready",
+      "enabled": true,
+      "triggers": [
+        "09:09",
+        "09:13",
+        "09:16",
+        "09:19",
+        "09:22",
+        "09:24"
+      ],
+      "logon_window": [
+        "09:09:00",
+        "09:26:05"
+      ],
+      "next_run_as_read": "2026-12-31T09:09:09+08:00",
+      "same_user_as_node": true,
+      "logon": "Interactive",
+      "level": "Limited",
+      "multiple_instances": "IgnoreNew",
+      "wake": true,
+      "start_when_available": true,
+      "max_minutes": 25,
+      "subscription_from": "09:13:00",
+      "exchange_times": [
+        "09:15:00",
+        "09:26:05"
+      ],
+      "unsubscribe_from": "09:26:10"
+    }
+  },
+  "linux_readback": {
+    "timer": "sbw-auction-readback-20261231.timer",
+    "times": [
+      "09:28",
+      "09:35"
+    ],
+    "transient": true,
+    "command": "sbw-node auction acer"
+  },
+  "live_after_hours_smoke": {
+    "date": "2026-12-30",
+    "started": "21:18:18",
+    "session": 2,
+    "exit_code": 0,
+    "allowed_methods": [
+      "ping",
+      "quote_subscription_status",
+      "subscribe_whole_quote",
+      "quote_keepalive",
+      "unsubscribe_whole_quote"
+    ],
+    "subscription_clients": [
+      0,
+      1,
+      0
+    ],
+    "packets": 3,
+    "raw_events": 52547,
+    "accepted_auction_rows": 0,
+    "ring_samples": 11,
+    "unread_end": 0,
+    "overwritten": 0,
+    "skipped": 0,
+    "generation_changes": 0,
+    "producer_counters_available": false,
+    "full_window": false,
+    "verified": false,
+    "smoke_task_removed": true
+  },
+  "synthetic_late_arrivals_on_acer": {
+    "symbols": 5500,
+    "rows": 55000,
+    "simulated_lag_ms": 130,
+    "late_rows": 5500,
+    "changed_54": 0,
+    "changed_57": 5500,
+    "both_on_time": 5500,
+    "verified": false
+  },
+  "synthetic_full_window_on_acer": {
+    "offline": true,
+    "time_compressed": true,
+    "session_input": "synthetic",
+    "packets": 54,
+    "rows": 291500,
+    "both_on_time": 5500,
+    "parts": 26,
+    "ring_samples": 791,
+    "phase": "finished",
+    "after_window_refused": true,
+    "peak_working_set_mib": 244,
+    "processing_seconds": 10.3,
+    "verified": false
+  },
+  "regression": {
+    "command": "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python -m pytest -q -m 'not integration' --tb=short tests/trading*_test.py tests/{architecture,atomic_file,auction_whole_quote,attack_husky_live,attack_husky_dispatch,attack_husky_rollover,attack_husky_milestone_2,small_cap_live}_test.py tests/{clock_sync,attack_husky_sell,attack_husky_paper,qmt_paper,datahub}_test.py",
+    "passed": 1066,
+    "subtests": 36,
+    "warnings": 5,
+    "integration": false
+  }
+}

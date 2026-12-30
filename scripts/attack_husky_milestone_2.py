@@ -14,7 +14,6 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from scripts import attack_husky_rollover as rollover
 from scripts.attack_husky import r35_history, r36_jump, r40_risk
 from scripts.attack_husky.r23_batch import schedule
 from scripts.attack_husky.r33_universe import TARGETS as TOUCH
@@ -49,6 +48,8 @@ HISTORY = ["max57", "last57", "bid_size157", "pre_close57", "md_time57"]
 
 
 def load_models(day, keys):
+    from scripts import attack_husky_rollover as rollover
+
     if keys == ("sell10",):
         # Carry exits must remain available even when a buy-side model is offline.
         return rollover.load_models(live.PAPER_STATE_DIR, day, keys)
@@ -67,6 +68,8 @@ def load_models(day, keys):
 
 
 def validate(args, day):
+    from scripts import attack_husky_rollover as rollover
+
     if args.account != live.DEFAULT_SIM_ACCOUNT_ID or args.strategy != STRATEGY or args.capital != CAPITAL:
         raise ValueError("milestone-2 requires its own one-million simulation wallet")
     if (

@@ -10,11 +10,12 @@ import json
 import math
 import sqlite3
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from src.atomic_file import exclusive_file
 from src.broker_contracts import BrokerEvent, OrderRequest, TERMINAL
 from src.datahub.ticker import TickerMapper
 from src.execution_targets import iso_day
@@ -242,16 +243,13 @@ class PortfolioLedger:
     @contextmanager
     def account_command(self, account):
         """One local command at a time, including RPCs, without holding a SQLite write lock."""
-        import fcntl
-
         if self._read_only:
             raise RuntimeError("read-only ledger cannot dispatch orders")
         identity = hashlib.sha256(account.encode()).hexdigest()[:24]
         path = self._path.with_name(f".{self._path.name}.{identity}.execution.lock")
-        # Keep the inode stable. Closing the descriptor also releases a crashed process's lock.
-        with path.open("a") as handle:
+        with ExitStack() as stack:
             try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                stack.enter_context(exclusive_file(path))
             except BlockingIOError as exc:
                 raise AccountExecutionBusy("account command already in progress") from exc
             yield

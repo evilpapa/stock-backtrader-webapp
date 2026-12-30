@@ -1,20 +1,22 @@
-# D07 · QMT 桥接身份与只读通道
+# QMT 桥接身份与只读通道
 
-适用范围为[实施计划](live_sim_plan.md)的 D07。D06 已在 Mac 的 [Kiri 隔离环境](kiri_drill.md)验证合成队列，现行两个模拟任务仍使用原连接。以下设计与验证不授予正式接入权限。
+[交易架构 v1](arch_01.md) · [配置样例](../../deploy/trading/instances.example.toml) · [桥接客户端](../../src/datahub/providers/qmt_bridge.py)
+
+模拟任务沿用模拟桥接，正式侧在 v1 架构中暂缓 Valkey DB 并改用同机 SHM。以下设计与验证不授予正式接入权限。
 
 ## 端点与凭据
 
 | 配置 | 模拟侧 | 正式侧 |
 | --- | --- | --- |
-| 运行主机 | Linux 开发机 | Mac 192.168.2.200 上待验收的正式环境 |
+| 运行主机 | Linux 控制机 | 192.168.0.200 上待验收的正式环境 |
 | environment | sim | live |
 | qmt_host | 192.168.0.100 | 192.168.0.200 |
 | channel 示例 | sim-vk | live-vk |
 | DataHub 连接地址示例 | 本机 127.0.0.1，6379，DB 5 | 正式执行主机本地 127.0.0.1，6380，DB 5 |
 | Windows Bridge 连接方向 | 192.168.0.100 → Linux 的模拟 Valkey | 192.168.0.200 → 未来独立的正式 Valkey |
 
-- 表中是连接目标。当前 Kiri 演练 Valkey 不向宿主机或 Windows 发布端口。容器内的回环地址仅属于本容器，接入前须核验受控的本地通道。
-- 端口和 DB 是[清单样例](../../deploy/trading/instances.example.toml)的建议值。qmt_host 表示 QMT 终端。DataHub 固定连接部署主机本地的 Valkey，Windows 端使用对应服务器可达的局域网地址。Linux 和虚拟机各运行独立实例，禁止跨环境连接及自动接管。
+- 表中是通道隔离目标。若未来正式侧启用独立 Valkey，接入前须核验受控的本地通道与独立访问控制。
+- 端口和 DB 是[清单样例](../../deploy/trading/instances.example.toml)的建议值。qmt_host 表示 QMT 终端。DataHub 固定连接部署主机本地的 Valkey，Windows 端使用对应服务器可达的局域网地址。Linux 和目标节点各运行独立实例，禁止跨环境连接及自动接管。
 - 每套环境分别为 DataHub 客户端和 Windows Bridge 配置独立的 Valkey 用户及密码。按下表分配所需队列、回复键、事件和订阅权限，其他环境不得访问。连接密码仅由各自的私有配置提供。主机访问控制还需独立限制来源，禁止把同一个 Valkey 的不同 DB 当作环境隔离。
 - [实例入口](../../src/trading/deployment.py)接收部署清单、实例名和本机独立提供的私有字典。私有字典必须显式给出 environment、account_alias、qmt_host、channel、valkey_port、valkey_db、account_id、username、password。前六项与实例绑定逐项比对，后三项不进入清单、预检输出或配置对象的常规打印。禁止记录原始字典。D08 从当前用户独占的 TOML 加载私有配置。
 - channel 是部署标识。SDK 的队列按账户命名，私有 account_id 绑定真实的券商账户，公开 account_alias 只用于本地配置及目录。凭据、网络路由及终端身份标签须分别核实。

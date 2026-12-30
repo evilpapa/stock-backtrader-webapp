@@ -6,10 +6,8 @@
 
 ## Backtrader 示例
 
-创建输入清单 `manifest.json`，文件路径相对于清单所在目录。价格文件为DataHub转换后的
-`date,open,high,low,close,volume`，支持CSV和Parquet；也接受DataHub标准的带时区
-`datetime`列，经 `to_backtrader_ohlcv()` 转成上海交易日与标准列，保留 `amount` 和DataFrame
-来源/复权/版本属性，不再次做单位转换。`prices`的键是原策略数据源名称。
+创建输入清单 `manifest.json`，文件路径相对于清单所在目录。价格文件为DataHub转换后的`date,open,high,low,close,volume`，支持CSV和Parquet；也接受DataHub标准的带时区
+`datetime`列，经 `to_backtrader_ohlcv()` 转成上海交易日与标准列，保留 `amount` 和 DataFrame 来源/复权/版本属性，不再次做单位转换。`prices`的键是原策略数据源名称。
 
 ```json
 {

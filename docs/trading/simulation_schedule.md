@@ -1,6 +1,6 @@
 # D10 · 模拟实例的 systemd 调度
 
-[实施计划](live_sim_plan.md) · [实例运行](simulation_instance.md) · [迁移与恢复](simulation_migration.md) · [调度入口](../../scripts/trading_schedule.py)
+[交易架构 v1](arch_01.md) · [实例运行](simulation_instance.md) · [迁移与恢复](simulation_migration.md) · [调度入口](../../scripts/trading_schedule.py)
 
 本阶段交付用户级 systemd 模板、启动检查和离线演练。**当前两套模拟任务仍由原定时器运行。** 渲染命令只向新目录输出文件，不安装、启停、屏蔽或重载任何服务。正式主机和候选实例不在范围内。
 

@@ -1,5 +1,6 @@
 """Stage a file next to its destination and publish it on success."""
 
+import errno
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -65,3 +66,26 @@ def atomic_file(path: Path, *, replace: bool = True, exist_ok: bool = True) -> I
                 os.link(staged, path)
         else:
             os.link(staged, path)
+
+
+@contextmanager
+def exclusive_file(path: Path):
+    """Hold a nonblocking exclusive local file lock until close or process exit."""
+    # Never unlink the file. Closing the descriptor releases the OS lock on exit.
+    with path.open('a+b') as handle:
+        if os.name == 'nt':
+            import msvcrt
+
+            # Windows allows a range beyond EOF. Always lock the same first byte.
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                raise BlockingIOError('local lock busy') from exc
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield

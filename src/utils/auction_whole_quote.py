@@ -456,6 +456,11 @@ class WholeQuoteAuctionCollector:
                 "accepted_rows": len(self._cols["security_id"]),
             }
 
+    def raw_frame(self) -> pd.DataFrame:
+        """Snapshot in arrival order, retaining duplicate timestamps for feed diagnostics."""
+        with self._lock:
+            return pd.DataFrame(self._cols, columns=AUCTION_FIELDS)
+
     def to_dataframe(
         self,
         *,

@@ -1,7 +1,0 @@
-# 只对本次试跑生效。没有定时任务或买卖、撤单权限。
-target_session = 2027-01-04
-# 默认通过隔离合成通道验证。只读联调必须另行指定私有配置和账户别名。
-identity = true
-snapshot = true
-small = true
-husky = true

@@ -13,14 +13,12 @@ uv run python -m examples.intraday_execution paper --help
 
 同一调仓先等卖出确认再推进买入。观察期后仍未知的订单保留冻结，恢复使用同一委托身份。已受理、全成、部分成交及撤单结果的含义见 [订单状态与恢复](order_lifecycle.md)。
 
-- [模拟与实盘并行设计](live_sim_architecture.md) · [开发实施计划](live_sim_plan.md) · [模拟实例入口](simulation_instance.md) · [Debian 13 双架构验证](debian13_docker.md)
+- [交易架构 v1 · Linux 集中模拟，Acer 多日自治](arch_01.md) · Linux 集中模拟、Dell 桥接、Acer 本地决策与离线回传。
+- [Acer 自治节点运行手册](windows_autonomous.md) · M1 影子日程、输入切换、断点补传、监控、停发和恢复。
+- [模拟实例入口](simulation_instance.md) · [模拟调度](simulation_schedule.md) · [离线迁移与恢复](simulation_migration.md) · [桥接身份与绑定](bridge_binding.md)
 - [模拟程序发布、每日快照与回滚](simulation_release.md)
 - [只读交易监控、独立告警与停发](trading_monitor.md)
 - [同版本日对照与候选独立日报](daily_comparison.md) · [稳定对照样例](examples/d17/comparison.md) · [候选样例](examples/d17/candidates.md)
-- [Mac Kiri 服务部署、复验与恢复](kiri_drill.md)
-- [本机 Kiri 备用、出门前交接与一键启停](kiri_standby.md)
-- [1 月 4 日前的正式环境配置、可选试跑和阻塞项](live_trial.md)
-- [上线前模拟演练、故障处置和待确认参数](simulation_acceptance.md)
 - [模拟账户授权与停发](simulation_risk.md)
 - [混合账户建账、划拨与净值核算](mixed_account.md)
 - [策略目标输入](strategies.md)
