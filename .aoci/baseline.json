@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-29T15:52:21Z",
+  "updated_at": "2026-12-29T17:13:32Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -1072,9 +1072,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f15cf8af8edec21c5cc1f25b9fe7b593e3ad100366b446f198046f933e5ebde7",
-      "size": 330819,
-      "normalized_sha256": "f15cf8af8edec21c5cc1f25b9fe7b593e3ad100366b446f198046f933e5ebde7"
+      "sha256": "9de6015f025910d8843392fda12ed9bc8f052b0c064777da420dd222e654c1f8",
+      "size": 331092,
+      "normalized_sha256": "9de6015f025910d8843392fda12ed9bc8f052b0c064777da420dd222e654c1f8"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -5788,9 +5788,9 @@
     },
     "src/frames/strategy_calendar.py": {
       "role": "index",
-      "sha256": "a64991bfa28683733a4f0520328b508b437086f299bef149b597ec2d29679bfc",
-      "size": 7431,
-      "normalized_sha256": "a64991bfa28683733a4f0520328b508b437086f299bef149b597ec2d29679bfc"
+      "sha256": "3ddf063c93be2128db492b124ef9b8ba02dfa38ddcffd13ee2d9edd0b050d1ed",
+      "size": 23895,
+      "normalized_sha256": "3ddf063c93be2128db492b124ef9b8ba02dfa38ddcffd13ee2d9edd0b050d1ed"
     },
     "src/frames/strategy_management.py": {
       "role": "index",
@@ -5806,9 +5806,9 @@
     },
     "src/frames/strategy_template.py": {
       "role": "index",
-      "sha256": "061e962de0796def9d8d295ef4a6dd9e97ed70f6a330374ba75f7aac819bd94a",
-      "size": 36149,
-      "normalized_sha256": "061e962de0796def9d8d295ef4a6dd9e97ed70f6a330374ba75f7aac819bd94a"
+      "sha256": "e5ed74d3005759ad16bcd8626b830bc6f98e18df101a7c63aeb3f9191a54ec55",
+      "size": 35461,
+      "normalized_sha256": "e5ed74d3005759ad16bcd8626b830bc6f98e18df101a7c63aeb3f9191a54ec55"
     },
     "src/frames/summary.py": {
       "role": "index",
@@ -7054,9 +7054,9 @@
     },
     "tests/streamlit_strategies_test.py": {
       "role": "observe",
-      "sha256": "4d8764b5175fcd431a4dcd6c18d9c67da69ae6ddc58c222b51e5ddb9d812d260",
-      "size": 27626,
-      "normalized_sha256": "4d8764b5175fcd431a4dcd6c18d9c67da69ae6ddc58c222b51e5ddb9d812d260"
+      "sha256": "9e54d81b08feecf1701507bdd1e6188b04e55706305a34841cc47e04ef2cafb2",
+      "size": 29654,
+      "normalized_sha256": "9e54d81b08feecf1701507bdd1e6188b04e55706305a34841cc47e04ef2cafb2"
     },
     "tests/trading_account_execution_test.py": {
       "role": "observe",

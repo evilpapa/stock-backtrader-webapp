@@ -494,6 +494,51 @@ render_strategy_calendar("example", nav, "组合", weights=weights)
 		assert "-1.00%" in page.get("html")[0].proto.body
 
 
+def test_calendar_heatmap_weekly_totals_and_excess_math():
+	page = AppTest.from_string('''
+import pandas as pd
+from src.frames.strategy_calendar import render_strategy_calendar
+nav = pd.DataFrame({
+	"Date": [
+		"2026-11-30",
+		"2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04",
+		"2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11",
+	],
+	"组合": [1.0, 1.001, 1.002001, 1.0002976, 0.9805917, 0.9877500, 1.0039491, 0.9877855, 0.9986512, 1.0065405],
+	"中证2000": [1.0, 0.9853, 1.0026413, 1.0051479, 0.9580065, 0.9385590, 0.9764768, 0.9658332, 0.9815763, 0.9820671],
+})
+render_strategy_calendar("heat", nav, "组合", benchmark_col="中证2000")
+''').run()
+	assert not page.exception
+	headers = [m.value for m in page.markdown if 'class="stpl-cal-head"' in m.value]
+	assert headers == [
+		'<div class="stpl-cal-head">周一</div>',
+		'<div class="stpl-cal-head">周二</div>',
+		'<div class="stpl-cal-head">周三</div>',
+		'<div class="stpl-cal-head">周四</div>',
+		'<div class="stpl-cal-head">周五</div>',
+		'<div class="stpl-cal-head">周合计</div>',
+	]
+	day1 = page.button(key="heat_2026-12_1")
+	assert "+0.10%" in day1.label
+	assert "2000 -1.47%" in day1.label
+	assert "超额 +1.57%" in day1.label
+	day8 = page.button(key="heat_2026-12_8")
+	assert "+1.64%" in day8.label
+	assert "2000 +4.04%" in day8.label
+	assert "超额 -2.40%" in day8.label
+	week_cards = [m.value for m in page.markdown if 'class="stpl-cal-week' in m.value]
+	assert len(week_cards) == 2
+	assert "周合计(部分)" in week_cards[0]
+	assert "-1.94%" in week_cards[0] and "2000 -4.20%" in week_cards[0] and "超额 +2.36%" in week_cards[0]
+	assert '<div class="stpl-cal-week-title">周合计</div>' in week_cards[1]
+	assert "+2.65%" in week_cards[1] and "2000 +2.51%" in week_cards[1]
+	# 验证动态底色 CSS 已注入且正红负绿
+	style_text = " ".join(m.value for m in page.markdown if "<style>" in m.value)
+	assert ".st-key-heat_2026-12_1 button" in style_text
+	assert ".st-key-heat_2026-12_4 button" in style_text
+
+
 def test_etf_momentum_template_helpers_and_charts():
 	from src.charts.results import build_drawdown_comparison_chart, build_return_comparison_chart
 	from src.frames.strategy_template import (

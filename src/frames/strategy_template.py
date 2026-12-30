@@ -374,8 +374,8 @@ STRATEGY_TEMPLATE_CSS = """
 .stpl-scroll .stpl-positions :is(td,th):first-child { text-align: left; font-weight: 600; }
 .stpl-scroll .stpl-positions th { position: sticky; top: 0; border-radius: 0; }
 .stpl-positions small { display: block; color: #7688a3; font-weight: 400; }
-[class*="st-key-stpl_"] button[data-variant] p, [class*="st-key-calendar_"] button[data-variant] p { color: inherit; }
-[class*="st-key-calendar_"], [class*="st-key-stpl_"] {
+[class*="st-key-stpl_"] button[data-variant] p { color: inherit; }
+[class*="st-key-stpl_"] {
 	border-color: #e2e8f0; border-radius: 16px; box-shadow: 0 2px 10px #0f172a0a;
 }
 [class*="st-key-stpl_"] button[data-variant="pills"][data-selected="true"] {
@@ -387,17 +387,6 @@ STRATEGY_TEMPLATE_CSS = """
 [class*="st-key-stpl_"] button[data-variant="segmented_control"][data-selected="true"] {
 	background: #eef2ff; color: #4338ca;
 }
-[class*="st-key-calendar_"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(7)) {
-	flex-wrap: nowrap; gap: 4px;
-}
-[class*="st-key-calendar_"] [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(7)) > [data-testid="stColumn"] {
-	min-width: 0; flex: 1 1 0%;
-}
-[class*="st-key-calendar_"] button { min-width: 0; padding: 4px; }
-[class*="st-key-calendar_"] button:disabled { background: #f1f5f9; border-color: transparent; }
-[class*="st-key-calendar_"] button[data-variant="segmented_control"][data-selected="true"],
-[class*="st-key-calendar_"] button[kind="primary"] { background: #2563eb; border-color: #2563eb; }
-[class*="st-key-calendar_"] button[data-selected="true"] { color: white !important; }
 </style>
 """
 
@@ -1100,8 +1089,10 @@ def render_strategy_dashboard(
 		has_drawdown = not drawdown.empty and "Date" in drawdown.columns
 		if has_drawdown or not cumulative.empty:
 			_render_drawdown_curve_card(config, cumulative, drawdown, strategy_col, selected_benchmarks)
+		cal_benchmark = selected_benchmarks[0] if selected_benchmarks else (benchmarks[0] if benchmarks else None)
 		render_strategy_calendar(
-			config.key, cumulative, strategy_col, weights=weights, records=records, account=account, trades=trades,
+			config.key, cumulative, strategy_col, benchmark_col=cal_benchmark,
+			weights=weights, records=records, account=account, trades=trades,
 			frequency=config.frequency,
 		)
 	elif fallback_image is not None:
