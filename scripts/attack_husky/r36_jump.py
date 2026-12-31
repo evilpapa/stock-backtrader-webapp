@@ -46,27 +46,41 @@ def features(q, clock):
 
 def dataset(y, clock):
     q = read_frame(CACHE / f"auction{y}.duckdb")
+    close = read_frame(CACHE / f"daily{y}.duckdb", columns=KEY + ["close"]).set_index(
+        KEY, verify_integrity=True
+    )
+    return training_rows(q, close, clock)
+
+
+def training_rows(q, close, clock):
     price = q["last" + clock]
     gap = price / q["pre_close" + clock] - 1
     q = q.loc[price.gt(0) & gap.lt(DEEP) & q.ts_code.str.startswith(("60", "00", "30", "688"))].reset_index(
         drop=True
     )
     x = features(q, clock)
-    close = read_frame(CACHE / f"daily{y}.duckdb", columns=KEY + ["close"]).set_index(
-        KEY, verify_integrity=True
-    )
     x["jump"] = q.auction.where(q.auction.gt(0)) / x.price - 1
     x["gain"] = q.join(close, on=KEY).close / q.auction.where(q.auction.gt(0)) - 1
     return pd.concat([q[KEY], x], axis=1)
 
 
 def forecast(train, current, clock, year):
-    names = [k for k in train if k not in KEY + ["jump", "gain"]]
     result = current[KEY + ["price", "jump", "gain"]].copy()
     if train.date.max() >= current.date.min():
         raise ValueError("Overlapping train and test")
+    models = fit_sample(train, DEST / "models" / f"{year}_{clock}")
+    for name, model in models.items():
+        result[name] = model.predict(current[model.feature_name()], num_threads=4)
+    if not np.isfinite(result[list(TARGETS)]).all().all():
+        raise ValueError("Invalid predictions")
+    return result
+
+
+def fit_sample(train, directory):
+    names = [k for k in train if k not in KEY + ["jump", "gain"]]
     valid = train.jump.notna()
-    with atomic_file_batch(DEST / "models" / f"{year}_{clock}") as batch:
+    models = {}
+    with atomic_file_batch(directory) as batch:
         for name in TARGETS:
             params = {
                 "num_leaves": 15,
@@ -91,10 +105,8 @@ def forecast(train, current, clock, year):
                 params, lgb.Dataset(train.loc[mask, names], label=target[mask]), num_boost_round=60
             )
             model.save_model(str(batch.path(name + ".txt")))
-            result[name] = model.predict(current[names], num_threads=4)
-    if not np.isfinite(result[list(TARGETS)]).all().all():
-        raise ValueError("Invalid predictions")
-    return result
+            models[name] = model
+    return models
 
 
 def run(clock):

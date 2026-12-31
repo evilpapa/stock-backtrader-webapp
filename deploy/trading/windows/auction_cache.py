@@ -1,10 +1,10 @@
-"""Offline isolated full-market auction cache worker for Acer M1 autonomous rolling.
+"""Offline isolated Shanghai/Shenzhen auction cache worker for Acer M1 autonomous rolling.
 
 Final repository location: ``deploy/trading/windows/auction_cache.py``.
 
 Runs inside a standalone ``multiprocessing`` ``spawn`` child process using the same
 length-prefixed byte-JSON IPC pattern as ``deploy.trading.windows.node_session.Channel``.
-Loads the previous trading day's verified full-market symbol set from
+Loads the previous trading day's verified Shanghai/Shenzhen symbol set from
 ``<root>/rolling/daily/``, streams whole-market auction ticks through
 ``StreamingAuctionCollector``, and persists the frozen snapshot via
 ``deploy.trading.windows.rolling.save_auction``.
@@ -116,7 +116,8 @@ def cache_worker(pipe: Any, day: str, root: Path) -> None:
             prev_day = rolling.PREVIOUS[iso_day]
 
             daily_df, _ = rolling._read_verified_partition(root, "daily", prev_day)
-            symbols = tuple(sorted(set(daily_df["ts_code"].astype(str))))
+            # Use the same universe for the denominator and both cutoff snapshots.
+            symbols = tuple(sorted({s for s in daily_df["ts_code"] if s.endswith((".SH", ".SZ"))}))
             if not symbols:
                 raise ValueError(f"Previous daily partition for {prev_day} has no symbols")
 

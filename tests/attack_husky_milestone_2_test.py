@@ -169,7 +169,7 @@ def test_preload_exchange_controls_shares_daily_cache_and_respects_deadline(tmp_
 def test_milestone_2_auction_preloads_only_orderable_symbols_after_stream_starts(tmp_path, monkeypatch):
     state_dir = tmp_path / "attack_husky_milestone_2"
     state_dir.mkdir(parents=True)
-    pm = pd.DataFrame({"ts_code": ["600000.SH"], "pre_close": [10.0]})
+    pm = pd.DataFrame({"ts_code": ["600000.SH", "920001.BJ"], "pre_close": [10.0, 5.0]})
     from src.datahub.duckdb_frames import write_frame
 
     write_frame(state_dir / "premarket_20261230.duckdb", pm)
@@ -181,6 +181,7 @@ def test_milestone_2_auction_preloads_only_orderable_symbols_after_stream_starts
 
     class _FakeStream:
         def __init__(self, service, *, target_date, markets, collector):
+            assert markets == ("SH", "SZ")
             self.collector = collector
             events.append(("stream_init", set(collector._codes)))
 
@@ -201,8 +202,8 @@ def test_milestone_2_auction_preloads_only_orderable_symbols_after_stream_starts
         }
 
     fake_ctx = SimpleNamespace(
-        daily_symbols={"600000.SH", "000001.SZ", "000002.SZ", "300001.SZ"},
-        touch=pd.DataFrame({"ts_code": ["000001.SZ"]}),
+        daily_symbols={"600000.SH", "000001.SZ", "000002.SZ", "300001.SZ", "920003.BJ"},
+        touch=pd.DataFrame({"ts_code": ["000001.SZ", "920002.BJ"]}),
     )
     monkeypatch.setattr(m2, "prepare", lambda *a, **k: fake_ctx)
     monkeypatch.setattr(daily, "WholeQuoteAuctionStream", _FakeStream)

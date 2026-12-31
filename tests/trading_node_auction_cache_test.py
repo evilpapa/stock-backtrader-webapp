@@ -141,9 +141,9 @@ def test_cache_worker_complete_flow_and_no_overwrite(tmp_path: Path) -> None:
     root = tmp_path / "acer-node"
     day = "2027-01-05"
     symbols = _make_symbols(3500)  # 90% = 3150 (>= 3000)
-    _seed_prev_daily(root, "2027-01-04", symbols)
+    _seed_prev_daily(root, "2027-01-04", symbols + ["920001.BJ"])
 
-    covered = symbols[:3150]
+    covered = symbols[:3150] + ["920001.BJ"]  # Neither numerator nor denominator includes BJ.
     pushes = [
         _make_push_payload(day, "09:24:54", covered, price=10.10, vol=200.0),
         _make_push_payload(day, "09:24:57", covered, price=10.12, vol=240.0),

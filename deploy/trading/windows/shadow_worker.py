@@ -122,6 +122,8 @@ class ShadowAuction:
         self.premarket = pd.read_parquet(self.directory / "premarket.parquet")
         if self.premarket.empty or "ts_code" not in self.premarket.columns:
             raise ValueError("Invalid premarket.parquet")
+        if strategy == "M1":
+            self.premarket = husky.m1_universe(self.premarket)
 
         model_keys: list[str] = list(ENTRY_MODEL_KEYS)
         self.ctx: Any = None

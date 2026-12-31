@@ -42,7 +42,7 @@ def targets(frame, budget, contexts):
     return frame.assign(budget=budget, reward=reward, qty=qty)
 
 
-def prepare(clock, year):
+def historical_labels(clock, year):
     base, new, (fc, _) = proposals([year], clock)
     frame = pd.concat([base[base.position.eq(5)], new], ignore_index=True)
     daily, index = market([year])
@@ -57,6 +57,11 @@ def prepare(clock, year):
         (row, paths[k], fc.get(k)) for row, k in zip(daily.reindex(keys).itertuples(), keys, strict=True)
     ]
     data = pd.concat([targets(frame, b, contexts) for b in BUDGETS], ignore_index=True)
+    return data
+
+
+def prepare(clock, year):
+    data = historical_labels(clock, year)
     if clock == "57":
         frozen = read_frame(PRIOR / f"labels{year}.duckdb")
         fields = KEY + ["budget", "end_date", "limit", "qty", "reward"]

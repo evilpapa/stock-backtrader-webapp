@@ -348,7 +348,7 @@ def test_cli_stdout_sha256_and_negative_guards(
     with pytest.raises(FileNotFoundError):
         bi.build_inputs("SmallCap", "2026-12-30", tmp_path / "missing_dated.zip", state_dir=state_dir)
 
-    # 3) M2 rejects 2027 (no 2027 frozen extra bundle)
-    with pytest.raises(ValueError, match="model year 2026"):
+    # 3) M2 rejects a missing annual bundle instead of silently using the 2026 files.
+    with pytest.raises(FileNotFoundError, match="manifest.json"):
         bi.build_inputs("M2", "2027-01-04", tmp_path / "m2_2027.zip", state_dir=tmp_path, cache_dir=tmp_path)
 

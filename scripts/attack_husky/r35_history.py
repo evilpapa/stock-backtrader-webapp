@@ -75,6 +75,22 @@ def shortlist(data, existing):
     )
 
 
+def clock_panel(panels, signals, ticks, clock):
+    if clock == "mix":
+        # gap_relative must use all premarket candidates before validity filtering.
+        idx = signals.index
+        mixed = combine(panels[57], panels[54], clock)
+        gap = pd.Series(index=idx, dtype=float)
+        for c, venue in [(54, ".SZ"), (57, ".SH")]:
+            t = ticks.reindex(idx[idx.get_level_values("ts_code").str.endswith(venue)])
+            gap.loc[t.index] = t["last" + str(c)] / t["pre_close" + str(c)] - 1
+        mixed["gap_relative"] = mixed.gap - mixed.date.map(gap.groupby(level="date").median())
+        frame = mixed
+    else:
+        frame = panels[int(clock)]
+    return frame
+
+
 def prepare(year):
     days = index_prices().index
     days = days[(days.year == year) | (days.isin(days[days.year < year][-100:]))]
@@ -88,18 +104,7 @@ def prepare(year):
     coverage = []
     short = {}
     for clock in CLOCKS:
-        if clock == "mix":
-            # gap_relative must use all premarket candidates before validity filtering.
-            idx = signals.index
-            mixed = combine(panels[57], panels[54], clock)
-            gap = pd.Series(index=idx, dtype=float)
-            for c, venue in [(54, ".SZ"), (57, ".SH")]:
-                t = ticks.reindex(idx[idx.get_level_values("ts_code").str.endswith(venue)])
-                gap.loc[t.index] = t["last" + str(c)] / t["pre_close" + str(c)] - 1
-            mixed["gap_relative"] = mixed.gap - mixed.date.map(gap.groupby(level="date").median())
-            frame = mixed
-        else:
-            frame = panels[int(clock)]
+        frame = clock_panel(panels, signals, ticks, clock)
         f = predict(frame, models)
         if clock != "mix":
             frozen = read_frame(R32 / f"scored{year}_{clock}.duckdb", columns=KEY + list(TARGETS))

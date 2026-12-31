@@ -134,6 +134,7 @@ class Manager:
         self.info = {}
         self.busy = set()
         self.last_query = self.last_beat = -1e9
+        self.beat_failures = 0
         self.last_clock_check = -1e9
         self.last_day = None
         self.last_check = None
@@ -224,8 +225,34 @@ class Manager:
                 self.last_export = fingerprint
                 self.exported_at = time.monotonic()
         item = item.model_copy(update={'outbox': self.last_export is not None})
-        save(self.root / 'public/status.json', item.model_dump(mode='json'))
+        try:
+            save(self.root / 'public/status.json', item.model_dump(mode='json'))
+        except PermissionError as exc:
+            # A locked public file must never replay a query or a claimed job.
+            # Leave the old timestamp intact. Retry only on subsequent ticks.
+            self.beat_failures += 1
+            self.note_failure('heartbeat', exc)
+            if shutdown or self.beat_failures >= 3:
+                raise
+            return
+        self.beat_failures = 0
         self.last_beat = time.monotonic()
+
+    def note_failure(self, stage, exc):
+        """Keep a local diagnostic even under pythonw, without exception text or paths."""
+        frame = exc.__traceback__
+        line = None
+        while frame is not None:
+            if frame.tb_frame.f_code.co_filename == __file__:
+                line = frame.tb_lineno
+            frame = frame.tb_next
+        try:
+            save(self.state / 'last-failure.json', dict(
+                at=now().isoformat(), release=self.release, stage=stage, line=line,
+                error=type(exc).__name__, winerror=getattr(exc, 'winerror', None),
+                errno=getattr(exc, 'errno', None), failed_heartbeats=self.beat_failures))
+        except OSError:
+            pass
 
     def claim(self, day, names):
         with self.db:
@@ -375,6 +402,9 @@ class Manager:
             while not self.closing():
                 self.tick(now())
                 self.exit.wait(1)
+        except Exception as exc:
+            self.note_failure('tick', exc)
+            raise
         finally:
             self.exit.set()
             self.prep.close()

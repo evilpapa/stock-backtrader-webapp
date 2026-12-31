@@ -154,8 +154,8 @@ def fit_family(directory, family, sample, first):
         model.save_model(str(out))
 
 
-def validate_models(directory, reference):
-    files = model_paths(directory)
+def validate_models(directory, reference, *, files=None):
+    files = model_paths(directory) if files is None else files
     for name, file in files.items():
         model = lgb.Booster(model_file=str(file))
         expected = reference[name]

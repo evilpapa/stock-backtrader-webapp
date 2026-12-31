@@ -256,10 +256,10 @@ def test_attack_husky_paper_auction_uses_whole_quote_stream(tmp_path, monkeypatc
     directory.mkdir()
     premarket = pd.DataFrame(
         {
-            "date": [pd.Timestamp(day)],
-            "ts_code": ["603051.SH"],
-            "signal_day": [previous],
-            "bundle_id": ["bundle-1"],
+            "date": pd.Timestamp(day),
+            "ts_code": ["603051.SH", "920001.BJ"],
+            "signal_day": previous,
+            "bundle_id": "bundle-1",
         }
     )
     premarket.to_parquet(directory / "premarket.parquet", index=False)
@@ -323,6 +323,7 @@ def test_attack_husky_paper_auction_uses_whole_quote_stream(tmp_path, monkeypatc
     )
 
     def fake_score(pm, raw, d, models):
+        assert pm.ts_code.tolist() == ["603051.SH"]
         captured_raw.append(raw.copy())
         return fake_pool
 
@@ -343,7 +344,7 @@ def test_attack_husky_paper_auction_uses_whole_quote_stream(tmp_path, monkeypatc
 
     outcome = paper.auction(tmp_path, day, previous)
     assert "模拟委托 1 笔" in outcome
-    assert api.subscribed == [(101, ["SH", "SZ", "BJ"])]
+    assert api.subscribed == [(101, ["SH", "SZ"])]
     assert api.unsubscribed == [101]
     assert len(captured_raw) == 1
     assert set(captured_raw[0]["security_id"]) == {"603051.SH"}

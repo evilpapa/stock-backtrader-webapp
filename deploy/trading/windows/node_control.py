@@ -154,12 +154,12 @@ def auction_report(root, smoke=False, *, retries=3, retry_delay=0.5):
             'both_on_time both_final sh_sz_universe sh_sz_both_on_time sh_sz_both_final bj_universe '
             'bj_both_final carry_both_final changed_54 changed_57 changed_57_plus1s changed_57_plus2s '
             'late_rows late_rows_plus2s coverage_ok p50_ms p95_ms p99_ms sh_p95_ms sz_p95_ms bj_p50_ms '
-            'future_rows max_poll_ms clients_before clients_during clients_after')
+            'future_rows max_poll_ms clients_before clients_during clients_after m1_required m1_at57 m1_at58 m1_at59')
     non_negative_ints = (
         'clock_samples', 'start_generation', 'end_generation', 'start_cursor', 'end_cursor', 'end_write',
         'session', 'seen_universe', 'sh_sz_universe', 'sh_sz_both_on_time', 'sh_sz_both_final',
         'bj_universe', 'bj_both_final', 'carry_both_final', 'changed_57_plus1s', 'changed_57_plus2s',
-        'late_rows_plus2s',
+        'late_rows_plus2s', 'm1_required', 'm1_at57', 'm1_at58', 'm1_at59',
     )
     attempts = max(1, int(retries))
     clean = None

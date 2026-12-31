@@ -48,7 +48,7 @@ from src.datahub.duckdb_frames import read_frame
 from src.datahub.intraday_windows import execution_bars
 from src.datahub.models import DataRequest
 from src.utils import attack_husky_live as live
-from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, WholeQuoteAuctionStream
+from src.utils.auction_whole_quote import WholeQuoteAuctionStream
 from src.utils.datahub_client import DataHubClient
 from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import resolve_exchange_trade_dates, sync_v5_daily_data
@@ -150,7 +150,9 @@ def auction(root, day, previous):
     if not rollover.active(root, day):
         return "已停止新增，继续处理旧仓"
     state, _ = opening(root, previous)
-    premarket = pd.read_parquet(directory / "premarket.parquet")
+    premarket = live.husky_universe(pd.read_parquet(directory / "premarket.parquet"))
+    if premarket.empty:
+        raise ValueError("No Shanghai/Shenzhen auction candidates")
     if not premarket.signal_day.eq(previous).all():
         raise ValueError("Stale daily signals")
     if not premarket.bundle_id.eq(rollover.bundle_id(root, day)).all():
@@ -162,7 +164,7 @@ def auction(root, day, previous):
         WholeQuoteAuctionStream(
             service,
             target_date=day,
-            markets=DEFAULT_WHOLE_MARKETS,
+            markets=live.HUSKY_MARKETS,
             symbols=symbols,
             min_md_time=92000000,
             max_md_time=92457000,

@@ -6,7 +6,7 @@ import pandas as pd
 
 from scripts.attack_husky.r35_seat import replace
 from scripts.attack_husky.r37_capacity import BUDGETS
-from scripts.attack_husky.r37_margin import day_weights, explanatory
+from scripts.attack_husky.r37_margin import day_weights, explanatory, fit_regression
 from scripts.attack_husky.r38_clock import DEST as HISTORY
 from scripts.attack_husky.r42_repair import CLOCKS, DEST, state
 from scripts.attack_husky_panel import KEY
@@ -28,7 +28,7 @@ def features(panel, clock, market):
     return x
 
 
-def sample(rows, clock, year):
+def sample(rows, clock, year, *, market=None):
     if (
         rows.end_date.isna().any()
         or (rows.end_date <= rows.date).any()
@@ -37,7 +37,7 @@ def sample(rows, clock, year):
         raise ValueError("Invalid label cutoff")
     if rows.duplicated(KEY + ["budget"]).any() or not rows.groupby(["date", "budget"]).size().eq(6).all():
         raise ValueError("Missing candidate")
-    x = features(rows, clock, state(clock))
+    x = features(rows, clock, state(clock) if market is None else market)
     x["value"] = rows.reward
     x["downside"] = (-rows.reward).clip(lower=0)
     x["used"] = (rows.qty * rows.auction / rows.budget).where(rows.qty.gt(0), 0.0)
@@ -57,20 +57,9 @@ def train():
         if not data.groupby("date").size().eq(6 * len(BUDGETS) * len(CLOCKS)).all():
             raise ValueError("Unbalanced dates")
         x = data.drop(columns=[*KEY, "end_date", *FIELDS])
-        params = {
-            "objective": "regression",
-            "num_threads": 4,
-            "num_leaves": 15,
-            "learning_rate": 0.04,
-            "seed": 42,
-            "verbosity": -1,
-            "force_col_wise": True,
-        }
         with atomic_file_batch(DEST / "models" / str(year)) as batch:
             for label in FIELDS:
-                model = lgb.train(
-                    params, lgb.Dataset(x, label=data[label], weight=day_weights(data)), num_boost_round=80
-                )
+                model = fit_regression(x, data[label], day_weights(data))
                 model.save_model(str(batch.path(label + ".txt")))
         audit.append(
             {

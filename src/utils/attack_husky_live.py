@@ -60,6 +60,8 @@ from src.utils.small_cap_live import (
 )
 
 STRATEGY_ID = "attack_husky_k5_ens20_pos345"
+HUSKY_MARKETS = ("SH", "SZ")
+HUSKY_SUFFIXES = tuple(f".{market}" for market in HUSKY_MARKETS)
 VARIANT_NAME = "K5_ens20_pos345"
 DEFAULT_STATE_DIR = Path("data") / "trading" / STRATEGY_ID
 PAPER_VERSION = "milestone-1"
@@ -685,6 +687,10 @@ class AuctionCollector:
 			self._records.append(valid)
 		return len(valid)
 
+	def matched_symbols(self) -> set[str]:
+		"""有过有效匹配的证券，供诊断跨时点沿用的影响。"""
+		return {symbol for part in self._records for symbol in part.ts_code.unique()}
+
 	def build_snapshots(self) -> tuple[pd.DataFrame, pd.DataFrame]:
 		"""返回 (frozen_ticks_row_per_stock, path_features_df)。"""
 		if not self._records:
@@ -1021,6 +1027,18 @@ def score_k5_ens20_pos345_candidates(
 	return chosen.reset_index(drop=True), shortlist.reset_index(drop=True)
 
 
+def husky_universe(premarket: pd.DataFrame) -> pd.DataFrame:
+	"""只允许沪深新开仓。兼容旧盘前快照，持仓与退出路径独立处理。"""
+	if premarket.empty:
+		return premarket
+	keep = premarket.ts_code.str.endswith(HUSKY_SUFFIXES, na=False)
+	return premarket if keep.all() else premarket.loc[keep].copy()
+
+
+# Older Windows shadow workers import this name.
+m1_universe = husky_universe
+
+
 def score_milestone_1_candidates(
 	premarket: pd.DataFrame,
 	frozen: pd.DataFrame,
@@ -1034,6 +1052,11 @@ def score_milestone_1_candidates(
 	precomputed_early: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
 	"""执行 milestone-1（pay20）实时打分：确认深低开按 payoff 替补、全主池 +1.5% 限价、逆波动配权。"""
+	premarket = husky_universe(premarket)
+	# 旧的 54 秒面板可能已包含北交所对横截面排名的影响，需重新计算。
+	if precomputed_early is not None and not precomputed_early.empty:
+		if not precomputed_early.ts_code.isin(premarket.ts_code).all():
+			precomputed_early = None
 	shortlist = score_auction_shortlist(premarket, frozen, path_df, models, precomputed_early=precomputed_early)
 	if shortlist.empty:
 		return pd.DataFrame(), shortlist
@@ -2014,6 +2037,8 @@ __all__ = [
 	"DEFAULT_SIM_CAPITAL",
 	"DEFAULT_STATE_DIR",
 	"DEFAULT_TRADING_CONFIG",
+	"HUSKY_MARKETS",
+	"HUSKY_SUFFIXES",
 	"MODEL_SPECS",
 	"PATH_FEATURES",
 	"RETENTION_FEATURES",
@@ -2036,12 +2061,14 @@ __all__ = [
 	"execute_auction_buy_orders",
 	"export_v5_run_snapshot",
 	"fetch_batched_realtime_ticks",
+	"husky_universe",
 	"load_attack_husky_daily_profit",
 	"load_frozen_models",
 	"load_lots_state",
 	"load_premarket_candidates",
 	"load_prev_nav",
 	"load_t0_shortlist_symbols",
+	"m1_universe",
 	"minute_index_from_clock",
 	"ml_sell_t2late_base_target",
 	"parse_realtime_auction_ticks",

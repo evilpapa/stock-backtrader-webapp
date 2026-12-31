@@ -38,7 +38,9 @@ def fake_build(directory, root, days, next_days, cutoff, preview):
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Keep these synthetic calendar tests independent of the on-disk shadow training archive.
+    monkeypatch.setattr(paper, "_dispatch_shadow_hook", lambda hook: None)
     dates = pd.date_range("2026-01-01", "2027-12-31")
     mock = Mock()
     mock.query.return_value = pd.DataFrame(

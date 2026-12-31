@@ -11,5 +11,5 @@ Environment=TZ=Asia/Shanghai
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONPATH=/data1/stock-backtrader-webapp
 Environment=SERVICE_LOG_DIR=/data1/stock-backtrader-webapp/logs/attack_husky
-ExecStart=/usr/bin/uv run --no-sync python -m scripts.attack_husky_daily auction --variant milestone-1 --account 99021736 --strategy attack_husky_milestone_1 --state-dir data/trading/attack_husky_milestone_1 --capital 1000000 --max-buy-date 2026-12-31 --enable-orders
+ExecStart=/usr/bin/uv run --no-sync python -m scripts.attack_husky_daily auction --variant milestone-1 --account 99021736 --strategy attack_husky_milestone_1 --state-dir data/trading/attack_husky_milestone_1 --capital 1000000 --max-buy-date 2027-12-31 --enable-orders
 TimeoutStartSec=15min

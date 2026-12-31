@@ -29,7 +29,8 @@ def check_orders(orders, protected):
     cost = 0
     for row in orders:
         symbol, key, qty, price = (row[k] for k in ('symbol', 'client_id', 'quantity', 'limit_price'))
-        if (not node_inputs.SYMBOL.fullmatch(symbol) or symbol in symbols or row['side'] != 'buy'
+        if (not node_inputs.SYMBOL.fullmatch(symbol) or not symbol.endswith(('.SH', '.SZ'))
+                or symbol in symbols or row['side'] != 'buy'
                 or type(qty) is not int or qty <= 0 or qty % 100 or type(price) not in (int, float)
                 or not 0 < price <= REFERENCE or not isinstance(key, str) or not 1 <= len(key) <= 128
                 or key in ids):
@@ -103,6 +104,28 @@ class Channel:
         self.process.close()
 
 
+def _forward(payloads, recipients):
+    for payload in payloads:
+        data = json.dumps(dict(op='push', payload=payload), allow_nan=False, separators=(',', ':')).encode()
+        if len(data) > 16 << 20:
+            raise Abort('push')
+        for ch in recipients:
+            ch.post(data)
+
+
+def _drain_cache(source, collector, guard):
+    # No decision worker can receive these packets. The cache collector still
+    # rejects exchange timestamps later than 09:24:57 regardless of arrival.
+    while guard('09:25:45') < '09:25:00':
+        payloads = source.poll()
+        if source.faults:
+            raise Abort('push')
+        if guard('09:25:45') >= '09:25:00':
+            break
+        _forward(payloads, [collector])
+        time.sleep(.008)
+
+
 def auction(host, root, day, folders, guard, *, cache=False):
     with ExitStack() as stack:
         channels = {}
@@ -126,19 +149,21 @@ def auction(host, root, day, folders, guard, *, cache=False):
             guard('09:20:00')
             early = False
             seen = None
+            recipients = list(channels.values())
+            if collector:
+                recipients.append(collector)
             while (clock := guard('09:25:00')) < '09:24:57':
                 payloads = source.poll()
                 if source.faults:
                     raise Abort('push')
-                for payload in payloads:
-                    data = json.dumps(dict(op='push', payload=payload), allow_nan=False,
-                                      separators=(',', ':')).encode()
-                    if len(data) > 16 << 20:
-                        raise Abort('push')
-                    for ch in channels.values():
-                        ch.post(data)
+                # Poll may block on a keepalive. Use the actual read completion
+                # time, not the earlier loop time, to decide the destination.
+                if payloads and guard('09:25:00') >= '09:24:57':
                     if collector:
-                        collector.post(data)
+                        _forward(payloads, [collector])
+                    break
+                if payloads:
+                    _forward(payloads, recipients)
                     seen = time.monotonic()
                 if clock >= '09:20:15' and (seen is None or time.monotonic() - seen > 15):
                     raise Abort('push')
@@ -154,6 +179,9 @@ def auction(host, root, day, folders, guard, *, cache=False):
             results = {name: ch.receive(lambda: guard('09:25:00')) for name, ch in channels.items()}
             guard('09:25:00')
             verified = source.verified
+            if collector:
+                _drain_cache(source, collector, guard)
+                verified = verified and source.verified
         if collector:
             # Parquet persistence runs outside the deadline for the trading decision.
             collector.post(json.dumps(dict(op='freeze', verified=verified)).encode())

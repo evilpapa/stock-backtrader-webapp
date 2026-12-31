@@ -4,8 +4,7 @@
 1. Attack Husky 早盘集合竞价阶段（09:19:30 预订阅，09:20:00–09:24:57 收集候选池 tick）；
 2. 每日全市场集合竞价实时录制脚本（09:14–09:26 落盘至 /data3/stock_data/stk_open_auction/YYYYMM/YYYYMMDD.csv）。
 
-双方默认订阅相同的全市场组合 ``("SH", "SZ", "BJ")``，在 bigqmt-adapter 0.8.1 服务端按组合引用计数复用，
-各自按进程 PID 隔离句柄，互不干扰。
+录制进程默认订阅沪深京，哈士奇显式订阅沪深。bigqmt-adapter 按市场组合引用计数复用订阅。
 """
 
 from __future__ import annotations

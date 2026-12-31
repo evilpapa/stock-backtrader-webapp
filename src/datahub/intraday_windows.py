@@ -8,7 +8,12 @@ import pandas as pd
 
 def _minute_files(root: Path, year: int) -> list[Path]:
     directory = root / f"year={year}"
-    files = sorted(directory.glob("month=*/day=*/*.parquet"))
+    # Ignore backup directories and duplicate downloads such as YYYYMMDD(1).parquet.
+    files = []
+    for partition in sorted(directory.glob("month=[0-9][0-9]/day=[0-9][0-9]")):
+        path = partition / f"{year}{partition.parent.name[-2:]}{partition.name[-2:]}.parquet"
+        if path.is_file():
+            files.append(path)
     annual = directory / f"{year}.parquet"
     if annual.is_file():
         if files:

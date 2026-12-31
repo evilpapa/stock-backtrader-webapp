@@ -452,3 +452,23 @@ def test_publish_cli_handles_stale_or_offline_node_without_traceback(monkeypatch
     monkeypatch.setattr(sys, 'argv', ['sbw-node', 'publish'])
     assert node_control.main() is True
     assert 'acer offline or stale' in capsys.readouterr().out
+
+
+def test_heartbeat_lock_never_refreshes_stale_status_or_replays(manager, monkeypatch):
+    write = app.save
+    def lock(path, value):
+        if path.name == 'status.json':
+            raise PermissionError('do not log this private path')
+        return write(path, value)
+    monkeypatch.setattr(app, 'save', lock)
+    manager.heartbeat()
+    manager.heartbeat()
+    assert manager.beat_failures == 2 and not (manager.root / 'public/status.json').exists()
+    with pytest.raises(PermissionError):
+        manager.heartbeat()
+    failure = json.loads((manager.state / 'last-failure.json').read_bytes())
+    assert failure['stage'] == 'heartbeat' and failure['failed_heartbeats'] == 3
+    assert 'private path' not in str(failure)
+    monkeypatch.setattr(app, 'save', write)
+    manager.heartbeat()
+    assert manager.beat_failures == 0 and manager.db.execute('SELECT count(*) FROM runs').fetchone()[0] == 0

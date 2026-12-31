@@ -1,10 +1,10 @@
 """Attack Husky R22 低回撤均衡版 (K5_ens20_pos345) 每日自动化模拟执行与对账 CLI。
 
 支持命令：
-  prepare    盘前校验日历、增量同步全市场日频至 T-1 收盘、校验 17 个冻结 2026 模型并生成当日候选池（08:35）
+  prepare    盘前校验日历、增量同步全市场日频至 T-1 收盘、按版本及交易年校验模型并生成当日候选池（08:35）
   auction    09:20–09:24:57 采集集合竞价路径与 54s/57s 快照，09:24:57 评分并按半仓上限逐笔限时申报，
              09:25 后与 09:30:05 两次同步并撤销全部未成交买单，持久化成交批次到 lots.json（09:19:30）
-  sell       09:31–10:00 采集分钟路径，10:00 运行 sell10_2026.txt，按 ml_sell_t2late 因果涨停锁仓/炸板即卖
+  sell       09:31–10:00 采集分钟路径，10:00 运行当年 sell10 模型，按 ml_sell_t2late 因果涨停锁仓/炸板即卖
              状态机自开盘逐分钟处理炸板和计划卖出（09:30:30）
   cleanup    14:53 盘尾同步并按需撤销未成交挂单
   reconcile  盘后估值对账、更新当日净值归档 daily_nav_log.csv，或导入已核验柜台凭证（15:15 / 16:05）
@@ -14,7 +14,8 @@
 
 安全边界：
   - 默认硬绑定模拟账户 99021736、策略 ID attack_husky_k5_ens20_pos345、初始基准资金 1,000,000 元、
-    新开仓截止日 2026-12-31（到期后自动跳过新开买单，仍继续执行持仓卖出与盘后对账）。
+    R22 新开仓截止日为 2026-12-31。milestone-1 和 milestone-2 按交易日切换年度模型，
+    默认可开仓至 2027-12-30，年末最后一个交易日只处理旧仓。
   - auction / sell / cleanup --cancel-unfilled 必须显式传入 --enable-orders 才派发委托；不修改服务端开关。
   - 所有写操作使用独立文件互斥锁，避免定时任务重叠。
 """
@@ -66,6 +67,8 @@ from src.utils.attack_husky_live import (
 	DEFAULT_SIM_CAPITAL,
 	DEFAULT_STATE_DIR,
 	DEFAULT_TRADING_CONFIG,
+	HUSKY_MARKETS,
+	HUSKY_SUFFIXES,
 	MILESTONE_1_STRATEGY_ID,
 	MILESTONE_2_STATE_DIR,
 	MILESTONE_2_STRATEGY_ID,
@@ -85,6 +88,7 @@ from src.utils.attack_husky_live import (
 	execute_auction_buy_orders,
 	export_v5_run_snapshot,
 	fetch_batched_realtime_ticks,
+	husky_universe,
 	load_frozen_models,
 	load_lots_state,
 	load_premarket_candidates,
@@ -104,13 +108,14 @@ from src.utils.attack_husky_live import (
 	sell_slice_client_id,
 	sync_filled_lots,
 )
-from src.utils.auction_whole_quote import DEFAULT_WHOLE_MARKETS, StreamingAuctionCollector, WholeQuoteAuctionStream
+from src.utils.auction_whole_quote import StreamingAuctionCollector, WholeQuoteAuctionStream
 from src.utils.commission import ChinaStockCommission
 from src.utils.datahub_client import DataHubClient
 from src.utils.logs import get_service_logger, service_log_session
 from src.utils.small_cap_live import open_daily_trading_context, resolve_exchange_trade_dates, run_v5_live_quotes
 
 DEFAULT_LOG_DIR = Path(__file__).resolve().parents[1] / "logs" / "attack_husky"
+MILESTONE_MAX_BUY_DATE = "2027-12-30"
 _SERVICE_LOGGER = get_service_logger("attack_husky")
 
 NOTIFICATION_PHASES = {
@@ -309,7 +314,7 @@ def _resolve_shadow_state_dir(base_state_dir: Path) -> Path:
 
 
 def _load_daily_models(args: argparse.Namespace, target_day: str, keys: tuple[str, ...]) -> dict[str, Any]:
-	"""Load models by trading year: milestone-1 in 2027 uses verified rollover bundles instead of 2026 files."""
+	"""Load the verified model vintage for each strategy and trading year."""
 	if getattr(args, "variant", "") == "milestone-2":
 		from scripts import attack_husky_milestone_2 as m2
 
@@ -322,7 +327,7 @@ def _load_daily_models(args: argparse.Namespace, target_day: str, keys: tuple[st
 
 
 def _milestone_buy_blocked_reason(args: argparse.Namespace, target_day: str) -> str | None:
-	"""Enforce unified milestone-1 year-end buy halts (2026-12-31, 2027-12-31) and 2027 bundle readiness."""
+	"""Enforce both milestones’ year-end entry halt and annual model readiness."""
 	if getattr(args, "variant", "") not in {"milestone-1", "milestone-2"}:
 		return None
 	from scripts import attack_husky_rollover as rollover
@@ -332,6 +337,12 @@ def _milestone_buy_blocked_reason(args: argparse.Namespace, target_day: str) -> 
 	model_root = PAPER_STATE_DIR if args.variant == "milestone-2" else args.state_dir
 	if pd.Timestamp(target_day).year == rollover.YEAR and not rollover.active(model_root, target_day):
 		return f"2027 年度模型包未就绪或不在可开仓期({target_day})，跳过开仓"
+	if (
+		args.variant == "milestone-2"
+		and pd.Timestamp(target_day).year == rollover.YEAR
+		and not (args.state_dir / "models" / str(rollover.YEAR) / "manifest.json").is_file()
+	):
+		return "milestone-2 年度扩展模型包未就绪，跳过开仓"
 	return None
 
 
@@ -767,33 +778,34 @@ def _run_auction(
 			_dump({"command": "auction", **prep})
 			return 0, "非交易日，已跳过"
 
-	premarket = load_premarket_candidates(input_dir, target_day)
+	premarket = husky_universe(load_premarket_candidates(input_dir, target_day))
+	variant = getattr(args, "variant", "k5_ens20_pos345")
 	if premarket.empty:
 		_dump({"command": "auction", "status": "empty_premarket", "trade_date": target_day})
 		return 0, "盘前候选为空，跳过竞价买入"
 
-	# 在 09:20 之前预加载全部 16 个买入端 LightGBM 模型，保证 09:24:57 推理毫秒级完成
+	# 09:20 前加载 16 个共用买入模型，milestone-2 另加载 9 个扩展模型。
 	models = _load_daily_models(args, target_day, ENTRY_MODEL_KEYS)
 	premarket_symbols = {TickerMapper.normalize(str(c)) for c in premarket["ts_code"].dropna()}
 	orderable_symbols = set(premarket_symbols)
 	stream_symbols = set(premarket_symbols)
-	variant = getattr(args, "variant", "k5_ens20_pos345")
 	if variant == "milestone-2":
 		from scripts import attack_husky_milestone_2 as m2
 
 		context = m2.prepare(args.raw_data_dir, signal_day, target_day)
 		if "ts_code" in context.touch:
 			orderable_symbols.update(
-				TickerMapper.normalize(str(c)) for c in context.touch["ts_code"].dropna()
+				TickerMapper.normalize(str(c)) for c in husky_universe(context.touch)["ts_code"].dropna()
 			)
 		stream_symbols.update(orderable_symbols)
-		stream_symbols.update(context.daily_symbols)
+		stream_symbols.update(code for code in context.daily_symbols if code.endswith(HUSKY_SUFFIXES))
 	symbols = sorted(stream_symbols)
 	preload_symbols = sorted(orderable_symbols)
 	# --single-pass 离线补采或无独立全市场录制器时才扩展至全市场；正常全推流只聚焦盘前候选，
 	# 全市场 5500+ 只竞价归档由专职 market-data-open-auction.service 单一真源落盘。
 	if args.single_pass and signal_day:
 		daily = read_frame(args.raw_data_dir / "raw" / "daily" / f"{signal_day.replace('-', '')}.duckdb", columns=["ts_code"])
+		daily = husky_universe(daily)
 		symbols = sorted(set(daily.loc[daily.ts_code.str.startswith(("00", "30", "60", "688")), "ts_code"]) | stream_symbols)
 
 	if args.enable_orders:
@@ -850,7 +862,7 @@ def _run_auction(
 			stream = WholeQuoteAuctionStream(
 				service,
 				target_date=target_day,
-				markets=DEFAULT_WHOLE_MARKETS,
+				markets=HUSKY_MARKETS,
 				collector=streaming_collector,
 			)
 			stream.__enter__()
@@ -1424,7 +1436,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument(
 		"--max-buy-date",
 		default=None,
-		help="允许竞价新开仓的截止日 YYYY-MM-DD（R22 默认 2026-12-31；milestone-1 默认 2027-12-30 且年末禁新开；设 none 关闭）",
+		help=f"竞价新开仓截止日 YYYY-MM-DD（R22 默认 {DEFAULT_MAX_BUY_DATE}，milestone-1 和 milestone-2 默认 {MILESTONE_MAX_BUY_DATE}，设 none 关闭此截止日限制）",
 	)
 	parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER_PATH, help="共享 SQLite 持仓账本路径")
 	parser.add_argument("--state-dir", type=Path, default=None, help="策略状态、竞价快照与净值日志目录")
@@ -1446,15 +1458,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 	if args.variant == "milestone-2":
 		args.strategy = args.strategy or MILESTONE_2_STRATEGY_ID
 		args.state_dir = args.state_dir or MILESTONE_2_STATE_DIR
-		args.max_buy_date = args.max_buy_date or "2027-12-30"
 	elif args.strategy == MILESTONE_2_STRATEGY_ID or (args.state_dir and args.state_dir.resolve() == MILESTONE_2_STATE_DIR.resolve()):
 		parser.error("milestone-2 使用独立策略和目录")
 	if args.strategy is None:
 		args.strategy = MILESTONE_1_STRATEGY_ID if args.variant == "milestone-1" else STRATEGY_ID
 	if args.state_dir is None:
 		args.state_dir = PAPER_STATE_DIR if args.variant == "milestone-1" else DEFAULT_STATE_DIR
-	if args.max_buy_date is None:
-		args.max_buy_date = "2027-12-30" if args.variant == "milestone-1" else DEFAULT_MAX_BUY_DATE
+	if not args.max_buy_date:
+		args.max_buy_date = MILESTONE_MAX_BUY_DATE if args.variant in {"milestone-1", "milestone-2"} else DEFAULT_MAX_BUY_DATE
 	if args.order_evidence and (args.command != "reconcile" or args.enable_orders):
 		parser.error("--order-evidence 仅用于不启用委托的 reconcile")
 	return args

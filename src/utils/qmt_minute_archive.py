@@ -487,7 +487,8 @@ def validate_day_minutes(
     for symbol in traded.index[missing_slots]:
         issues.setdefault(symbol, "缺少常规交易时段分钟（不足241根）")
 
-    traded_bars = active_bars.loc[active_bars["vol"].gt(0) | active_bars["amount"].gt(0)]
+    has_trade = active_bars["vol"].gt(0) | active_bars["amount"].gt(0)
+    traded_bars = active_bars.loc[has_trade]
     prices = (
         traded_bars.groupby("ts_code")
         .agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
@@ -497,14 +498,47 @@ def validate_day_minutes(
     # 该官方收盘价直接落在 15:00 分钟 bar 上，故 close 校验同时认可最后一根常规分钟收盘价。
     last_bar_close = active_bars.groupby("ts_code")["close"].last().reindex(traded.index)
     turnover = active_bars.groupby("ts_code")[["vol", "amount"]].sum().reindex(traded.index)
+    is_bj = traded.index.to_series().str.endswith(".BJ")
     fields_ok = pd.DataFrame(
         np.isclose(prices, traded[PRICE_FIELDS], rtol=0, atol=1e-4),
         index=traded.index,
         columns=PRICE_FIELDS,
     )
+    # 北交所允许不足 1 手（100 股）碎股成交，QMT 1m 按手取整后可能记录为 vol=0、amount=0，
+    # 但成交价仍会体现在该分钟 OHLC 及日线极值中；仅对发生价格变动的 .BJ 零量分钟补充核验。
+    prev_close = active_bars.groupby("ts_code")["close"].shift(1)
+    bj_odd_lot_bar = (
+        active_bars["ts_code"].str.endswith(".BJ")
+        & ~has_trade
+        & (
+            ~np.isclose(active_bars["high"], active_bars["low"], rtol=0, atol=1e-4)
+            | ~np.isclose(active_bars["open"], active_bars["close"], rtol=0, atol=1e-4)
+            | (
+                prev_close.notna()
+                & (
+                    ~np.isclose(active_bars["open"], prev_close, rtol=0, atol=1e-4)
+                    | ~np.isclose(active_bars["close"], prev_close, rtol=0, atol=1e-4)
+                )
+            )
+        )
+    )
+    if bj_odd_lot_bar.any():
+        odd_lot_syms = set(active_bars.loc[bj_odd_lot_bar, "ts_code"].unique())
+        odd_lot_bars = active_bars.loc[active_bars["ts_code"].isin(odd_lot_syms) & (has_trade | bj_odd_lot_bar)]
+        bj_prices = (
+            odd_lot_bars.groupby("ts_code")
+            .agg(open=("open", "first"), high=("high", "max"), low=("low", "min"), close=("close", "last"))
+            .reindex(traded.index)
+        )
+        bj_fields_ok = pd.DataFrame(
+            np.isclose(bj_prices, traded[PRICE_FIELDS], rtol=0, atol=1e-4),
+            index=traded.index,
+            columns=PRICE_FIELDS,
+        )
+        for col in PRICE_FIELDS:
+            fields_ok[col] = fields_ok[col] | (is_bj & bj_fields_ok[col])
     fields_ok["close"] = fields_ok["close"] | np.isclose(last_bar_close, traded["close"], rtol=0, atol=1e-4)
     vol_tol = traded["vol"].mul(0.0005).clip(lower=100.0)
-    is_bj = traded.index.to_series().str.endswith(".BJ")
     rel_amt_tol = pd.Series(np.where(is_bj, 0.005, 0.001), index=traded.index)
     lot_amt_floor = traded["high"].mul(np.where(is_bj, 200.0, 100.0)).clip(lower=np.where(is_bj, 1000.0, 500.0))
     amt_tol = traded["amount"].mul(rel_amt_tol).clip(lower=lot_amt_floor)

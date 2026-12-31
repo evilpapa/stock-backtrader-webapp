@@ -416,3 +416,63 @@ def test_validate_day_minutes_accepts_sse_zero_vol_1500_official_close():
     clean, issues, _ = validate_day_minutes(["688338.SH"], daily, minutes, day)
     assert not issues
     assert len(clean) == 241
+
+
+def test_validate_day_minutes_accepts_bj_odd_lot_zero_vol_price_move_only_when_matching_daily():
+    from src.utils.qmt_minute_archive import validate_day_minutes
+
+    day = date(2026, 12, 31)
+    slots = sorted(REGULAR_MINUTES)
+    rows = []
+    for slot in slots:
+        dt = datetime.combine(day, time(slot // 60, slot % 60), SHANGHAI)
+        if slot == 9 * 60 + 33:
+            # 北交所不足 1 手碎股成交：QMT 1m 记录 vol=0/amount=0，但 low=10.16 体现在该分钟与日线极值中
+            rows.append(
+                {
+                    "ts_code": "920943.BJ",
+                    "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    "close": 10.16,
+                    "open": 10.27,
+                    "high": 10.27,
+                    "low": 10.16,
+                    "vol": 0.0,
+                    "amount": 0.0,
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "ts_code": "920943.BJ",
+                    "trade_time": dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    "close": 10.27,
+                    "open": 10.27,
+                    "high": 10.40 if slot == 10 * 60 else 10.27,
+                    "low": 10.18 if slot == 10 * 60 + 1 else 10.27,
+                    "vol": 200.0,
+                    "amount": 2054.0,
+                }
+            )
+    minutes = pd.DataFrame(rows, columns=SCHEMA.names)
+    total_vol = 200.0 * (len(slots) - 1)
+    total_amt = 2054.0 * (len(slots) - 1) + 54.0
+
+    daily_ok = pd.DataFrame(
+        [{"ts_code": "920943.BJ", "open": 10.27, "high": 10.40, "low": 10.16, "close": 10.27, "vol": total_vol, "amount": total_amt}]
+    )
+    clean, issues, _ = validate_day_minutes(["920943.BJ"], daily_ok, minutes, day)
+    assert not issues
+    assert len(clean) == 241
+
+    # 若日线最低价与包含碎股分钟后的全量最低价仍不一致，必须继续拦截
+    daily_bad = daily_ok.assign(low=10.10)
+    _, bad_issues, _ = validate_day_minutes(["920943.BJ"], daily_bad, minutes, day)
+    assert "920943.BJ" in bad_issues
+    assert "low" in bad_issues["920943.BJ"]
+
+    # 沪深股票不得放宽零量分钟极值校验
+    sh_minutes = minutes.assign(ts_code="600001.SH")
+    sh_daily = daily_ok.assign(ts_code="600001.SH")
+    _, sh_issues, _ = validate_day_minutes(["600001.SH"], sh_daily, sh_minutes, day)
+    assert "600001.SH" in sh_issues
+    assert "low" in sh_issues["600001.SH"]

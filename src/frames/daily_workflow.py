@@ -34,6 +34,11 @@ from src.frames.ui_theme import (
     render_status_pill,
 )
 
+_HUSKY_TABS = {
+    "attack_husky_milestone_2": "milestone-2",
+    "attack_husky_milestone_1": "milestone-1",
+}
+
 STATUS_META: dict[StepStatus, tuple[str, str]] = {
     "completed": ("已完成", ":green-badge[:material/check_circle: 已完成]"),
     "warning": ("待续跑/未决", ":orange-badge[:material/warning: 待续跑/未决]"),
@@ -115,9 +120,10 @@ def _timeline_meta_html(step_view: StepExecutionView) -> str:
             f'<span class="stpl-tl-card-outcome">{html.escape(run.outcome)}</span>',
         ]
         return "".join(parts)
+    cutoff = f"（截止 {step_view.spec.cutoff_time}）" if step_view.spec.cutoff_time else ""
     if step_view.status == "pending":
         next_hint = step_view.unit_status.next_trigger if step_view.unit_status else step_view.spec.scheduled_time
-        plan_text = f"计划 {step_view.spec.scheduled_time}（截止 {step_view.spec.cutoff_time or '—'}）· 超时 {step_view.spec.timeout_label}"
+        plan_text = f"计划 {step_view.spec.scheduled_time}{cutoff} · 超时 {step_view.spec.timeout_label}"
         return (
             f'<span class="stpl-tl-card-muted">{html.escape(plan_text)}</span>'
             f'<span class="stpl-tl-card-outcome">下次触发：{html.escape(next_hint)}</span>'
@@ -128,10 +134,10 @@ def _timeline_meta_html(step_view: StepExecutionView) -> str:
     if step_view.status == "manual":
         manual_text = (
             f"{step_view.spec.schedule_rule} · {step_view.spec.scheduled_time} 后"
-            f"（截止 {step_view.spec.cutoff_time or '—'}）· {step_view.spec.timeout_label}"
+            f"{cutoff} · {step_view.spec.timeout_label}"
         )
         return f'<span class="stpl-tl-card-muted">{html.escape(manual_text)}</span>'
-    missed_text = f"计划 {step_view.spec.scheduled_time}（截止 {step_view.spec.cutoff_time or '—'}）· 当日无执行记录"
+    missed_text = f"计划 {step_view.spec.scheduled_time}{cutoff} · 当日无执行记录"
     return f'<span class="stpl-tl-card-muted">{html.escape(missed_text)}</span>'
 
 
@@ -226,7 +232,9 @@ def _steps_table_rows(steps: Sequence[StepExecutionView]) -> list[dict[str, str]
     return rows
 
 
-def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key_prefix: str = "page") -> None:
+def render_workflow_card(
+    view: WorkflowDayView, *, show_header: bool = True, key_prefix: str = "page", in_tabs: bool = False
+) -> None:
     """渲染单个策略/任务在选定日期的完整每日执行流程卡片。"""
     spec = view.spec
     auto_steps = [step for step in view.steps if step.spec.timer_unit is not None]
@@ -235,7 +243,7 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
     warning_count = sum(step.status == "warning" for step in auto_steps)
 
     card_key = f"stpl_wf_{key_prefix}_{_safe_key(spec.workflow_id)}"
-    with st.container(border=True, key=card_key):
+    with st.container(border=not in_tabs, key=card_key):
         if show_header:
             top_left, top_right = st.columns([3.2, 1.1], vertical_alignment="top")
             with top_left:
@@ -247,7 +255,8 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
                 elif auto_steps and done_count == len(auto_steps):
                     card_badges.append(("当日完成", "green"))
                 render_eyebrow("流程看板", card_badges)
-                st.subheader(spec.title)
+                if not in_tabs:
+                    st.subheader(spec.title)
                 st.caption(spec.description)
             with top_right:
                 if auto_steps:
@@ -290,7 +299,7 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
 
         with st.expander(f"查看阶段明细、定时配置与执行记录（{len(view.all_runs)} 条日志记录）", expanded=False):
             table = pd.DataFrame(_steps_table_rows(view.steps)).drop(columns=["策略/任务"])
-            st.dataframe(table, width="stretch", hide_index=True)
+            st.dataframe(table, width="stretch", hide_index=True, alt=f"{spec.title} 阶段明细与定时配置")
 
             if view.artifacts:
                 artifact_df = pd.DataFrame(
@@ -306,7 +315,7 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
                     ]
                 )
                 render_eyebrow("产物清单")
-                st.dataframe(artifact_df, width="stretch", hide_index=True)
+                st.dataframe(artifact_df, width="stretch", hide_index=True, alt=f"{spec.title} 产物清单")
 
             if view.all_runs:
                 run_rows = [
@@ -323,7 +332,7 @@ def render_workflow_card(view: WorkflowDayView, *, show_header: bool = True, key
                     for run in view.all_runs
                 ]
                 render_eyebrow("当日日志执行流水（已脱敏）")
-                st.dataframe(pd.DataFrame(run_rows), width="stretch", hide_index=True)
+                st.dataframe(pd.DataFrame(run_rows), width="stretch", hide_index=True, alt=f"{spec.title} 执行记录")
             else:
                 st.caption("选定日期暂无该任务的服务执行日志。")
 
@@ -359,7 +368,28 @@ def render_strategy_workflow_section(
     return True
 
 
+def _render_workflow_cards(views: Sequence[WorkflowDayView]) -> None:
+    by_id = {view.spec.workflow_id: view for view in views}
+    husky = {label: by_id[key] for key, label in _HUSKY_TABS.items() if key in by_id}
+    if len(husky) > 1:
+        with st.container(border=True, key="stpl_wf_page_attack_husky"):
+            st.subheader("进击的哈士奇")
+            tabs = st.tabs(list(husky), key="daily_workflow_husky_milestone")
+            for tab, view in zip(tabs, husky.values(), strict=True):
+                with tab:
+                    render_workflow_card(view, in_tabs=True)
+
+    for view in views:
+        if len(husky) > 1 and view.spec.workflow_id in _HUSKY_TABS:
+            continue
+        render_workflow_card(view)
+
+
 def _next_pending_label(all_steps: Sequence[StepExecutionView]) -> tuple[str, str]:
+    def describe(step: StepExecutionView) -> str:
+        name = step.workflow_title if step.workflow_id in _HUSKY_TABS else step.workflow_title.split(" ")[0]
+        return f"{name} · {step.spec.title}"
+
     pending = [
         item
         for item in all_steps
@@ -367,10 +397,10 @@ def _next_pending_label(all_steps: Sequence[StepExecutionView]) -> tuple[str, st
     ]
     if pending:
         soonest = min(pending, key=lambda item: item.spec.scheduled_time)
-        return soonest.spec.scheduled_time, f"{soonest.workflow_title.split(' ')[0]} · {soonest.spec.title}"
+        return soonest.spec.scheduled_time, describe(soonest)
     running = [item for item in all_steps if item.status == "running"]
     if running:
-        return "执行中", f"{running[0].workflow_title.split(' ')[0]} · {running[0].spec.title}"
+        return "执行中", describe(running[0])
     return "当日已结束", "无剩余定时步骤"
 
 
@@ -465,8 +495,7 @@ def render_daily_workflow_page(
         render_section_header("执行视图", "分策略流程看板与全天时间轴", badges=[(f"共 {len(views)} 项任务", "neutral")])
         tab_cards, tab_timeline = st.tabs(("分策略流程看板", "全天跨策略时间轴"))
         with tab_cards:
-            for view in views:
-                render_workflow_card(view, show_header=True, key_prefix="page")
+            _render_workflow_cards(views)
 
         with tab_timeline:
             ordered_steps = sorted(
@@ -474,4 +503,4 @@ def render_daily_workflow_page(
                 key=lambda item: (item.spec.scheduled_time or "99:99", item.workflow_title),
             )
             timeline_df = pd.DataFrame(_steps_table_rows(ordered_steps))
-            st.dataframe(timeline_df, width="stretch", hide_index=True)
+            st.dataframe(timeline_df, width="stretch", hide_index=True, alt="全天跨策略执行时间轴")

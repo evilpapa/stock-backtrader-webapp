@@ -62,6 +62,10 @@ def exit_value(row, qty, daily, path, score):
 
 def minute_arrays(y, keys):
     raw = read_frame(OUT / f"extra_bars{y}.duckdb")
+    return arrays_from_bars(raw, keys)
+
+
+def arrays_from_bars(raw, keys):
     mask = pd.MultiIndex.from_frame(raw.iloc[::MINUTES][KEY]).isin(keys)
     bars = raw.loc[np.repeat(mask, MINUTES)]
     if not np.array_equal(bars.minute, np.tile(np.arange(MINUTES), len(keys))):

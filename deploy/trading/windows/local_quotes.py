@@ -21,8 +21,8 @@ from datetime import datetime, timedelta, timezone
 from deploy.trading.windows import shm_local
 from deploy.trading.windows.shm_evidence import checkpoint
 
-MARKETS = ('SH', 'SZ', 'BJ')
-TOPIC = ','.join(sorted(MARKETS))  # BJ,SH,SZ
+MARKETS = ('SH', 'SZ')
+TOPIC = ','.join(sorted(MARKETS))
 HEARTBEAT_SECONDS = 3.0
 RPC_TIMEOUT = 6
 POLL_LIMIT = 4096
@@ -316,7 +316,7 @@ class _QuoteStream:
 
 @contextmanager
 def stream(host, root):
-    """Fixed SH/SZ/BJ whole-quote subscription over the local same-session SHM ring."""
+    """Fixed SH/SZ whole-quote subscription over the local same-session SHM ring."""
     source = _QuoteStream(host, root)
     source._open()
     body_error = False

@@ -46,6 +46,21 @@ def day_weights(rows):
     return 1 / rows.groupby("date").ts_code.transform("size")
 
 
+def fit_regression(frame, target, weights):
+    params = {
+        "num_leaves": 15,
+        "objective": "regression",
+        "learning_rate": 0.04,
+        "seed": 42,
+        "num_threads": 4,
+        "verbosity": -1,
+        "force_col_wise": True,
+    }
+    return lgb.train(
+        params, lgb.Dataset(frame, label=target, weight=weights), num_boost_round=80
+    )
+
+
 def train():
     history = []
     audit = []
@@ -71,18 +86,7 @@ def train():
                 ("fill", explanatory(data), data.utilization, day_weights(data)),
                 ("unit", explanatory(filled), filled.unit, day_weights(filled)),
             ]:
-                params = {
-                    "num_leaves": 15,
-                    "objective": "regression",
-                    "learning_rate": 0.04,
-                    "seed": 42,
-                    "num_threads": 4,
-                    "verbosity": -1,
-                    "force_col_wise": True,
-                }
-                model = lgb.train(
-                    params, lgb.Dataset(frame, label=target, weight=weights), num_boost_round=80
-                )
+                model = fit_regression(frame, target, weights)
                 model.save_model(str(batch.path(name + ".txt")))
     with atomic_file_batch(DEST) as batch:
         pd.DataFrame(audit).to_csv(batch.path("training.csv"), index=False)

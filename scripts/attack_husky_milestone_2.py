@@ -53,6 +53,12 @@ def load_models(day, keys):
     if keys == ("sell10",):
         # Carry exits must remain available even when a buy-side model is offline.
         return rollover.load_models(live.PAPER_STATE_DIR, day, keys)
+    if pd.Timestamp(day).year == rollover.YEAR:
+        from scripts.attack_husky_m2_rollover import annual_paths
+
+        annual = annual_paths(ROOT, live.PAPER_STATE_DIR, day)
+        requested = (*keys, *EXTRA) if "volume" in keys else keys
+        return {k: lgb.Booster(model_file=str(annual[k])) for k in requested}
     paths = {
         k: live.DEFAULT_CACHE_DIR / v.format(year=2026) for k, v in {**live.MODEL_SPECS, **EXTRA}.items()
     }

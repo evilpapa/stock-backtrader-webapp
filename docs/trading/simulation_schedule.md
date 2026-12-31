@@ -14,7 +14,7 @@
 
 [M1 和 M2](../../scripts/attack_husky_daily.py) 在 2026-12-31、2027-12-31 只处理旧仓，禁止新开。2027 年首个交易日起须使用[核准年度模型](../strategies/attack_husky/ROLLOVER.md)，拒绝预览包。
 
-[M1 竞价服务](../../deploy/systemd/attack-husky/attack-husky-auction.service)显式传入 `--max-buy-date 2026-12-31`，优先于脚本默认值。跨年启用前需核对已安装单元的截止日。
+[M1 竞价服务](../../deploy/systemd/attack-husky/attack-husky-auction.service)和 [M2 竞价服务](../../deploy/systemd/attack-husky-m2/attack-husky-m2-auction.service)均沿用日脚本的默认开仓截止日 2027-12-30。两版按交易日加载重新训练的 17 个共用模型，M2 开仓还要校验与共用包绑定的 9 个扩展模型。所需模型缺失或校验失败时禁止新开仓，不回退到旧年度。
 
 ## 实例调度模板
 

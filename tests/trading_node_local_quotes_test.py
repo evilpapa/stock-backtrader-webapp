@@ -133,15 +133,15 @@ class Base(unittest.TestCase):
         with local_quotes.stream(self.host, self.root) as source:
             fake = fake_class.instances[-1]
             self.assertIs(source.verified, False)
-            self.assertEqual(source.topic, 'BJ,SH,SZ')
+            self.assertEqual(source.topic, 'SH,SZ')
             subscribe = fake.requests[0][0]
             self.assertEqual(subscribe['method'], 'subscribe_whole_quote')
             self.assertEqual(subscribe['params'], {
-                'client_id': source.client_id, 'sub_id': source.sub_id, 'codes': ['SH', 'SZ', 'BJ'],
+                'client_id': source.client_id, 'sub_id': source.sub_id, 'codes': ['SH', 'SZ'],
             })
             self.assertEqual(source.poll(), [])
             fresh = {'000001.SZ': {'time': 123, 'lastPrice': 10.0}}
-            fake.push('BJ,SH,SZ', fresh)
+            fake.push('SH,SZ', fresh)
             fake.push('SH', {'600000.SH': {'time': 124, 'lastPrice': 9.0}})  # other subscription topic
             self.assertEqual(source.poll(), [fresh])
             self.assertEqual(source.poll(), [])
@@ -170,7 +170,7 @@ class Base(unittest.TestCase):
             self.assertTrue(fake.stopped)
 
     def test_subscription_identity_checked(self):
-        FakeTransport.subscribe_data = {'combo_key': 'SH,SZ', 'topic': 'SH,SZ'}
+        FakeTransport.subscribe_data = {'combo_key': 'BJ,SH,SZ', 'topic': 'BJ,SH,SZ'}
         with self.assertRaises(ValueError):
             with local_quotes.stream(self.host, self.root):
                 pass

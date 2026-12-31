@@ -154,7 +154,7 @@ def test_session_checks_are_read_only(tmp_path, monkeypatch):
     calls = []
     def request(msg, timeout):
         calls.append(msg['method'])
-        data = pong if msg['method'] == 'ping' else {'combos': [{'topic':'BJ,SH,SZ','clients':1}]}
+        data = pong if msg['method'] == 'ping' else {'combos': [{'topic':'SH,SZ','clients':1}]}
         return dict(msg, ok=True, data=data)
     transport = SimpleNamespace(send_request=request)
     monkeypatch.setattr(probe.shm_local, '_compose', lambda *_: ('acer', 'test', transport))
@@ -269,3 +269,17 @@ def test_linux_readback_retries_transient_errors_and_preserves_ring_counters(tmp
     monkeypatch.setattr(node_control, 'ssh', bad_counter)
     assert node_control.auction_report(tmp_path, retries=3, retry_delay=0)
     assert len(bad_calls) == 1
+
+
+def test_correction_can_invalidate_a_match_after_the_on_time_cut(tmp_path, daily):
+    dest = tmp_path / 'run-1'
+    dest.mkdir()
+    with ThreadPoolExecutor(1) as pool:
+        writer = probe.Recorder(dest, pool)
+        writer.push({'600001.SH': tick(54)}, probe.CUTS[54])
+        writer.flush(probe.CUTS[54])
+        writer.push({'600001.SH': dict(tick(54), askVol=[100, 0])}, probe.CUTS[57] + .1)
+        writer.flush(probe.END)
+    info = probe.coverage(tmp_path, tmp_path)
+    assert info['m1_at57'] == info['both_on_time'] == 1
+    assert info['m1_at58'] == info['m1_at59'] == info['carry_both_final'] == info['both_final'] == 0

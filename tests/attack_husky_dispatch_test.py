@@ -370,7 +370,7 @@ def test_daily_auction_whole_quote_submits_milestone_1_orders_to_broker(tmp_path
     code, outcome = daily._run_auction(args, day, state_dir / "runs" / "20261222", ledger, broker, service, engine, signal_day)
     assert code == 0
     assert "竞价买入完成" in outcome
-    assert sub_log == [["SH", "SZ", "BJ"]]
+    assert sub_log == [["SH", "SZ"]]
     assert unsub_log == [777]
     assert called_variant == [(1, 1)]
     assert engine.submit_order.call_count == 1

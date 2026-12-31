@@ -90,7 +90,7 @@ class Recorder:
 
 
 def coverage(root, directory):
-    """Rebuild only the cutoff windows, so memory use is independent of pre-09:24 volume."""
+    """Reconstruct both historical all-market and M1 common-arrival cutoffs."""
     import pandas as pd
     from deploy.trading.windows import rolling, auction_cache
     from src.utils.attack_husky_live import AuctionCollector
@@ -101,7 +101,7 @@ def coverage(root, directory):
     bj_universe = {code for code in universe if code.endswith('.BJ')}
     required = auction_cache._required_coverage(len(universe))
     symbols, times, frames = set(), set(), []
-    seen_universe, carry_54, carry_57 = set(), set(), set()
+    seen_universe = set()
     rows = 0
     for path in sorted(directory.glob('run-*/ticks-*.parquet')):
         frame = pd.read_parquet(path)
@@ -113,25 +113,16 @@ def coverage(root, directory):
         in_universe = frame[frame.security_id.isin(universe)]
         if not in_universe.empty:
             seen_universe.update(in_universe.security_id)
-            valid = in_universe[
-                in_universe.md_time.between(92000000, 92457000)
-                & in_universe['last'].gt(0) & in_universe.pre_close.gt(0)
-                & in_universe.bid1.eq(in_universe.ask1) & in_universe.bid1.eq(in_universe['last'])
-                & in_universe.bid_size1.eq(in_universe.ask_size1) & in_universe.bid_size1.gt(0)
-                & in_universe.bid_size2.ge(0) & in_universe.ask_size2.ge(0)
-                & in_universe['min'].gt(0) & in_universe['last'].between(in_universe['min'], in_universe['max'])
-            ]
-            if not valid.empty:
-                carry_54.update(valid.loc[valid.md_time <= 92454000, 'security_id'])
-                carry_57.update(valid.security_id)
-            window = in_universe[in_universe.md_time.between(92439000, 92457000)]
+            window = in_universe[in_universe.md_time.between(92000000, 92457000)]
             if not window.empty:
                 frames.append(window)
     result = dict(stored_rows=rows, symbols=len(symbols), market_times=len(times), universe=len(universe),
                   seen_universe=len(seen_universe), sh_sz_universe=len(sh_sz_universe),
                   bj_universe=len(bj_universe), required=required, on_time_54=0, on_time_57=0,
                   both_on_time=0, both_final=0, sh_sz_both_on_time=0, sh_sz_both_final=0,
-                  bj_both_final=0, carry_both_final=len(carry_54 & carry_57),
+                  bj_both_final=0, carry_both_final=0,
+                  m1_required=auction_cache._required_coverage(len(sh_sz_universe)),
+                  m1_at57=0, m1_at58=0, m1_at59=0,
                   changed_54=0, changed_57=0, changed_57_plus1s=0, changed_57_plus2s=0,
                   late_rows=0, late_rows_plus2s=0, coverage_ok=False,
                   p50_ms=None, p95_ms=None, p99_ms=None, sh_p95_ms=None, sz_p95_ms=None,
@@ -139,6 +130,18 @@ def coverage(root, directory):
     if not frames:
         return result
     ticks = pd.concat(frames, ignore_index=True).rename(columns={'security_id': 'ts_code'})
+    def last_updates(rows):
+        # The final update at a given exchange timestamp can *invalidate* an earlier match.
+        # Always filter by receive time before doing this, including across file boundaries.
+        return rows.drop_duplicates(['ts_code', 'md_time'], keep='last')
+
+    # Carry is diagnostic only. Every valid tick up to 54s is also visible by 57s.
+    carry = AuctionCollector(DAY)
+    carry.ingest(last_updates(ticks[ticks.md_time <= 92454000]))
+    result['carry_both_final'] = len(carry.matched_symbols())
+    ticks = ticks[ticks.md_time >= 92439000]
+    if ticks.empty:
+        return result
     # All rows here are in the same minute. Wall offset includes terminal and exchange latency.
     lag_ms = (ticks.received_us - int((BASE + 1440) * 1e6)) / 1000 - (ticks.md_time - 92400000)
     for q in (50, 95, 99):
@@ -151,7 +154,7 @@ def coverage(root, directory):
 
     def snapshot(rows):
         collector = AuctionCollector(DAY)
-        collector.ingest(rows)
+        collector.ingest(last_updates(rows))
         return collector.build_snapshots()[0].set_index('ts_code')
 
     final = snapshot(ticks)
@@ -166,18 +169,23 @@ def coverage(root, directory):
     together = set(universe)
     b57 = None
     cols57 = [f'{k}57' for k in ('md_time', 'last', 'bid_size1', 'bid_size2', 'ask_size2')]
+    def paired(frame):
+        return auction_cache._matched_counts(frame[frame.index.isin(sh_sz_universe)])[0]
+
     for second, cutoff in CUTS.items():
         live = snapshot(ticks[ticks.received_us <= cutoff * 1e6])
         cols = [f'{k}{second}' for k in ('md_time', 'last', 'bid_size1', 'bid_size2', 'ask_size2')]
         a, b = (data.reindex(columns=cols).dropna() for data in (live, final))
         if second == 57:
             b57 = b
+            result['m1_at57'] = paired(live)
         result[f'on_time_{second}'] = len(a)
         together.intersection_update(a.index)
         keys = a.index.union(b.index)
         result[f'changed_{second}'] = int((~a.reindex(keys).eq(b.reindex(keys))).any(axis=1).sum())
     for extra, key in ((1, 'changed_57_plus1s'), (2, 'changed_57_plus2s')):
         live_grace = snapshot(ticks[ticks.received_us <= (CUTS[57] + extra) * 1e6])
+        result[f'm1_at{57 + extra}'] = paired(live_grace)
         a = live_grace.reindex(columns=cols57).dropna()
         keys = a.index.union(b57.index)
         result[key] = int((~a.reindex(keys).eq(b57.reindex(keys))).any(axis=1).sum())
@@ -281,6 +289,8 @@ def capture(root, report, recorder, log, publish, deadline):
                             report['jumps'] += 1
                             report['clock_ok'] = False
                             origin, baseline = stamp, time.perf_counter()
+                        if not smoke and OPEN <= stamp < BASE + 1500:
+                            report['longest_silence'] = max(report['longest_silence'], round(stamp-last_tick, 6))
                         for payload in packets:
                             report['packets'] += 1
                             report['raw_events'] += len(payload)
@@ -298,7 +308,6 @@ def capture(root, report, recorder, log, publish, deadline):
                             sample(source, report, log, stamp)
                             next_sample = stamp + 1
                         if not smoke and OPEN <= stamp < BASE + 1500:
-                            report['longest_silence'] = max(report['longest_silence'], round(stamp-last_tick, 3))
                             if stamp - max(last_tick, subscribed_at) > 20:
                                 raise ValueError('silent')
                         if stamp >= next_clock and not BASE + 1470 <= stamp <= BASE + 1505:

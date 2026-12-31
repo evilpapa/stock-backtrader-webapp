@@ -184,14 +184,18 @@ def _resolve_m1_models(trade_date: str, *, state_dir: Path, cache_dir: Path) -> 
     raise ValueError(f"Unsupported M1 model year {year} for trade_date {trade_date}")
 
 
-def _resolve_m2_models(trade_date: str, *, cache_dir: Path) -> dict[str, Path]:
-    """Validate and resolve all 26 M2 model files (17 base + 9 EXTRA) for 2026."""
+def _resolve_m2_models(trade_date: str, *, state_dir: Path, cache_dir: Path) -> dict[str, Path]:
+    """Resolve the 26 files from the frozen release or the bound annual pair."""
     if trade_date == rollover.LAST_LABEL:
         raise ValueError(f"{rollover.LAST_LABEL} forbids new Attack Husky entries")
 
     year = pd.Timestamp(trade_date).year
+    if year == rollover.YEAR:
+        from scripts.attack_husky_m2_rollover import annual_paths
+
+        return annual_paths(state_dir, state_dir.parent / live.PAPER_STATE_DIR.name, trade_date)
     if year != live.DEFAULT_MODEL_YEAR:
-        raise ValueError(f"M2 frozen extra models only support model year {live.DEFAULT_MODEL_YEAR}, got {year}")
+        raise ValueError(f"Unsupported M2 model year {year}")
     if not (m2.START <= trade_date < rollover.LAST_LABEL):
         raise ValueError(f"Outside milestone-2 allowed dates: {trade_date}")
 
@@ -221,9 +225,12 @@ def _build_husky_payload(
     if strategy == "M1":
         model_paths = _resolve_m1_models(trade_date, state_dir=state_dir, cache_dir=cache_dir)
     else:
-        model_paths = _resolve_m2_models(trade_date, cache_dir=cache_dir)
+        model_paths = _resolve_m2_models(trade_date, state_dir=state_dir, cache_dir=cache_dir)
 
     signal_date, premarket = _load_verified_premarket(state_dir, trade_date)
+    premarket = live.husky_universe(premarket)
+    if premarket.empty:
+        raise ValueError("No Shanghai/Shenzhen auction candidates")
     blobs: dict[str, bytes] = {
         "premarket.parquet": _parquet_bytes(premarket),
     }

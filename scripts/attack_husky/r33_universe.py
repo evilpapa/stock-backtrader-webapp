@@ -141,6 +141,18 @@ def quotes(signals, ticks, cutoff):
     return f.loc[f.ratio.notna() & f.slope.notna() & f.gap.le(0.03000001) & f.limit.gt(0)].copy()
 
 
+def training_rows(f, sales, calendar):
+    labels(f, sales, calendar)
+    next_day = sales.reindex(pd.MultiIndex.from_arrays([f.end_date, f.ts_code])).reset_index(
+        drop=True
+    )
+    night = next_day.open / next_day.pre_close - 1
+    f["risk"] = night.lt(-0.02).astype(float).where(night.notna())
+    f["jump"] = (f.auction / f.indicative - 1).where(f.auction.gt(0))
+    f["expected"] = f.label.fillna(-0.10).where(f.filled, 0).clip(-0.15, 0.15)
+    return f[KEY + FIELDS + ["end_date", *TARGETS]]
+
+
 def prepare(year):
     days = index_prices().index
     days = days[(days.year == year) | (days.isin(days[days.year < year][-100:]))]
@@ -155,15 +167,7 @@ def prepare(year):
         f["end_date"] = f.date.map(dict(pairwise(calendar.index)))
         f = f[f.end_date.notna()].reset_index(drop=True)
         if cutoff == 57:
-            labels(f, sales, calendar)
-            next_day = sales.reindex(pd.MultiIndex.from_arrays([f.end_date, f.ts_code])).reset_index(
-                drop=True
-            )
-            night = next_day.open / next_day.pre_close - 1
-            f["risk"] = night.lt(-0.02).astype(float).where(night.notna())
-            f["jump"] = (f.auction / f.indicative - 1).where(f.auction.gt(0))
-            f["expected"] = f.label.fillna(-0.10).where(f.filled, 0).clip(-0.15, 0.15)
-            write_frame(DEST / f"train{year}.duckdb", f[KEY + FIELDS + ["end_date", *TARGETS]])
+            write_frame(DEST / f"train{year}.duckdb", training_rows(f, sales, calendar))
         if year >= 2021:
             write_frame(
                 DEST / f"universe{year}_{cutoff}.duckdb",
@@ -182,8 +186,20 @@ def fit(year):
     )
     if not (train.end_date.lt(pd.Timestamp(year, 1, 1)) & train.date.lt(train.end_date)).all():
         raise ValueError("Incomplete training boundary")
+    models = fit_sample(train, DEST / "models" / str(year))
+    for cutoff in (57, 54):
+        pool = read_frame(DEST / f"universe{year}_{cutoff}.duckdb")
+        for name, model in models.items():
+            pool[name] = model.predict(pool[FIELDS], num_threads=4)
+        if not np.isfinite(pool[list(TARGETS)]).all().all():
+            raise ValueError("Nonfinite forecast")
+        write_frame(DEST / f"scored{year}_{cutoff}.duckdb", pool)
+        print(year, cutoff, len(train), train.end_date.max(), len(pool), flush=True)
+
+
+def fit_sample(train, directory):
     models = {}
-    with atomic_file_batch(DEST / "models" / str(year)) as batch:
+    with atomic_file_batch(directory) as batch:
         for name, objective in TARGETS.items():
             sample = train.loc[train[name].notna()]
             params = {
@@ -202,14 +218,7 @@ def fit(year):
             model = lgb.train(params, lgb.Dataset(sample[FIELDS], label=sample[name]), num_boost_round=100)
             model.save_model(str(batch.path(name + ".txt")))
             models[name] = model
-    for cutoff in (57, 54):
-        pool = read_frame(DEST / f"universe{year}_{cutoff}.duckdb")
-        for name, model in models.items():
-            pool[name] = model.predict(pool[FIELDS], num_threads=4)
-        if not np.isfinite(pool[list(TARGETS)]).all().all():
-            raise ValueError("Nonfinite forecast")
-        write_frame(DEST / f"scored{year}_{cutoff}.duckdb", pool)
-        print(year, cutoff, len(train), train.end_date.max(), len(pool), flush=True)
+    return models
 
 
 if __name__ == "__main__":

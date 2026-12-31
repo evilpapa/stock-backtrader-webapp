@@ -58,6 +58,7 @@
       "symbols": 5587,
       "market_times": 603,
       "longest_silence_s": 0.208,
+      "recomputed_gap_between_stored_polls_0915_0925_s": 0.434912,
       "max_poll_ms": 634,
       "rows_by_exchange": {
         "SH": 97431,
@@ -138,7 +139,9 @@
         "valid_54_only": 20,
         "no_tick_in_092439_092457": 377,
         "no_tick_in_window_but_earlier_valid": 112,
-        "no_valid_tick_0920_092457": 265,
+        "no_valid_tick_0920_092457": 464,
+        "no_valid_and_no_tick_in_window": 265,
+        "no_valid_despite_ticks_in_window": 199,
         "window_invalid_reasons_symbols": {
           "bid1_ne_last": 209,
           "bid1_ne_ask1": 36,
@@ -257,6 +260,17 @@
         27
       ],
       "linux_publish_0853_0906": "failed with stale status traceback (2026-12-31 also M1 year-end closed)"
+    },
+    "subsequent_review": {
+      "linux_last_contiguous_event": 27,
+      "historical_backlog": 0,
+      "manager_recovery_confirmed": false,
+      "m1_universe_sh_sz": 5217,
+      "m1_required": 4696,
+      "m1_joint_as_of_092457": 4454,
+      "m1_joint_as_of_092458": 4567,
+      "m1_joint_as_of_092459": 4646,
+      "m1_replay": "m1-arrival-20261231.json"
     },
     "verdict": {
       "client_shm_transport": "pass",
