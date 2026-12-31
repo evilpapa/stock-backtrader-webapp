@@ -5,7 +5,7 @@
 | 任务 | 入口 |
 | --- | --- |
 | 确认执行主机与数据流 | [交易架构](arch_01.md) |
-| 生成目标并回放 | [策略目标与执行命令](strategies.md) · [46 因子回放](../strategies/intraday_factors/execution_20261116.md) |
+| 生成目标并回放 | [策略目标与执行命令](strategies.md) · [46 因子回放](../archive/strategies/intraday_factors/execution_20261116.md) |
 | 查看 Linux 任务 | [模拟日程与调度切换](simulation_schedule.md) · [集合竞价](open_auction_execution.md) |
 | 维护 Acer 影子节点 | [启停、复核与输入切换](windows_autonomous.md) |
 | 配置模拟实例 | [实例与钱包](simulation_instance.md) · [桥接绑定](bridge_binding.md) · [旧账本迁移](simulation_migration.md) |

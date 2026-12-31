@@ -38,7 +38,7 @@ simulation_risk.md[SI8T]: F:说明模拟实例授权、停发与恢复、交易�
 simulation_schedule.md[SW7T]: F:列出 Linux 三策略日脚本时间与跨年约束，说明实例调度模板、启动宽限和切换互斥 | R:code:scripts/trading_schedule.py,code:deploy/trading/schedule.example.toml,code:deploy/systemd/attack-husky/attack-husky-auction.service,code:docs/trading/simulation_release.md | A:计划时点,Husky 跨年,实例调度模板,本机配置与切换 | S:M1 服务显式设置截止日。实例模板只检查 V5 和 M1 原单元的持久屏蔽与非活动状态，M2 和自定义路径须另查。
 strategies.md[SB5T]: F:说明策略目标文件语义、Backtrader 价格清单、回放及 QMT 命令 | R:code:examples/strategy_execution.py,code:src/execution_targets.py,code:examples/intraday_execution.py,code:docs/trading/order_lifecycle.md | A:目标文件,Backtrader 示例,回放与 QMT | S:空标的零权重行表示清仓，无行表示跳过调仓。paper 默认仅回放目标文件最后一天。
 trading_monitor.md[SO7T]: F:说明 Acer 心跳与增量回传、账本摘要采集、网页来源、独立告警和受控管理 | R:code:deploy/trading/windows/node_sync.py,code:src/trading/operations.py,code:src/frames/trading_monitor.py,code:scripts/trading_watch.py,code:docs/trading/simulation_risk.md | A:Acer 节点,账本摘要,采集与接收,Web 来源,独立告警,受控管理 | S:心跳和回传进度分别按 60 秒与 180 秒检查，账本摘要为 120 秒。来源文件须与进程目录一致。放宽限制需 manage 及无待处理交易。
-windows_autonomous.md[SO7S]: F:说明 Acer 影子节点启停、时钟与状态复核、日程、滚动输入切换和竞价专项 | R:code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/node_control.py,code:deploy/trading/windows/auction_probe.py,code:docs/trading/examples/acer-auction-20261231.json,code:docs/trading/trading_monitor.md | A:查看、启动和停止,状态与复核,每日日程,输入来源与切换,竞价完整性,部署和回退 | S:blocked 还可能来自时钟、离线或冻结。切换本地输入需要同版本对照。缺生产端丢弃计数时专项结果仅供诊断。
+windows_autonomous.md[SO7S]: F:说明 Acer 影子节点启停、时钟与状态复核、日程、滚动输入切换及 2026-12-31 竞价专项结论 | R:code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/node_control.py,code:deploy/trading/windows/auction_probe.py,code:docs/trading/examples/acer-auction-20261231.json,code:docs/trading/trading_monitor.md | A:查看、启动和停止,状态与复核,每日日程,输入来源与切换,竞价完整性,部署和回退 | S:blocked 可源于时钟、离线或冻结；切本地输入需同版本对照。2026-12-31 实测客户端环无损但覆盖未达 90%、57 秒延迟偏高且缺生产端计数，结果仅供诊断。
 
 ===/<repository>/examples/===
 __init__.py[EA1T]: F:标识项目研究与回测示例Python包 | R:- | A:examples包 | S:-
@@ -70,6 +70,7 @@ turtle_trading.py[EA5S]: F:解析海龟研究参数并调用共享回测，打�
 ===/<repository>/examples/etf_momentum/===
 .gitignore[FV2T]: F:排除ETF动量按cache、qmt和tushare区分的生成结果目录 | R:code:examples/etf_momentum.py | A:cache/、qmt/、tushare/忽略规则 | S:-
 cumulative_returns.csv[PA3L]: F:归档2025年1月3日至2026年11月30日ETF动量及两个对照组合的461日累计净值 | R:code:src/utils/etf_momentum_backtest.py,code:examples/etf_momentum/daily_returns.csv | A:Date、动量策略、沪深300ETF、等权重组合 | S:列值为净值，首日基准已经计入涨跌。
+daily_positions.csv[PA3L]: F:归档ETF动量回测2020年初至2026年12月30日的逐日持仓、现金、权重、收盘价与成交快照 | R:code:src/utils/etf_momentum_backtest.py,code:src/utils/backtest_common.py | A:Date,标的,代码,组合权重,组合持仓,组合总市值 | S:为回测模拟持仓归档，非真实券商持仓。
 daily_returns.csv[PA3L]: F:归档ETF动量与两个基准截至2026年11月30日共461个日期的日收益 | R:code:src/utils/etf_momentum_backtest.py | A:Date、动量策略、沪深300ETF、等权重组合 | S:各列为小数日收益率。
 daily_weights.csv[PA3T]: F:记录ETF动量88个调仓日的四只ETF目标权重与权重合计 | R:code:src/utils/etf_momentum_backtest.py | A:Date、纳指ETF、沪深300ETF、黄金ETF、科技ETF华宝、权重合计 | S:仅列调仓日，合计可为零。
 drawdowns.csv[PA3L]: F:保存ETF动量和两个对照组合的461日逐日回撤 | R:code:examples/etf_momentum/cumulative_returns.csv | A:Date、动量策略、沪深300ETF、等权重组合 | S:回撤以负小数记录，末日值不代表最大回撤。
@@ -276,7 +277,6 @@ factory.py[AD6T]: F:按 Provider 注册表和配置创建适配器，并在部�
 holding_risk.py[DB6S]: F:定义持仓止损预设与规则，并由当前价格、成本、仓位和历史净值评估风险 | R:code:src/datahub/account_assets.py,code:src/frames/asset_management.py | A:StopRule、PRESETS、GRADE_ORDER、evaluate_holding、account_drawdown | S:移动止损按持久化底线计算，债券触线仅提示复核。账户净值指数至少两点且末日有效才采用，否则金额回撤会受出入金影响。
 intraday_windows.py[ID5T]: F:读取本地分钟归档，按股票日提取卖出路径或汇总开盘与两个卖出窗口 | R:- | A:execution_windows,execution_bars | S:年度和逐日归档重叠时拒绝读取，逐分钟路径校验时点唯一。
 local_minute_repository.py[PD7T]: F:查询逐年或逐日 Parquet 的单日分钟行情并保留文件版本 | R:code:src/datahub/models.py,code:src/datahub/resource_lifecycle.py,code:src/datahub/bootstrap.py | A:LocalMinuteRepository,query,close | S:需要指定证券、同日、1m 和 none。年分区与日分区重叠或出现重复证券时间时拒绝。量额单位、复权和结束标签是经抽查的假设；连接设置失败即关闭。
-minute_batch_repository.py[PD7T]: F:按完整分钟请求存取可续取 DuckDB 批次并校验旧 Parquet 清单 | R:code:src/datahub/duckdb_frames.py,code:src/datahub/models.py | A:MinuteBatchRepository,save,query | S:限定配置来源，缓存比较请求键和行数。旧分区必须有绑定内容哈希的旁路记录；晋升后仍核对旧指纹并保留原始时间标签。
 mock.py[TD4T]: F:提供用独立 DataFrame 副本模拟 Provider 能力、可用性和访问顺序的测试适配器 | R:code:src/datahub/provider.py,code:src/datahub/models.py | A:MockProvider,frames,calls | S:每次读取复制表，避免测试修改跨请求污染。
 models.py[CD8S]: F:定义DataHub类型、标准行情集合、请求指纹、结果及实时事件共享模型 | R:code:src/datahub/router.py,code:src/datahub/normalizer.py,code:src/datahub/storage.py | A:DataKind,BAR_DATA_KINDS,DataRequest,FinancialRequest,DataResult,RealtimeEvent | S:标准行情集合不含原始指数扩展表。请求归一front/back并校验起止；指纹含来源、字段、as_of及options，不含request_id或类型，调用方须划分类型键空间。as_of仅剔除已知公告日晚于截止的财务记录，未知日期保留，不承诺严格PIT；FinancialRequest默认income。
 normalizer.py[MD8M]: F:标准化行情和基础数据字段、时间、单位和质量并保留来源版本，提供财务公告截止规则 | R:code:src/datahub/models.py,code:src/datahub/ticker.py,code:src/datahub/config/datahub.yaml,code:src/datahub/storage.py | A:Normalizer,UnitConfig,normalize,version,filter_financial_as_of,BAR_COLUMNS | S:无时区值按配置本地化，Epoch按UTC解析后转换；不能把本地零点按UTC统一解析。行情同证券同时间保留最后一行，不再有postclose专用去重或单位分支。财务ann_date等于截止可见，未知或缺列仍保留，f_ann_date不替代。 XtQuant 的 09:15 至 09:24 实时快照允许尚未形成的全零开高低价，转成缺失值并保留盘口。
@@ -299,7 +299,7 @@ trading.yaml[FC6T]: F:为交易执行行情声明独立的 QMT 即时报价、�
 __init__.py[ID3T]: F:导出两种市场数据 Adapter 类型 | R:code:src/datahub/providers/tushare.py,code:src/datahub/providers/xtquant.py | A:TushareProvider,XtQuantProvider | S:SDK 在实例查询路径延迟加载。
 local_cache.py[ID6S]: F:以只读 DuckDB Adapter 读取同步库内的不复权日线并报告原数据来源 | R:code:src/datahub/provider.py,code:src/utils/datahub_client.py,code:scripts/duckdb/schema.sql | A:DuckDBCacheProvider,get_daily,close | S:延迟打开本地文件且只支持 DAILY；数据已有股元单位。不复权之外的请求拒绝，返回的底层来源从行字段汇总。
 qmt_bridge.py[II8M]: F:显式绑定行情及交易 RPC，提供实例级回包身份、账户、阶段授权及报价时效检查 | R:code:src/datahub/providers/qmt_trading.py,code:src/datahub/providers/xtquant.py,code:deploy/trading/bridge_identity.patch | A:BridgeProfile,SimulationDispatch,_BoundRpc,_Market,bridge_providers | S:仅模拟端 192.168.0.100 可显式申请带 sim_ 前缀的写权限，默认只读且要求正式端同时关闭远程委托和内置撮合。会话身份冲突立即失效，不走默认客户端或缓存兜底。
-qmt_cli.py[EN5L]: F:提供大QMT行情、账户、委托、撤单与本地时间换算的命令行适配入口 | R:code:qmt.py | A:main、build_parser、cmd_rpc、cmd_snapshot、时间戳转换、JSON/表格输出 | S:行情及交易SDK延迟发现，桥接源码路径优先，本地QMT配置搜索路径后置。时间转换不连接桥接，缺偏移按中国标准时间；JSON外层时间戳带+08:00，RPC原荷载不做统一平移。
+qmt_cli.py[EN5L]: F:提供大QMT行情、账户、委托、撤单与本地时间换算的命令行适配入口 | R:code:qmt.py | A:main,build_parser,cmd_rpc,cmd_snapshot,cmd_quote_subscribe,时间戳转换 | S:行情及交易SDK延迟发现，桥接源码路径优先，本地QMT配置搜索路径后置。时间转换不连接桥接，缺偏移按中国标准时间；JSON外层时间戳带+08:00，RPC原荷载不做统一平移；订阅通过事件通知主线程退订。
 qmt_trading.py[IB8L]: F:适配QMT委托、订阅、全量状态轮询、委托前时钟闸门及含估值与负持仓容错修正的账户持仓快照 | R:code:src/broker_contracts.py,code:src/datahub/account_assets.py,code:src/datahub/clock_sync.py,code:src/trading/execution.py,code:src/frames/asset_management.py | A:QmtTradingProvider,open_test_account,read_test_account_assets,read_orders,snapshot | S:submit/cancel前经ClockGuard校验时差。submit先判终态拒单(REJECTED/FAILED等即使带单号亦报错)；wait_settlement=False且返回SUBMITTED/ACCEPTED等异步态时返回空串待回报回填合同号，拒把泛化OK视为已入柜台；轮询不按策略预过滤。snapshot与read_test_assets遇券商负持仓(volume或can_use_volume<0)时钳位修正为0并归零负市值，按实例去重记录告警及发送桌面通知且不阻断策略，账户不匹配或sellable>quantity仍抛错；测试盘读数空属性依次回退(available_cash→cash、cost_price→avg_price)，非有限可选浮点置None。
 tonghuashun_ledger.py[ID7S]: F:经同花顺股票账户 MCP 读取标准化持仓与收益，并支持导入外部快照 | R:code:src/datahub/account_assets.py,code:src/frames/asset_management.py | A:fetch_live_accounts,query_accounts,normalize_snapshot,import_chatgpt_snapshot | S:按普通、融资融券及手工账户分组填身份参数，收益用上海日期近30天，缺负债时净资产留空。导入核对分组后写本地库。直连结束先关闭会话、传输及 HTTP 客户端，再将 HTTPX/MCP 请求超时及纯超时组映射为 TimeoutError；混合失败及外部取消保持原样。
 tushare.py[ID8M]: F:把统一请求映射为 Tushare 行情、财务和扩展结果，为自治节点提供受限 HTTPS 客户端 | R:code:src/datahub/models.py,code:src/datahub/normalizer.py,code:src/datahub/exceptions.py,code:src/datahub/ticker.py,code:deploy/trading/windows/daily_source.py | A:TushareProvider,DailyHttpsClient,get_daily,get_minute,get_financial,get_extension | S:节点专用客户端只访问五类日频，禁重定向，拒绝分页未尽和异常响应。常规基金日线用 fund_daily 与 fund_adj，stk_mins 仅未复权且达 8000 行拒绝视为完整。财务全市场每页 3000 行，更新记录排在原记录后。
@@ -331,12 +331,11 @@ mixin.py[IR7M]: F:在Backtrader策略钩子前评估风险，将决策落实为�
 report.py[IO5T]: F:把风控事件和统计转换成固定中文列的明细表、指标表与命令行摘要 | R:code:src/risk/manager.py | A:build_risk_event_frame、build_risk_summary_frame、format_risk_summary | S:兼容策略risk_summary或管理器summary；缺失或非字典摘要按未启用处理，比例指标在报告边界格式化。
 
 ===/<repository>/src/strategy/===
-__init__.py[CB5T]: F:集中导出 Backtrader 策略基类、分析器、绩效兼容入口、SmallCapParams 及已接入策略类（含 CycleAgnosticStrategy） | R:code:src/strategy/_base.py,code:src/strategy/_performance.py,code:src/strategy/rotation_base.py,code:src/strategy/small_cap.py,code:src/strategy/cycle_agnostic.py | A:__all__ | S:仅为策略类与参数导出集合，不是可执行策略注册表；可执行策略身份由 strategy_catalog 定义。
+__init__.py[CB5T]: F:集中导出 Backtrader 策略基类、分析器、SmallCapParams 及已接入策略类（含 CycleAgnosticStrategy） | R:code:src/strategy/_base.py,code:src/strategy/rotation_base.py,code:src/strategy/small_cap.py,code:src/strategy/cycle_agnostic.py | A:__all__ | S:仅为策略类与参数导出集合，不是可执行策略注册表；可执行策略身份由 strategy_catalog 定义。
 _analyzer.py[KA4T]: F:记录每日日期与经纪商总权益，回测结束后按相邻权益计算日收益数组 | R:code:src/strategy/_performance.py | A:CustomAnalyzer | S:收益长度比权益少一，stop同时去掉首个日期以保持对应；不记录首个权益观测前的收益。
 _base.py[CB8S]: F:统一Backtrader策略风控、挂单追踪、成交通知、决策意图记录和执行目标导出 | R:code:src/risk/mixin.py,code:src/execution_targets.py,code:src/risk/report.py | A:BaseStrategy、_track_order、notify_order、export_execution_targets | S:Submitted、Accepted、Partial都保留挂单，终态仅移除对应ref而不清空其他订单。开盘决策意图用前一交易日信号和当前开盘价；记录的是提交时目标数量，不是成交确认。
 _equal_weight.py[DB4T]: F:在首个可交易日对全部数据源一次性提交等权目标，作为买入持有基准 | R:code:src/strategy/_base.py | A:EqualWeightStrategy | S:仅投入99%目标权益留佣金缓冲；提交后即标记已买入，拒单不会自动重做整组初始配置。
 _just_buy_hold.py[DB4T]: F:对首个数据源以大部分现金一次性买入并持有，用于基准比较 | R:code:src/strategy/_base.py | A:JustBuyHoldStrategy | S:买单Completed才标记已建仓，拒单可重试；数量按现金99%除收盘价取整，并非自动按100股整手取整。
-_performance.py[KA5T]: F:保留原日频绩效计算器接口，委托Empyrical及统一评价函数计算收益、风险和胜率 | R:code:src/strategy_evaluation.py | A:PerformanceCalculator | S:兼容接口的卡玛在最大回撤为0时返回0，不同于统一evaluate_returns的不可计算空值；不要混淆两种边界口径。
 _weights.py[KA7T]: F:提供零框架依赖的按调仓目标权重漂移日频回测与双边换手计算 | R:code:src/strategy/free_cash_flow.py,code:src/strategy/turnover_stability.py | A:backtest_weights | S:仅依赖标准库与numpy、pandas，不引入Backtrader或DataHub。停牌与缺失收益按0处理，调仓日后次一交易日开计收益并于首日扣trade乘commission；空targets保留returns的DatetimeIndex索引。
 auction_factors.py[KA6S]: F:由集合竞价快照提取两阶段高低价、开盘相对收益、分歧幅度及质量统计，提供逐组和向量化实现 | R:code:src/strategy/intraday_factor_research.py | A:auction_daily_factors、auction_daily_factors_vectorized、FACTOR_COLUMNS | S:有效快照须买一等于卖一且等于last，参考高低区间非退化；开盘来自9点25分后的唯一正值。分歧幅度以前收作分母是研究假设，非报告明确公式。
 cycle_agnostic.py[DA7S]: F:实现 CycleAgnosticStrategy 全天候多资产策略，基于 T-1 已完成收盘计算目标并在 T 日 next_open 显式开盘估值整手调仓 | R:code:src/strategy/_base.py,code:src/strategy/cycle_agnostic_core.py | A:CycleAgnosticStrategy,next_open,notify_order,rebalance_history,trade_log,daily_diagnostics | S:严禁调用 order_target_percent 或访问当日 close/high/low 以杜绝开盘前视泄漏；须至少两根 K 线才建仓以保证信号日合法，先卖后买并经 apply_risk_weights 保留全部键。
@@ -389,7 +388,6 @@ operations.py[DI9M]: F:在已登记执行主机从一致账本快照生成脱敏
 ownership.py[DB8S]: F:区分人工、策略和未知订单，核算柜台冻结与本地预留，校验账户资金、可卖量、持仓保护和撤单归属 | R:code:src/trading/portfolio.py,code:src/trading/execution.py,code:src/trading/allocation.py,code:src/broker_contracts.py | A:classify,order_report,account_buying_power,check_dispatch,check_cancel,SymbolBlocked | S:备注冲突不回退到合同号推断人工。未反映到快照的本地预留须额外扣除，只有在挂合同匹配时才抵扣重复占用，买方抵扣不超过柜台冻结金额。人工卖单保留同股冲突，数量保护再扣人工、未分配和其他策略可卖数。已知证券冲突能单独跳过，未知归属拦截全账户。撤单要求唯一在挂策略合同。
 paper.py[IB6T]: F:提供确定性的本地限价模拟券商，生成部分或全额成交、撤单事件和模拟快照 | R:code:src/broker_contracts.py,code:src/trading/models.py,code:src/trading/portfolio.py | A:PaperBroker,submit,poll,cancel,snapshot | S:只在同日可交易报价符合限价时成交，涨停不买跌停不卖；故意同时推送和轮询同一成交，账本负责去重。paper合同号和simulation快照不证明真实账户持仓或券商成交。
 portfolio.py[PD9L]: F:管理共享 SQLite 钱包、账户命令锁、风险预检、预留和撤单声明，处理混合账户回报归属、成交对账与跨日保护 | R:code:src/broker_contracts.py,code:src/execution_targets.py,code:src/trading/ownership.py,code:src/trading/allocation.py,code:src/trading/risk.py,code:src/atomic_file.py,code:src/utils/commission.py,code:src/trading/comparison_ledger.py | A:PortfolioLedger.account_command,check_batch,reserve,claim_cancel,has_unresolved_cancellation,ingest_event | S:命令按本地账本和账户摘要使用非阻塞文件锁，Windows 锁首字节，其他平台使用 flock，写事务使用 BEGIN IMMEDIATE。登记或显式要求风控的账本逐笔核查新单与撤单，已有身份不重复预留。反向单、未知派发或未确认撤单阻断新预留。前日未决和未对齐成交阻止跨日。合同按账户及交易日唯一，优先用原备注归属。混合账户可代其他实例同步，待核实回报须成功记账后才移除。成交按账户、交易日、证券及成交号去重。全成回报缺累计数按全部冻结，买入 T+1。终态凭证也经过账户锁。只读快照检查活动 WAL。existing_only 写连接使用 mode=rw，不创建目录、建库或初始化表。按账户独立检查 sending 与 unknown 撤单，不能凭委托终态推断撤单已确认。
-qmt_paper.py[AB7S]: F:保留旧QMT仿真委托计划的校验、摘要和防重日志，并在提交入口执行硬禁用 | R:code:src/asset_qmt_config.py,code:src/utils/commission.py | A:validate_plan,plan_digest,submit_plan,SIMULATED_ACCOUNT_ID | S:固定仿真账户常量从配置模块重导出，校验不受页面环境覆盖影响。提交在验证、写日志和RPC前拒绝；SQLite日志以closing与事务双上下文退出关闭，未知结果立即停止且不重发。
 release.py[OV9M]: F:按内容摘要导入程序和快照，核验模型、数据时点、账户结构及风险版本，互斥切换指针并向运行实例提供本地输入 | R:code:src/trading/deployment.py,code:src/trading/portfolio.py,code:src/trading/risk.py,code:src/trading/replay.py,code:src/utils/attack_husky_live.py,code:src/datahub/duckdb_frames.py,code:scripts/trading_release.py,code:scripts/trading_instance.py | A:Program,Snapshot,describe,install,select,published_inputs | S:导入拒绝链接和私有文件，在本地副本核验摘要，加载冻结模型。当前程序和每日快照独立寻址。切换须独占锁并避开工作日 08:20 至 16:20。核对登记、DDL 和授权，不改账本。回退核对现有快照的模型与部署摘要。运行要求当前程序、独立 Python 3.12 和清单一致。清理不依赖快照，对账可在快照不可用时继续。
 replay.py[AA7M]: F:读取已保存目标与本地日线，用同一执行引擎、PaperBroker和公共账本回放并原子导出审计产物 | R:code:src/atomic_file.py,code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/research_daily_repository.py | A:read_targets,run_replay,_execution_price_lookup,execution_prices,execution_price_source,execution_time | S:显式成交价表拒绝重复或非正价格，缺价回退日线开盘并记录覆盖审计。已有账本目录禁止复用；回放仍假设即时全量成交且不计税费滑点。
 risk.py[DI9M]: F:验证模拟账户与实例授权，在预留事务检查停发、申撤频率、金额和敞口，为本机和受控入口记录控制状态及审计 | R:code:src/trading/portfolio.py,code:src/trading/deployment.py,code:src/trading/allocation.py,code:src/trading/ownership.py,code:scripts/trading_risk.py,code:src/trading/release.py,code:src/trading/operations.py | A:Policy,bindings,RiskBook.change,RiskBook.record_control,RiskBook.check,risk_transaction | S:登记限于模拟 192.168.0.100 的稳定自动实例，授权绑定策略、发布标识和初始预算。账户与实例取交集，时窗右开。急停免修订号，换版不解停。停发时撤单要求两层额外授权。现金和敞口计入在途及人工占用，亏损和回撤按核定基准和峰值计算。拒绝先回滚再记录。控制不等待在途柜台调用，不撤回已提交预留。record_control 依赖调用方事务，仅沿用策略限制和两级模式，不沿用旧请求审计字段。
@@ -403,7 +401,7 @@ attack_husky_live.py[AB7L]: F:提供哈士奇盘前特征、竞价打分、委�
 attack_husky_results.py[PD5L]: F:读取进击的哈士奇 R1 至 R45、两个冻结版本及跨版本历史，构造绩效曲线、压力、归因和成交数据 | R:code:src/strategy_evaluation.py,code:scripts/attack_husky_milestone_1.py,code:scripts/attack_husky_milestone_2.py | A:ATTACK_HUSKY_VIEWS,AttackHuskyPanelFrames,_load_staged_archive,_load_milestone_2,load_attack_husky_panel_results,read_attack_husky_trades | S:ATTACK_HUSKY_VIEWS 键序即页面研究视图栏顺序，须保持跨版本对比居首、milestone-1 紧邻 R26-28 动态修复之前；milestone-2 读取独立归档 joint 六情景，五百万情景按本金归一，近期重置另表展示以保留完整主曲线。
 auction_replay.py[CQ7L]: F:从竞价 CSV 构建虚拟时钟、全推行情和模拟柜台，驱动日脚本单版本或共用账本回放 | R:code:scripts/attack_husky_daily.py,code:src/trading/execution.py,code:src/trading/portfolio.py,code:src/datahub/providers/xtquant.py,code:src/utils/attack_husky_live.py | A:find_auction_csv,load_auction_replay_feed,ReplayWholeQuoteApi,ReplayAuctionBroker,run_single_variant_auction_replay,run_auction_replay | S:使用 MILESTONE_1_STRATEGY_ID 区分版本。模拟 openInt=12、静态 IsTrading=False 和异步回报，以开盘价撮合并核验委托身份唯一性。仅在隔离沙盒记账。
 auction_whole_quote.py[CD7L]: F:全市场竞价列式采集、顺序原始帧快照、候选流式冻结及 CSV 校验发布 | R:code:src/datahub/auction_tick_repository.py,code:src/datahub/ticker.py,code:src/atomic_file.py,code:deploy/trading/windows/auction_probe.py | A:WholeQuoteAuctionCollector,raw_frame,StreamingAuctionCollector,WholeQuoteAuctionStream,parse_whole_quote_payload,write_auction_csv | S:raw_frame 保留同一时刻的修订及到达顺序。常规快照按证券日期时间去重。流式采集对乱序和同毫秒更新重算单票，CSV 校验后原子发布。
-backtest_common.py[CA7L]: F:共享多资产行情清洗、Backtrader引擎、组合对照评分、账户快照和归档发布 | R:code:src/atomic_file.py,code:src/utils/datahub_client.py,code:src/utils/commission.py,code:src/strategy_evaluation.py,code:src/risk/report.py | A:prepare_price_data,build_cerebro,PortfolioSnapshots,load_portfolio_snapshots,align_series,save_results | S:比较取共同日。快照记录收盘持仓、已完成成交及现金，保留清仓成交行和代码前导零。归档缺逐日持仓返回None，批次暂存末尾发布绩效表，不保证跨文件事务。
+backtest_common.py[CA7L]: F:共享多资产行情清洗、Backtrader引擎、组合对照评分、账户快照和归档发布 | R:code:src/atomic_file.py,code:src/utils/datahub_client.py,code:src/utils/commission.py,code:src/strategy_evaluation.py,code:src/risk/report.py | A:prepare_price_data,build_cerebro,PortfolioSnapshots,load_portfolio_snapshots,align_series,save_results | S:比较取共同日并保留重复日期末值。快照记录收盘持仓、已完成成交及现金，保留清仓成交行和代码前导零。归档缺逐日持仓返回None，批次暂存末尾发布绩效表，不保证跨文件事务。
 commission.py[CB8T]: F:定义Backtrader股票比例佣金加最低收费模型，并累计佣金计算调用的金额 | R:code:src/utils/backtest_common.py,code:src/trading/portfolio.py,code:src/utils/intraday_all_factor_backtest.py | A:ChinaStockCommission,_getcommission | S:默认买卖均按绝对名义额万0.854且每次计算最低五元，不含印花税、过户费或滑点。pseudoexec并不抑制累计，total_commission可能包含试算，不能当作实际结算费用；公共账本另按同订单累计成交金额计算增量最低收费。
 cycle_agnostic_backtest.py[AA7L]: F:编排 cycle_agnostic 多周期合成行情、cheat_on_open 主策略与对照回测、连续三段切片、9 组消融、统一执行目标导出与原子落盘读取 | R:code:src/atomic_file.py,code:src/execution_targets.py,code:src/strategy/cycle_agnostic.py,code:src/strategy/cycle_agnostic_core.py,code:src/strategy_evaluation.py,code:src/utils/backtest_common.py | A:make_synthetic_cycle_data,compute_continuous_segment_metrics,run_cycle_agnostic_backtest,load_cycle_agnostic_results,run_cycle_agnostic_ablation,export_cycle_agnostic_targets | S:净值分析器显式补建仓前一日 1.0 基行以保留首日摩擦并保证三段收益连乘等于全期；六类等权对照由固定权重策略实现以防商品占 37.5%；写盘走 atomic_file_batch 且主指标最后提交，export_cycle_agnostic_targets 仅导出目标不派单。
 datahub_client.py[ID8L]: F:把DataHub标准查询适配为旧脚本行情、财务、板块和载荷格式，提供数据源选择及关闭接口 | R:code:src/datahub/bootstrap.py,code:src/datahub/router.py,code:src/datahub/providers/local_cache.py,code:src/datahub/resource_lifecycle.py | A:DataHubClient,query,history_ohlcv,market_bars,financial_period,local_data | S:cache仅启用本地日线Provider且必须给路径；偏好QMT改变优先级并非隔绝备用源。构造部分失败清理已获资源，close即使注入service也转发关闭，不具借入免关闭契约。instrument_detail投影股票基础信息，is_detail不改变查询；local_data是显式Adapter原始缓存边界，不走普通标准化查询。报告期财务不自动as_of过滤，调用方负责PIT；首表财务失败可回退daily_basic。旧载荷时间和列转换仅兼容，不可替代Normalizer。
@@ -442,9 +440,8 @@ account_experiment.md[SA5T]: F:记录自由现金流20万元账户的整手交�
 README.md[SA5T]: F:说明沪深300的MA与RSRS固定研报复现、发表后对照、可追溯输入、产物和自定义回测交互 | R:code:examples/index_timing_replication.py,code:src/index_timing.py,code:src/frames/strategy_pages.py,code:src/utils/research_strategy_backtest.py | A:四条规则与固定窗口、成交口径、归档产物、清除自定义结果 | S:固定MA列名与自定义列名不同但公式共用；早期缺开盘用收盘，区间首日不计前窗隔夜收益；清除不删固定档案与缓存。
 
 ===/<repository>/docs/strategies/intraday_factors/===
-README.md[SA6T]: F:索引广发高频价量46因子研究、历史刷新与价格对照样本 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py,code:src/datahub/local_minute_repository.py,code:docs/strategies/intraday_factors/execution_20261116.md | A:历史产物、刷新命令、价格口径抽样 | S:20261124链接为历史路径。月度快照滞后31天仅近似可见性，不复权抽样不证明分钟边界一致，连续股数与执行层整手持仓口径不同。
+README.md[SA6T]: F:索引广发高频价量46因子研究、最新刷新产物与价格对照样本 | R:code:scripts/refresh_intraday_factors.py,code:scripts/audit_intraday_refresh.py,code:src/datahub/local_minute_repository.py,code:docs/archive/strategies/intraday_factors/execution_20261116.md | A:最新产物,刷新命令,价格口径抽样 | S:最新归档指向 refresh_20261130（43目标）。月度快照滞后31天仅近似可见性，不复权抽样不证明分钟边界一致，连续股数与执行层整手持仓口径不同。
 auction_tick_data.md[SD5T]: F:说明集合竞价Tick日分区CSV的字段、历史缓存整理与日历核验 | R:code:src/datahub/auction_tick_repository.py,code:scripts/organize_auction_ticks.py,code:scripts/catalog_auction_ticks.py | A:输入与输出、历史缓存、目录索引 | S:历史目录名保留parquet但日文件可为DuckDB。min和max是涨跌限价，部分数量有小数，不可取整或把缺失报价当零。
-execution_20261116.md[SO4T]: F:记录46因子公共持仓的历史回放、单期模拟、只读核验和重现限制 | R:code:examples/intraday_execution.py,code:docs/trading/README.md | A:历史模拟结果、单期模拟、验证、重现 | S:整手回放与连续份额研究口径不同，历史目标已经过期。只读检查未验证真实下单和撤单。
 refresh_20261130.md[SA4T]: F:记录中证500高频价量46因子截至11月30日的缓存重算、周信号、调仓回测、审计和复算命令 | R:code:examples/intraday_all_factor_backtest.py,code:scripts/audit_intraday_refresh.py | A:数据更新与重算、信号与时点、回测与审计、从已刷新因子复算 | S:11月27日信号按31天滞后取9月30日快照，训练末次退出为11月23日。11月30日仅在开盘模拟连续股数调仓。
 
 ===/<repository>/docs/strategies/leading_rotation/===
@@ -469,12 +466,11 @@ review.md[SA6S]: F:审查双轮行业ETF报告歧义、数据代理、DTW失效�
 ===/<repository>/docs/strategies/small_cap/===
 README.md[SB6S]: F:汇集小市值各版研究、模拟盘定时对账与日志、盈亏页刷新、策略外持仓解释和执行时序对照 | R:code:examples/small_cap.py,code:scripts/small_cap_v5_daily.py,code:deploy/systemd/small-cap-v5/small-cap-v5-reconcile.timer,code:docs/strategies/small_cap/V5.1_EXECUTION_TIMING_RESEARCH.md | A:版本命名、面板研究、每日自动化、持仓口径、执行时序、架构检查 | S:工作日15:10及每日16:00调用对账，同日归档更新原记录，服务日志按日写入 logs/small_cap。盈亏页面只重读本地结果。策略外持仓只扣当前策略，未归属持仓扣除所有已知策略。
 RESEARCH_PLAN.md[SA6S]: F:记录 Small Cap V3 的 9 项实现落点、G0 规格分级假设、G1 数据契约、G2 与 G3 消融成本实证及 G0 至 G4 门槛审计 | R:code:docs/strategies/small_cap/V3_README.md,code:src/strategy/small_cap.py,code:src/utils/small_cap_panel.py | A:9 项实现落点表、G0 规格分级与假设清单、G1 数据契约与因果核验、消融与成本敏感性、G0 至 G4 判定与下一步 | S:本地共同有效区间为 2019-06-25 至 2026-10-23，恐慌层 6.5 年仅 1 次事件 3 个生效日且 2026 年内为负；14:54 止盈为日线代理，多道风控阈值存在拟合痕迹。
-V2_BACKUP.md[SB3T]: F:保存已弃用的 V2 小市值实现与原 V3 规格的 7 项差异对照，供历史追溯 | R:code:docs/strategies/small_cap/V3_README.md | A:账户结构、市值口径、硬性过滤、选股打分、仓位节奏、五道风控与回测能力差异 | S:仅历史对照，不代表现行实现；现行口径以 V3_README.md 为准。
 V3.1_VOL_LOW_FILTER_RESEARCH.md[SA6S]: F:对比放量低位二筛在冻结名单、面板、整手开盘回放和盘尾代理中的表现 | R:code:src/utils/small_cap_backtest.py,code:examples/small_cap.py | A:30留24、逐日衰减、三种执行口径、接入建议 | S:开盘整手对照未计印花税和滑点；现役模拟盘仍用每份30只，不启用二筛。
 V3_README.md[SB5S]: F:规定 Small Cap V3 五份错峰、总市值四因子选股、五道常规风控、恐慌满仓层与 14:54 逐只止盈规格 | R:code:docs/strategies/small_cap/RESEARCH_PLAN.md,code:src/strategy/small_cap.py | A:五份错峰结构、选股过滤与四因子、五道风控、恐慌层、逐只止盈与每日流程 | S:文中 51.5% 年化为来源参考回测至 2026-11-17；恐慌事件样本极少，实盘流动性收缩期可能无法按账面回撤成交。
 V4_MICRO_TIMING_RESEARCH.md[SA6M]: F:记录 V4 引入 micro_cap_timing_plus 的 11 组融合实验、V4.1 滞后缓冲证伪、V3 与 C2 双账本及 G4 replay.py 整手审计 | R:code:docs/strategies/small_cap/RESEARCH_PLAN.md,code:docs/strategies/micro_cap_timing_plus/README.md,code:src/strategy/micro_cap_timing_plus.py,code:src/trading/replay.py | A:H-401 至 H-404 假设、11 组消融、滞后缓冲证伪、双账本组合、6 组 replay.py 审计 | S:叠加门控与滞后缓冲均已证伪（缓冲在 2016–2019 熊市溃败）；20 万小账户最低 5 元佣金使实际费率升至 15–19bps，建议单账本资金 >=100 万。
 V5.1_EXECUTION_TIMING_RESEARCH.md[SB6T]: F:记录相同 V5 目标在集合竞价与首分钟执行的回放对照、样本外结果及覆盖限制 | R:code:src/utils/small_cap_execution_timing.py,code:src/trading/replay.py | A:研究目的、运行方式、样本外结果、数据覆盖、限制 | S:缺竞价记录的证券日回退官方开盘，不代表所有目标都按竞价成交。
-V5_SHENWAN_ENHANCEMENT_RESEARCH.md[SA6M]: F:记录申万降波框架在小市值 V5 上的 PIT 实现、二十组消融、稳健性和整手审计 | R:code:src/strategy/small_cap.py,code:src/utils/small_cap_fundamentals.py,code:src/trading/replay.py | A:研报证据卡与映射、时间边界、证伪实验、参数与成本压力、双账本回放 | S:在报告比较口径下保留价值打分和行业上限，硬质量剔除和闲置资金切红利被证伪；原报告、拟议设计和本地证据需分别解读。
+V5_SHENWAN_ENHANCEMENT_RESEARCH.md[SA6M]: F:记录申万降波框架在小市值 V5 上的 PIT 实现、二十组消融、稳健性和整手审计 | R:code:src/strategy/small_cap.py,code:src/utils/small_cap_fundamentals.py,code:src/trading/replay.py | A:研报证据卡与映射,时间边界,证伪实验,参数与成本压力,双账本回放 | S:在报告比较口径下保留价值打分和行业上限，硬质量剔除和闲置资金切红利被证伪；原报告、拟议设计和本地证据需分别解读。
 
 ===/<repository>/docs/strategies/turnover_stability/===
 README.md[SA6S]: F:记录量稳因子研报方法、数据代理、分组复现及长仓样本外结果 | R:code:src/strategy/turnover_stability.py,code:src/utils/turnover_stability_backtest.py,code:examples/turnover_stability.py | A:五因子、数据来源、分组和多头结果、样本外评价 | S:PureSCR使用本地风格代理和中信行业，长仓仅计佣金，分组多空不含交易成本。
@@ -519,57 +515,6 @@ strategy_holdings_20261102.csv[PD3T]: F:保存用于与159232比较的48只回�
 factor_summary.csv[PA3T]: F:按46个因子汇总有效周数、平均秩IC、样本中位数、低高组及基准收益 | R:code:examples/local_minute_factor_research.py | A:factor,weeks,mean_rank_ic,mean_low,mean_high,mean_benchmark | S:各因子有效周数为296或297，分组收益未扣交易成本。
 manifest.json[PD3L]: F:记录46因子周度研究覆盖范围、分钟股票日数、周度记录数及逐日输入输出哈希 | R:code:examples/local_minute_factor_research.py | A:minute_stock_days,weekly_records,daily_inputs,coverage_sha256,snapshot_sha256,limitations | S:月末成分快照滞后31日仅作近似，未来缺价被排除。
 
-===/<repository>/examples/intraday_factors/refresh_20261124/auction_history/===
-factor_summary.csv[PA3T]: F:汇总截至11月24日的七个集合竞价因子周度秩IC、样本量及高低组收益 | R:code:examples/auction_history_research.py | A:factor,weeks,mean_rank_ic,median_n,mean_low,mean_high | S:各因子有效周数为295或296。
-manifest.json[PD3L]: F:记录竞价研究1427个交易日的日历、股票池、因子和收益口径、原始数据版本及局限 | R:code:examples/auction_history_research.py | A:pool_rule,factor_rule,return_rule,daily_source_versions | S:按T+1到T+6开盘估算收益，未来缺价样本排除。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/===
-audit.json[PO4T]: F:归档11月24日46因子覆盖、信号复算、时点与费用持仓审计 | R:code:scripts/audit_intraday_refresh.py | A:latest_signal,latest_execution,latest_used_snapshot,latest_training_last_exit | S:11月20日信号取9月30日快照，训练期末次退出为11月16日。
-duplicate_cleanup.csv[PD2T]: F:存放11月24日版的重复数据清理输出 | R:- | A:- | S:本版文件只有空行。
-factor_versions.csv[PD3L]: F:记录2021年1月至2026年11月24日逐交易日分钟和竞价因子输出版本 | R:code:scripts/refresh_intraday_factors.py | A:date,kind,output_sha256,rows,mode | S:共2854条记录，其中2852条为复用。
-qmt_readonly.json[PO3T]: F:记录历史QMT只读联通确认、服务版本、持仓和订单状态概要 | R:- | A:checked_at,read_only,dispatches,positions_count,order_statuses | S:本次检查派单数为零。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/backtest/===
-latest_holdings.csv[PD3T]: F:记录11月24日47只研究持仓的调整份额、估值与权重 | R:code:src/utils/intraday_all_factor_backtest.py | A:symbol,adjusted_shares,market_value,actual_weight,valuation_date | S:份额允许小数，不表示整数股成交。
-latest_selection.csv[PA3T]: F:列出11月20日信号选出的47只股票及23日执行的价格和权重 | R:code:src/utils/intraday_all_factor_backtest.py | A:signal_date,trade_date,rank,score,target_weight,actual_weight | S:可定价标记不保证实际成交。
-metrics.json[PA4L]: F:汇集截至11月24日的46因子回测训练参数、243次调仓绩效和输入版本 | R:code:src/utils/intraday_all_factor_backtest.py | A:train,limitations,latest_signal_date,rebalance_count,total_return,final_equity | S:以连续股数开盘价近似成交，缺价时沿用持仓上次估值，未计冲击、印花税或整手约束。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/factor_research/===
-factor_summary.csv[PA3T]: F:汇总46个日内因子按周测算的秩IC、样本中位数及两端分组与基准的平均收益 | R:code:examples/local_minute_factor_research.py | A:factor,weeks,mean_rank_ic,mean_low,mean_high,mean_benchmark | S:六项因子较其余因子少一个有效周。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/paper/===
-corporate_action_proxies.csv[PD2T]: F:预留历史模拟回放的公司行为代理记录 | R:code:src/trading/replay.py | A:id,account,strategy,day,detail | S:此期仅有表头。
-data_versions.json[PD2T]: F:记录11月23日模拟回放使用的日线来源与版本 | R:code:src/trading/replay.py | A:date,source,frequency,adjust,data_version | S:本次回放使用不复权日线。
-fills.csv[PD3T]: F:保存11月23日历史模拟的47笔成交明细与费用 | R:code:src/trading/replay.py | A:trade_date,trade_id,client_id,quantity,price,fee | S:-
-latest_holdings.csv[PD3T]: F:保存11月23日历史回放后47只股票的数量、可售数、成本、估值与权重 | R:code:src/trading/replay.py | A:symbol,quantity,sellable,cost,market_value,weight | S:当日持仓的可售数量均为零。
-metrics.json[PA3T]: F:记录11月23日一次模拟调仓的资金、收益、费用、挂单和目标版本 | R:code:src/trading/replay.py | A:mode,rebalance_count,total_commission,unresolved_orders,limitations | S:复用保存目标并假设全额成交，非重新训练。
-nav.csv[PA2T]: F:保存11月23日模拟调仓后的现金、权益、持仓数与单日净值 | R:code:src/trading/replay.py | A:date,cash,equity,positions,nav | S:仅一个估值日。
-orders.csv[PD3T]: F:记录11月23日历史回放的模拟买单及成交数量和费用 | R:code:src/trading/replay.py | A:client_id,symbol,quantity,limit_price,status,filled | S:47笔买单均标记已成交。
-rebalances.csv[PD2T]: F:记录单期历史模拟调仓完成状态、数量偏差及缺价情况 | R:code:src/trading/replay.py | A:date,batch_id,status,quantity_deviations,missing_target_prices | S:-
-
-===/<repository>/examples/intraday_factors/refresh_20261124/paper_intraday_20261125/===
-execution.json[PA3T]: F:汇总11月25日本地模拟盘的报价、下单、成交、账实核验和重复执行检查 | R:code:src/trading/paper.py | A:mode,qmt_submissions,target_count,order_statuses,unresolved_order_count | S:仅使用QMT只读行情，47笔成交均在本地模拟。
-fills.csv[PD3T]: F:记录11月25日本地模拟撮合的47笔成交价格、数量和费用 | R:code:src/trading/paper.py | A:trade_date,trade_id,client_id,symbol,price,fee | S:仅为本地模拟记录。
-holdings.csv[PD3T]: F:记录11月25日本地模拟撮合后的47只股票数量和估值 | R:code:src/trading/paper.py | A:symbol,quantity,cost,price,market_value,weight | S:可售数量均为零。
-orders.csv[PD3T]: F:归档11月25日本地模拟的47笔买入委托与成交结果 | R:code:src/trading/paper.py | A:client_id,symbol,limit_price,quantity,status,filled | S:全部模拟成交，未提交到QMT。
-quote_attempts.json[PO2T]: F:记录盘中本地模拟获取报价时的两次时效校验失败 | R:- | A:attempt,checked_at,error | S:记录的是重试前的报价异常。
-quotes.csv[PD3T]: F:列示11月25日盘中本地模拟使用的47只股票的行情时刻、价格、交易单位和目标权重 | R:code:src/trading/market.py | A:symbol,price,timestamp,source,age_seconds,target_weight | S:本批为09:45时段只读报价。
-
-===/<repository>/examples/intraday_factors/refresh_20261124/qmt_simulation_20261125/===
-bridge_preflight.json[PO2T]: F:记录11月25日模拟桥接服务响应检查与探测结果 | R:- | A:responsive,error,valkey_probes,dispatched_orders | S:应用层探测超时，未派单。
-execution.json[PA4M]: F:汇总11月25日QMT模拟盘的信号来源、调仓进度、成交、持仓匹配、未决委托和账本核验 | R:code:src/trading/execution.py | A:mode,signal_date,execution_date,order_statuses,unresolved_order_count,reconciliation | S:使用11月20日信号，原定执行日为11月23日。快照中27笔已成交、20笔已提交未结，不能作为全部完成的证明。
-execution_request.json[PD3T]: F:记录QMT模拟盘执行请求的环境、目标来源指纹、执行日和资金预算 | R:- | A:signal_date,original_execution_date,requested_execution_date,target_count,source_sha256 | S:原执行日11月23日，请求执行日11月25日。
-execution_targets.csv[PD3T]: F:保存QMT模拟盘11月25日执行的47只股票等权目标 | R:- | A:signal_date,trade_date,symbol,target_weight,strategy_id | S:目标保留11月20日信号日期。
-fills.csv[PD3T]: F:归档11月25日QMT模拟盘已收到的27笔成交数量、价格和费用 | R:- | A:symbol,trade_date,trade_id,client_id,quantity,fee | S:未包含仅提交尚未成交的委托。
-holdings.csv[PD3T]: F:保存11月25日QMT模拟策略27只股票的数量、可售份额与成本 | R:- | A:symbol,quantity,sellable,cost | S:快照中可售数量全为零。
-observations.json[PO3T]: F:按时间保存11月25日QMT模拟盘逐轮执行与监听过程中的订单变化 | R:- | A:at,cycle,status,order_count,orders | S:监听时订单总数47并不表示全部成交。
-orders.csv[PD3T]: F:记录11月25日QMT模拟盘47笔买单的数量、限价、回报和成交状态 | R:- | A:client_id,symbol,status,filled,reported,fee | S:27笔成交，20笔仍为已提交状态。
-preflight_restarted.json[PO3T]: F:记录桥接重启后模拟盘预检的资金、委托、对账与续跑状态 | R:- | A:checked_at,bridge_version,broker_positions,broker_orders,reconciliation,resume | S:此预检快照的续跑标志为假。
-quotes_01.csv[PD2T]: F:保存11月25日QMT模拟盘首轮47只目标股的报价及下单单位 | R:- | A:symbol,price,timestamp,buy_min,buy_step,age_seconds | S:09:57首轮采样，最大报价年龄约5.19秒。
-quotes_02.csv[PD2T]: F:记录11月25日QMT模拟盘第二轮47只股票的价格和交易状态 | R:- | A:symbol,price,timestamp,tradable,age_seconds,target_weight | S:09:57后续采样，最大报价年龄约6.01秒。
-quotes_03.csv[PD2T]: F:留存11月25日QMT模拟盘第三轮目标股报价、价格限制和目标权重 | R:- | A:symbol,price,timestamp,upper_limit,lower_limit,target_weight | S:09:58时段报价，最大报价年龄约6.69秒。
-quotes_04.csv[PD2T]: F:记录11月25日QMT模拟盘第四轮47只股票的价格、时间和报价有效状态 | R:- | A:symbol,price,timestamp,tradable,age_seconds,target_weight | S:09:58后续采样，最大报价年龄约7.01秒。
-
 ===/<repository>/.agents/skills/backtrader-strategy-development/===
 SKILL.md[SB4T]: F:说明 Backtrader 策略接入、订单跟踪、权重裁剪与离线测试约定 | R:code:src/strategy/_base.py | A:- | S:-
 
@@ -578,49 +523,12 @@ backtrader-hook-wrapping.md[SB4T]: F:给出策略横切钩子、下单拦截和�
 
 ===/<repository>/docs/strategies/attack_husky/===
 LightGBM.md[SA5M]: F:总结 Attack Husky 冻结版 milestone-1 5 大家族 17 个 LightGBM 模型的数据源、训练范式、时间切分与全量特征明细表 | R:code:src/utils/attack_husky_live.py,code:scripts/attack_husky_rollover.py | A:数据源链路,17模型清单,Walk-Forward与DEV切分,166项特征明细表 | S:所有模型不用早停，统一锁定 LightGBM 4.6.0 与种子 42；买入 122 维嵌套按结算日隔离滚动 5 年，sell10 44 维自 2021 扩张，2021-2026 为多轮探索复核期。
-RESEARCH_PLAN.md[SA4T]: F:登记首轮隔日反抽假设、时间切分、搜索上限和冻结版本 | R:code:scripts/research_attack_husky.py,code:docs/strategies/attack_husky/readme-1.md | A:- | S:2025 年验证后锁定 union_daily，留出期其他版本只作对照。
-RESULTS.md[SA4T]: F:记录竞价反抽策略真实行情复现的分年比较、成交审计、缺失修复和复跑命令 | R:code:docs/strategies/attack_husky/RESEARCH_PLAN.md,code:docs/strategies/attack_husky/readme-1.md,code:scripts/attack_husky/r01_research.py | A:各轮结果,事后候选的逐年复核,复跑 | S:union_fast 为检验后关注的对照，独立检验仅对应预选的 union_daily。
 ROLLOVER.md[SA5T]: F:记录 milestone-1 模拟盘 2027 模型窗口、跨年日历、训练发布与验证结果 | R:code:scripts/attack_husky_rollover.py,code:scripts/attack_husky_paper.py | A:预登记 M1-2027,自动运行,2026-12-19 实测 | S:预演样本截至 2026 年 12 月 18 日，正式包等待年末最后交易日标签到齐。
-ROUND12_PLAN.md[SA4T]: F:登记竞价路径、深低开替换和隔夜防守的实验与接受门槛 | R:code:docs/strategies/attack_husky/ROUND8_RESULTS.md | A:- | S:替补须改善收益回撤比且日收益差的配对统计量大于二。
-ROUND12_RESULTS.md[SA5S]: F:汇总第十二至十六轮回测、披露买入影响和回撤归因，记录复跑命令 | R:code:docs/strategies/attack_husky/ROUND12_PLAN.md,code:docs/strategies/attack_husky/ROUND16_PLAN.md,code:scripts/attack_husky/r16_path_review.py | A:依据和复现边界,执行敏感性 | S:两个阶段均选回原前五。披露交易还原使用事后信息，仅用于影响审计。
-ROUND16_PLAN.md[SA4T]: F:追加登记高隔夜风险订单限价与持股数量的九组比较 | R:code:docs/strategies/attack_husky/ROUND12_PLAN.md | A:- | S:此前开发评分已查看，追加组只将开发第一名送全段复核。
-ROUND17_PLAN.md[SA4T]: F:登记第十七至二十一轮次日卖出模型、深低开独立模型与融合压力实验及验收门槛 | R:code:docs/strategies/attack_husky/ROUND12_RESULTS.md | A:- | S:全段历史均已查看，独立样本外仍缺新交易日；披露案例不参与调参。
-ROUND17_RESULTS.md[SA5S]: F:汇总第十七至二十一轮卖出模型、深低开甜区融合、十一情景压力审计及五条风险披露 | R:code:docs/strategies/attack_husky/ROUND17_PLAN.md,code:scripts/attack_husky/r22_audit.py | A:依据与复现边界,融合对照 | S:仅纯卖出升级 K5_ml_exit 在四套压力情景下配对检验全部显著，全部新方案在独立 2026 年跑输上轮基准。
-ROUND22_PLAN.md[SA4T]: F:登记第 22 轮六个冻结方案的执行假设、压力情景与验收要求 | R:code:scripts/attack_husky_r17_audit.py | A:- | S:历史已见，禁止本轮再次搜索参数。
-ROUND22_RESULTS.md[SA5T]: F:记录第 22 轮重训与 74 组回放、实时报价修复和复现流程 | R:code:docs/strategies/attack_husky/ROUND22_PLAN.md,code:scripts/attack_husky/r22_audit.py | A:同口径结果,压力测试,复现 | S:单独起步的近期收益和跨年连续复投资金规模不同，成交和延迟仍需柜台验证。
-ROUND23_IMPROVE.md[SA5M]: F:说明 R23 从 V1 到 V3 的工程改动与验收方案，以收盘涨停概率重配分仓并收紧主池后三名限价 | R:code:docs/strategies/attack_husky/ROUND23_RESULTS.md,code:docs/strategies/attack_husky/ROUND23_IMPROVE_RESULT.md | A:涨停概率模型,等权概率倾斜,后三名1.0%限价,逐行验收脚本 | S:收益对应 09:24:57 竞价成交假设，不适用于 09:30 开盘模式；限价分支须按原主池 slot 而非最终 position 判定，缺分或越界报错停单。
-ROUND23_IMPROVE_RESULT.md[SA5S]: F:归档 ROUND23_IMPROVE 在 milestone-1 基线上的 6 组配对消融、倾斜稳健性、压力测试与 2027 影子双轨接入说明 | R:code:docs/strategies/attack_husky/ROUND23_IMPROVE.md,code:docs/strategies/attack_husky/milestone-1.md,code:scripts/attack_husky_shadow.py | A:涨停模型OOS评估,6组消融,倾斜系数扫描,全套压力测试,2027影子接入 | S:V3_tail50 在提前 3 秒与合并压力下劣于基线不采纳；V2_vol50 相对 V1_base 均占优但自举跨零，以 2027 固定同源影子双轨积累 60 个连续有效配对日。
-ROUND23_PLAN.md[SA4T]: F:登记第 23 至 25 轮分片、隔夜配置和风险预算的实验方案 | R:code:scripts/attack_husky_batch.py | A:- | S:仅用 2022 至 2025 年评分，历史均已见，完整回放不可充当新增样本。
-ROUND23_RESULTS.md[SA5T]: F:汇总卖出分片固定股数归因、隔夜损益、回撤与压力结果及复现命令 | R:code:docs/strategies/attack_husky/ROUND23_PLAN.md,code:scripts/attack_husky/r23_batch_report.py | A:结果与选择,验收与复跑 | S:跨年复投与近期重置收益口径不同，隔夜倾斜是对照，开发选择以 choice.json 为准。
-ROUND26_PLAN.md[SA4T]: F:登记动态分片、隔夜跳空与深低开修复的阶段搜索和复核条件 | R:code:scripts/attack_husky_dynamic.py,code:scripts/attack_husky_intraday.py | A:- | S:开发期为 2022 至 2025 年，逐段锁定，权重调整须首夜损失不增加。
-ROUND26_RESULTS.md[SA4S]: F:记录动态卖出、逐夜损耗和替补配对的开发选择、压力复核和复跑入口 | R:code:docs/strategies/attack_husky/ROUND26_PLAN.md,code:scripts/attack_husky/r26_dynamic_report.py | A:数据与选择,动态卖出分片,复跑与归档 | S:全段已在历轮使用，严格修复为对照，选中方案为提前卖出。
-ROUND29_PLAN.md[SA5T]: F:预登记触板回落、量价修复及分板学习的六个排序对照和三个竞价冻结时点 | R:code:docs/strategies/attack_husky/readme-3.md | A:G0,R29,R30,R31 | S:开发期只锁定一名挑战者，未超过基准也仅作反证复核。
-ROUND29_RESULTS.md[SA5T]: F:记录排序实验、提前冻结压力复核及披露个股的成交可行性 | R:code:docs/strategies/attack_husky/ROUND29_PLAN.md,code:scripts/attack_husky/r30_review.py | A:开发结果,冻结复核,披露样本与下轮方向 | S:48秒只覆盖2026年前十一月，未测行情到达延迟，未替换模拟策略。
-ROUND2_PLAN.md[SA4T]: F:登记竞价量消融、模型筛选、成交压力及双快照追加实验 | R:code:docs/strategies/attack_husky/readme-2.md | A:- | S:2026 年前十一月已用于探索，十二月前十二个交易日单列。
-ROUND2_RESULTS.md[SA5S]: F:汇总群聊反查、连续复投、独立留出、尾部回放及复跑口径 | R:code:docs/strategies/attack_husky/ROUND2_PLAN.md,code:docs/strategies/attack_husky/readme-1.md,code:scripts/attack_husky/r03_volume_review.py | A:对照与筛选,成交与风险审计,本机复跑 | S:筛选用逐年重置资金，连续复投允许旧仓跨年，两个口径收益不同。
-ROUND32_PLAN.md[SA4T]: F:登记 R32 动态限价与 R33 触板回落扩池的实验方案、模型规格与 G1 至 G4 验收门槛 | R:code:docs/strategies/attack_husky/readme-3.md,code:docs/strategies/attack_husky/ROUND29_RESULTS.md | A:R32动态限价,R33新触板回落池,边界与验收 | S:仅离线研究不替换模拟盘；开发期固定 2022 至 2025，历史已反复使用，仅 57 秒训练模型。
-ROUND32_RESULTS.md[SA5T]: F:汇总深低开限价及独立触板扩池开发、复核与压力结果，记录固定预算归因和复现方式 | R:code:docs/strategies/attack_husky/ROUND32_PLAN.md,code:scripts/attack_husky/r33_report.py | A:R32 的成交增量来自哪里,R33 扩池的取舍,复现与验收 | S:全段与近期重置资金的收益口径不同，扩池开发年化不能代表全段。
-ROUND34_PLAN.md[SA5T]: F:登记分市场竞价时点、报价与第五席替换的训练和验收规则 | R:code:docs/strategies/attack_husky/ROUND32_RESULTS.md | A:- | S:先按同步与混合时点评分锁定报价，再用开发期同步时点锁定换票方案
-ROUND34_RESULTS.md[SA5S]: F:记录竞价末包延迟、历史覆盖门槛与固定预算替换的复投结果和复现步骤 | R:code:docs/strategies/attack_husky/ROUND34_PLAN.md,code:scripts/attack_husky/r35_report.py | A:- | S:近期重置只报区间收益，固定预算归因独立于复投资金曲线
-ROUND36_PLAN.md[SA5T]: F:登记竞价深低开末段跳价预测与多档资金替换第五席的筛选、训练和验收方案 | R:code:docs/strategies/attack_husky/ROUND34_RESULTS.md | A:- | S:报价组按两时钟均分锁定挑战者，换票组单独按同步57秒开发评分锁定
-ROUND36_RESULTS.md[SA5S]: F:记录深低开调价与容量换票的跨时钟回放、逐笔反事实、抽样和复跑步骤 | R:code:docs/strategies/attack_husky/ROUND36_PLAN.md,code:scripts/attack_husky/r37_report.py | A:- | S:独立重置展示区间收益，固定原预算的换票损益须与连续复投结果分开
-ROUND38_PLAN.md[SA5T]: F:登记三种竞价时点换票训练与深池报价滚动校准的候选和验收标准 | R:code:docs/strategies/attack_husky/ROUND36_RESULTS.md | A:- | S:先冻结第五席，再只调节深低开报价，综合评分对同步57秒赋一半权重
-ROUND38_RESULTS.md[SA5S]: F:记录多时点换票和滚动校准对复投、延迟压力和披露个股的影响 | R:code:docs/strategies/attack_husky/ROUND38_PLAN.md,code:scripts/attack_husky/r39_report.py | A:- | S:固定预算归因与独立复投资金差分开核算，假设入选的申报价不代表产生委托
-ROUND40_PLAN.md[SA5T]: F:登记哈士奇弱市仓位与竞价时点切换的候选、三时点评分和六情景验收规则 | R:code:docs/strategies/attack_husky/ROUND38_RESULTS.md | A:- | S:先锁仓位再选整组路由，历史全段已参与研究，升级仍要求未见数据及实测到达。
-ROUND40_RESULTS.md[SA5T]: F:归档R40与R41成交复核、分年压力表现及按前版预算拆分的减仓换股损益 | R:code:docs/strategies/attack_husky/ROUND40_PLAN.md,code:scripts/attack_husky/r41_report.py | A:- | S:弱市降仓损失超过避损，两版均未通过全段收益和回撤门槛。近期独立重置与跨年复投使用不同本金。
-ROUND42_PLAN.md[SA5T]: F:登记哈士奇个股修复保护和第五席机会成本的两轮实验与验收条件 | R:code:docs/strategies/attack_husky/ROUND40_RESULTS.md | A:- | S:两轮独立对照R37，先用三时点开发评分锁定，再检验组合，历史已参与过多轮研究。
-ROUND42_RESULTS.md[SA5S]: F:记录R42和R43的开发选择、六情景复投、逐批归因、回撤分解及研究决策 | R:code:docs/strategies/attack_husky/ROUND42_PLAN.md,code:scripts/attack_husky/r43_report.py | A:- | S:组合年化99.72%且回撤幅度23.85%，近期第五席否决漏掉盈利，未通过升级门槛。
-ROUND44_PLAN.md[SA5T]: F:登记以R42为基准的次日快卖和第五席预算实验 | R:code:docs/strategies/attack_husky/ROUND42_RESULTS.md | A:- | S:三时点分别复投选参，锁定后只检验两个单项及其组合，近期重置使用区间收益
-ROUND44_RESULTS.md[SA5S]: F:汇总快卖和替补否决的六情景回测、固定资金归因与复现步骤 | R:code:docs/strategies/attack_husky/ROUND44_PLAN.md,code:scripts/attack_husky/r45_report.py | A:- | S:同步57秒组合年化101.87%，回撤幅度21.70%，历史反复选参且日差区间跨零，未通过G3
-ROUND4_PLAN.md[SA4T]: F:登记深低开筛选、固定回款配对、连续资金验证及十点模型追加实验 | R:code:docs/strategies/attack_husky/ROUND2_RESULTS.md | A:- | S:全部区间已查看，追加实验沿用已冻结的买入规则。
-ROUND4_RESULTS.md[SA5S]: F:记录深低开修复与次日卖出的四轮实证、压力结果和复跑方法 | R:code:docs/strategies/attack_husky/ROUND4_PLAN.md,code:scripts/attack_husky/r07_repair_review.py | A:证据与范围,风险和复核,复跑 | S:固定订单的次日净回款不计余股，资金复投保留延期持仓。
-ROUND8_PLAN.md[SA4T]: F:登记竞价漂移、隔夜留存、预算分配与限价实验的时段和选优约束 | R:code:docs/strategies/attack_husky/ROUND4_RESULTS.md | A:- | S:第十一轮在查看全段后追加，审计后停止选参。
-ROUND8_RESULTS.md[SA5S]: F:记录开盘价预测、隔夜收益与资金分配实验，给出群聊买入复核和复跑命令 | R:code:docs/strategies/attack_husky/ROUND8_PLAN.md,code:scripts/attack_husky/r11_retention_review.py | A:研究边界与样本,稳健性与执行审计 | S:前三年化超过百分之百仅发生在开发段，前五主候选排除了全部五次已披露买入。
 dialogues.html[SU3T]: F:提供群聊问答主题检索、引用展开和锚点跳转 | R:code:docs/strategies/attack_husky/dialogues.json | A:filter,expand,clearAll,go | S:-
 dialogues.json[SD4L]: F:保存群聊问答选段、时间和消息引用及主题解读 | R:code:docs/strategies/attack_husky/messages.json | A:metadata,method,cases | S:仅标记引用的消息有明确回复对象，时间相邻可跨日。
 messages.json[SD3L]: F:保存隔日反抽研究的结构化发言、独立引用字段及可回查消息编号 | R:- | A:- | S:资料中的 no 用作证据编号，引用内容须区别于作者发言。
 milestone-1.md[SA4S]: F:记录进击的哈士奇 milestone-1 冻结策略、压力回放、升级门槛、每日模拟账本与日志和跨年训练 | R:code:scripts/attack_husky_milestone_1.py,code:scripts/attack_husky_paper.py,code:docs/strategies/attack_husky/ROLLOVER.md | A:版本卡,冻结规则,每日模拟盘,使用与复核 | S:基于 R23 的 selected 组合，独立起资，按交易日选择模型，服务日志按北京日期写入 logs/attack_husky。跨年沿用现金及滞留批次。
-milestone-2.md[SA6T]: F:说明 R42 与 R44、R45 联合版本的模拟钱包、交易规则、时刻、复核命令和年度边界 | R:code:docs/strategies/attack_husky/ROUND44_RESULTS.md,code:scripts/attack_husky_milestone_2.py | A:- | S:初始资金一百万元，年底停开新仓，2027 年基础模型依赖原版通过校验的年度包，九个扩展模型冻结。
+milestone-2.md[SA6T]: F:说明 R42 与 R44、R45 联合版本的模拟钱包、交易规则、时刻、复核命令和年度边界 | R:code:docs/archive/strategies/attack_husky/ROUND44_RESULTS.md,code:scripts/attack_husky_milestone_2.py | A:- | S:初始资金一百万元，年底停开新仓，2027 年基础模型依赖原版通过校验的年度包，九个扩展模型冻结。
 readme-1.md[SA4M]: F:整理活跃股回调反抽的聊天证据、三类候选池与竞价打分和卖出假设 | R:code:docs/strategies/attack_husky/messages.json | A:- | S:三池阈值、回调池竞价涨幅限制与打分权重均为研究假设。
 readme-2.md[SA4M]: F:从问答推断量价排序和买卖分工并提出回调池四组对照 | R:code:docs/strategies/attack_husky/dialogues.html | A:- | S:热榜命中率只作买入后验证，公开样本存在选择偏差。
 readme-3.md[SA5M]: F:结合12月17至28日群聊和截图复核交易线索，提出触板回落、竞价修复、分板建模和提前冻结实验 | R:code:docs/strategies/attack_husky/exports/qmt_husky/2026-12-17_28/report.html | A:- | S:部分截图估计买价对应昨收，交易方向与成交价需独立核实，分板训练仅为建议
@@ -643,174 +551,6 @@ SKILL.md[SB4M]: F:说明大 QMT 命令行工具的部署、行情、持仓与交
 ===/<repository>/.agents/skills/bigqmt-adapter/scripts/===
 qmt.py[EB6L]: F:将大 QMT 查询、数据下载、买卖与撤单命令分派给交易和行情适配器 | R:- | A:main,build_parser,_place_order,cmd_cancel,cmd_kline,cmd_tick | S:干跑仍初始化连接，打印参数后须立即返回。委托超时可能已提交，需先查订单。
 
-===/<repository>/.agents/skills/etf-fund-query/===
-SKILL.md[SB4M]: F:规定 ETF 数据查询的产品识别、请求路由、准确性与答复校验 | R:code:.agents/skills/etf-fund-query/scripts/api_client.py,code:.agents/skills/etf-fund-query/guardrails.py | A:- | S:-
-config.py[FC4T]: F:加载 ETF 接口的认证、服务地址及请求头配置 | R:- | A:_read_credentials_file | S:-
-guardrails.py[DS4S]: F:对 ETF 答复分句校验投资表达、内部信息与无效值，附加免责声明 | R:- | A:finalize_answer,validate_answer | S:纯校验入口调用完整终稿检查后丢弃输出文本。
-
-===/<repository>/.agents/skills/etf-fund-query/references/===
-catalog-etf.md[SB4L]: F:列出 ETF 搜索、行情、持仓、收益、分红和规模接口的参数与响应路径 | R:- | A:- | S:字段路径默认从 JSON 根节点起算。
-
-===/<repository>/.agents/skills/etf-fund-query/scripts/===
-api_client.py[IN5L]: F:请求 ETF 允许的接口，验证响应并按轮次缓存、写文件与追踪 | R:code:.agents/skills/etf-fund-query/config.py | A:main,validate_path,validate_result,request_api,request_with_turn_cache,request_lock | S:仅接受允许的相对路径，缓存目录与轮次标识同时存在才启用轮次缓存。
-
-===/<repository>/.agents/skills/hithink-finance/===
-SKILL.md[SB4T]: F:指导按金融问题选择同花顺数据接口，规定连接与回答要求 | R:code:.agents/skills/hithink-finance/references/api.md | A:- | S:-
-
-===/<repository>/.agents/skills/hithink-finance/agents/===
-openai.yaml[FU3T]: F:定义同花顺金融数据服务入口的名称、说明和默认提示 | R:code:.agents/skills/hithink-finance/SKILL.md | A:- | S:-
-
-===/<repository>/.agents/skills/hithink-finance/references/===
-api-key-onboarding.md[SI4T]: F:说明同花顺金融数据首次连接、凭据复用和失效恢复 | R:- | A:- | S:纯文档问题直接查契约。
-api.md[SN4T]: F:汇总金融 REST 接口业务路由、公共约定、错误和大结果处理 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-cli.md[SG4S]: F:介绍金融数据命令行的环境准备、安装、首次登录和宿主技能同步验证 | R:code:.agents/skills/hithink-finance/SKILL.md | A:- | S:-
-client-only-capabilities.md[SG4T]: F:按查询需求和参数区分同花顺客户端专用接口与外部可用能力 | R:code:.agents/skills/hithink-finance/SKILL.md | A:- | S:-
-
-===/<repository>/.agents/skills/hithink-finance/references/api/===
-README.md[SN4T]: F:说明金融 REST 目录下的接口查找、端内能力、错误与维护约定 | R:- | A:- | S:-
-market-dumps.md[SD4S]: F:指导全市场十年日线、近十交易日日线及复权事件的批量下载与验证 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:daily-k,daily-k-10d,adjustment-factors | S:先签出下载地址再取 Parquet，十年日线是未复权价格。
-
-===/<repository>/.agents/skills/hithink-finance/references/api/a-share/===
-README.md[SB4S]: F:按业务索引同花顺 A 股行情、报表、估值与特色数据接口 | R:- | A:- | S:-
-anomaly-analysis.md[SB3S]: F:定义异动原因列表和按股票查询的标签及结果字段 | R:- | A:- | S:-
-auction-opportunities.md[SB3S]: F:列明集合竞价机会的可选日期、预警类型、个股筛选和分页 | R:- | A:- | S:代码列表最多 50 项。
-auction.md[SB3S]: F:规定 A 股竞价快照的阶段、数据状态与短线风向标基准 | R:- | A:- | S:快照单次最多 100 个代码。
-calendar-trading-days.md[SB3T]: F:描述交易日历查询与毫秒日期、交易日字段 | R:- | A:- | S:-
-capital-flow.md[SB3M]: F:说明实时资金流向、历史方向与主力分钟序列的参数和金额字段 | R:- | A:- | S:-
-chip-shape.md[SB3S]: F:定义筹码形态可用日期与按形态分页筛股契约 | R:- | A:- | S:-
-corporate-actions-adjustment-factors.md[SB3T]: F:说明个股除复权事件区间、除权日和每股分红等字段 | R:- | A:- | S:-
-dragon-tiger-department.md[SB3S]: F:描述营业部标识、经典战绩与历史上榜记录查询 | R:- | A:- | S:-
-financials-indicators.md[SB3S]: F:说明股票分报告期财务指标、成长和盈利能力字段与错误约束 | R:- | A:- | S:股票代码和报告口径必填。
-financials.md[SB4L]: F:定义单股与批量利润表、资产负债表、现金流量表请求和响应 | R:- | A:- | S:最近期数与起止区间两种模式互斥。
-high-frequency.md[SB3S]: F:列明高频动向的历史区间及单日分时查询口径 | R:- | A:- | S:-
-hot-list-data.md[SB3M]: F:说明飙升榜、热股排行、历史热度与个股排名走势 | R:- | A:- | S:-
-ipo-calendar-list.md[SB3T]: F:说明按市场和状态查询新股发行与申购日历 | R:- | A:- | S:-
-limit-up-data.md[SB3L]: F:定义涨停、跌停、炸板池及连板天梯的字段和筛选限制 | R:- | A:- | S:天梯固定返回 30 日，每个板位至多 4 只。
-prices.md[SB4M]: F:列明股票快照、全市场分页、单股及批量历史行情接口 | R:- | A:- | S:历史 K 线周期仅支持日线。
-special-data-abnormal-monitor-list.md[SB3T]: F:说明按监控状态分页获取异动股票及监控起止时间 | R:- | A:- | S:-
-special-data-dragon-tiger-list.md[SB3S]: F:说明龙虎榜按榜单类型和日期取数的统计与股票明细 | R:- | A:- | S:-
-special-data-dragon-tiger-stock-institution.md[SB3S]: F:说明个股机构交易详情的日期、统计天数和明细项 | R:- | A:- | S:-
-special-data-limit-up-statistics.md[SB3S]: F:列出涨停强度、封板率、触板数与晋级统计字段 | R:- | A:- | S:-
-special-data-turnover-prediction-snapshot.md[SB3T]: F:说明市场成交额预测快照、源更新时间与前日对比字段 | R:- | A:- | S:-
-valuations-snapshot.md[SB3S]: F:描述估值快照的市盈率、市净率、市销率和市现率口径 | R:- | A:- | S:-
-
-===/<repository>/.agents/skills/hithink-finance/references/api/fund/===
-README.md[SB4S]: F:按业务索引公募基金行情、业绩、持仓、经理、回测和资讯接口 | R:- | A:- | S:-
-companies-detail.md[SB3T]: F:说明基金公司标识、成立日期、规模和基金数量查询 | R:- | A:- | S:-
-corporate-actions-dividends.md[SB3T]: F:规定基金分红次数、总额及每十份税前税后金额字段 | R:- | A:- | S:-
-diagnostics-detail.md[SB3T]: F:说明基金诊断维度及同类基准的响应结构 | R:- | A:- | S:-
-etf-flow-net-inflow-historical.md[SB3T]: F:定义宽基 ETF 申购净流入历史和可用日期范围 | R:- | A:- | S:-
-fund-backtest.md[SB3S]: F:列明基金条件买卖回测、买入频次与可用指标查询契约 | R:- | A:- | S:-
-fund-financials.md[SB3M]: F:说明基金财务指标、利润表、资产负债表和披露日期 | R:- | A:- | S:-
-fund-holders.md[SB3S]: F:定义基金持有人结构与前十大持有人查询 | R:- | A:- | S:全部口径可分别返回合并和独立记录。
-fund-managers.md[SB3M]: F:说明基金经理投资风格、代表基金、历史业绩与履历 | R:- | A:- | S:-
-fund-market.md[SB3M]: F:定义场内基金行情快照、历史日线及批量取数接口 | R:- | A:- | S:快照用 thscode，批量历史用 thscodes。
-fund-performance.md[SB3L]: F:描述基金净值快照、区间收益、历史业绩和最大回撤 | R:- | A:- | S:净值缺省范围只取最近一个净值日。
-fund-portfolio.md[SB3M]: F:说明基金股债持仓查询、报告日期、资产及行业配置 | R:- | A:- | S:-
-fund-quota.md[SB3S]: F:规定 QDII 额度汇总和额度列表的分类与限购字段 | R:- | A:- | S:-
-news-article-list.md[SB3T]: F:说明按基金代码分页获取资讯及后续页标识 | R:- | A:- | S:-
-offerings-list.md[SB3T]: F:说明基金募集列表和认购起止时间字段 | R:- | A:- | S:-
-portfolio-holdings.md[SB3T]: F:定义基金重仓持股名称、仓位占比与持仓金额等字段 | R:- | A:- | S:-
-profile-detail.md[SD3T]: F:说明按完整基金代码获取基本资料的参数和响应 | R:code:.agents/skills/hithink-finance/references/api/fund/README.md | A:/api/fund/profile/detail | S:基金代码必须保留市场后缀。
-
-===/<repository>/.agents/skills/hithink-finance/references/api/futures/===
-README.md[SD3T]: F:导航期货品种与合约、行情、持仓、基差、仓单和端内资料 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-calendar-session-timeline.md[SD3T]: F:说明期货合约最近交易日的交易阶段和跨日时段查询 | R:code:.agents/skills/hithink-finance/references/api/meta/README.md | A:/api/futures/calendar/session-timeline | S:-
-calendar-trading-schedule.md[SD3T]: F:说明指定期货合约按日期区间查询交易日与时间安排 | R:code:.agents/skills/hithink-finance/references/api/meta/README.md | A:/api/futures/calendar/trading-schedule | S:日期按上海时区解释，时间戳为毫秒。
-fundamentals-indicators-historical.md[SD3T]: F:说明端内期货宏观指标历史观测值查询 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/fundamentals/indicators-historical | S:每次最多五项指标，区间最长五年。
-futures-basis.md[SD3S]: F:记录期货主连最新基差与指定合约历史基差的数据契约 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/basis/main-continuous-latest,/api/futures/basis/historical | S:-
-futures-contracts-extended.md[SD3M]: F:记录主连、主力、次主力和商品指数合约目录接口 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:main-continuous-list,main-list,secondary-main-list,commodity-index-list | S:每次最多请求五个品种。
-futures-positions.md[SD3M]: F:区分期货品种持仓、期货公司日持仓和历史合约持仓查询 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:variety-daily,company-variety-daily,contract-daily,contract-historical | S:-
-futures-prices.md[SD3S]: F:定义期货合约和商品指数的分时与 K 线查询 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/prices/intraday,/api/futures/prices/daily | S:端外分时仅当前交易日，K 线仅日线。
-futures-reference.md[SD3S]: F:记录期货合约详情与分页合约目录参数和返回值 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/contracts/detail,/api/futures/contracts/list | S:-
-varieties-list.md[SD3T]: F:说明查询期货品种目录和交易属性的方法 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/varieties/list | S:品种代码使用大写。
-variety-plates-list.md[SD3T]: F:说明期货品种到板块层级映射的查询契约 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/variety-plates/list | S:-
-warehouse-receipts-historical.md[SD3T]: F:说明指定合约在日期区间的期货仓单数据查询 | R:code:.agents/skills/hithink-finance/references/api/futures/README.md | A:/api/futures/warehouse-receipts/historical | S:-
-
-===/<repository>/.agents/skills/hithink-finance/references/api/hk-share/===
-README.md[SD3T]: F:导航港股新股发行及认购日历查询 | R:code:.agents/skills/hithink-finance/references/api/hk-share/hk-share-ipo.md | A:- | S:-
-hk-share-ipo.md[SD3M]: F:列示港股递表记录、认购和待上市日历及发行详情接口 | R:code:.agents/skills/hithink-finance/references/api/hk-share/README.md | A:application-list,calendar-list,issue-detail | S:发行详情的 issue_code 来自日历。
-
-===/<repository>/.agents/skills/hithink-finance/references/api/index/===
-README.md[SD3T]: F:导航指数与板块目录、成分股、价格和资金流向 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-a-share-index.md[SD3M]: F:汇总同花顺指数目录、成分股、行情快照和单只或批量历史 K 线接口 | R:code:.agents/skills/hithink-finance/references/api/index/README.md | A:ths-index-list,ths-stock-list,snapshot,historical,historical-batch | S:-
-baseinfo-new-concepts.md[SD3T]: F:记录同花顺新增概念接口与分页返回字段 | R:code:.agents/skills/hithink-finance/references/api/index/README.md | A:/api/a-share-index/baseinfo/new-concepts | S:仅客户端内可用，比例以小数表示。
-capital-flow-intraday.md[SD3S]: F:说明单指数主力资金分时与分钟序列数据契约 | R:code:.agents/skills/hithink-finance/references/api/index/README.md | A:/api/a-share-index/capital-flow/intraday | S:仅端内，起止时间须同一北京时间自然日，限最近七日。
-
-===/<repository>/.agents/skills/hithink-finance/references/api/meta/===
-README.md[SD3T]: F:导航公共标的代码检索、交易日历和交易时段 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-tickers-list.md[SD3S]: F:记录按资产类型过滤的标的代码表及上市和到期信息 | R:code:.agents/skills/hithink-finance/references/api/meta/README.md | A:/api/meta/tickers/list | S:-
-tickers-search.md[SD3S]: F:记录按标的代码或中英文名称跨市场检索和消歧的接口 | R:code:.agents/skills/hithink-finance/references/api/meta/README.md | A:/api/meta/tickers/search | S:-
-
-===/<repository>/.agents/skills/hithink-finance/references/api/news/===
-README.md[SD3T]: F:导航资讯正文、快讯、公告、异动解读、专题和事件库 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-anomaly-analysis.md[SD3T]: F:定义指定日期范围的个股异动解读接口 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/anomaly/analysis | S:HTTP 200 仍须检查业务状态码。
-article-detail.md[SD3T]: F:说明依据快讯提供的资讯标识查询正文详情 | R:code:.agents/skills/hithink-finance/references/api/news/news-flash.md | A:/api/news/article/detail | S:仅允许单个路径段的 encoded_seq。
-events-search.md[SD3M]: F:描述端内资讯事件库筛选、事件评级、影响主体及相关标的返回结构 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/events/search | S:频率超限业务码为 4001。
-news-flash.md[SD3M]: F:说明按栏目查询快讯列表、翻页与刷新机制 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/flash/list,/api/news/flash/refresh | S:列表首屏 seq 传字符串零，翻页沿用上页末条序号。
-news-notice.md[SD3M]: F:描述 A 股公告列表、公告详情和解读接口 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/notice/list,/api/news/notice/detail | S:详情请求原样传入列表中的公告序号。
-stock-timeline-list.md[SD3S]: F:定义个股分时新闻及偏移量分页查询 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/stock/timeline-list | S:首屏 offset 为 first，续页回传上一页偏移量。
-topic-hot-list.md[SD3S]: F:说明热门深度专题的获取方式和响应结构 | R:code:.agents/skills/hithink-finance/references/api/news/README.md | A:/api/news/topic/hot-list | S:长整数内容标识以字符串传递。
-
-===/<repository>/.agents/skills/hithink-finance/references/api/options/===
-README.md[SD3T]: F:导航期权品种、合约、交易时段和行情查询 | R:code:.agents/skills/hithink-finance/references/api/README.md | A:- | S:-
-calendar-session-timeline.md[SD3T]: F:说明期权合约最近交易日阶段及跨日时间范围 | R:code:.agents/skills/hithink-finance/references/api/meta/README.md | A:/api/options/calendar/session-timeline | S:-
-options-prices.md[SD3S]: F:定义期权合约分时和 K 线的参数与响应 | R:code:.agents/skills/hithink-finance/references/api/options/README.md | A:/api/options/prices/intraday,/api/options/prices/daily | S:端外分时仅当前交易日，K 线仅日线。
-options-reference.md[SD3S]: F:说明期权单个合约详情与分页合约目录查询 | R:code:.agents/skills/hithink-finance/references/api/options/README.md | A:/api/options/contracts/detail,/api/options/contracts/list | S:-
-varieties-list.md[SD3T]: F:说明期权品种目录和交易属性查询 | R:code:.agents/skills/hithink-finance/references/api/options/README.md | A:/api/options/varieties/list | S:-
-
-===/<repository>/.agents/skills/index-query/===
-SKILL.md[SA4M]: F:规定指数资料、行情与估值查询的对象识别、路由和回答核验 | R:code:.agents/skills/index-query/scripts/api_client.py,code:.agents/skills/index-query/guardrails.py | A:- | S:数据调用走统一客户端，筛选优先使用服务端过滤，最多翻五页。
-config.py[FC4T]: F:加载指数查询客户端的鉴权配置和固定请求头 | R:- | A:_read_credentials_file | S:读取凭据文件失败返回空值，缺少必要凭据时配置加载报错。
-guardrails.py[DS4S]: F:检查指数查询答复的投资表达、内部字段和无效值并附加免责声明 | R:- | A:finalize_answer,validate_answer | S:空答复和违规措辞会抛出异常。
-
-===/<repository>/.agents/skills/index-query/references/===
-catalog-index.md[SD4M]: F:汇总指数查询的搜索、成分、区间收益、估值、基本面及盘口接口字段和单位 | R:code:.agents/skills/index-query/scripts/api_client.py | A:- | S:-
-
-===/<repository>/.agents/skills/index-query/scripts/===
-api_client.py[IN5L]: F:执行指数查询请求并提供同轮缓存、调用追踪和结果输出 | R:code:.agents/skills/index-query/config.py | A:load_config,validate_path,validate_result,request_api,request_with_turn_cache,main | S:仅接收白名单路径，缓存按请求签名加锁并用临时文件替换，刷新时跳过已有缓存。
-
-===/<repository>/.agents/skills/mx-data/===
-SKILL.md[SA4S]: F:说明妙想行情、财务和关联关系数据的自然语言查询与结果解读 | R:code:.agents/skills/mx-data/mx_data.py | A:- | S:-
-_meta.json[FC2T]: F:记录妙想数据技能的发布标识、版本和发布时间 | R:code:.agents/skills/mx-data/SKILL.md | A:- | S:-
-mx_data.py[IN4M]: F:查询妙想金融数据，解析多表并输出 Excel 及说明文本 | R:code:.agents/skills/mx-data/SKILL.md | A:MXData,query,parse_result,table_to_rows,write_output_files,main | S:终端首表预览最多二十行。
-
-===/<repository>/.agents/skills/mx-moni/===
-SKILL.md[SB4L]: F:说明妙想模拟组合的资金、持仓、委托、撤单及经验交流流程 | R:code:.agents/skills/mx-moni/mx_moni.py | A:- | S:-
-_meta.json[FC2T]: F:记录妙想模拟组合管理技能的名称、版本与用途 | R:code:.agents/skills/mx-moni/SKILL.md | A:- | S:-
-mx_moni.py[IB5L]: F:解析模拟组合查询和交易指令，调用接口并格式化持仓、委托、撤单或发帖结果 | R:code:.agents/skills/mx-moni/SKILL.md | A:api_request,parse_query,extract_trade_info,auto_post_at_close,format_result,main | S:-
-
-===/<repository>/.agents/skills/mx-poster/===
-SKILL.md[SU4L]: F:说明妙想社区人设配置、发文素材、文章生成和发布后互动流程 | R:- | A:- | S:文档包含首用检测与发布后互动，发布成功和互动结果需分别判断。
-_meta.json[FE2T]: F:登记妙想社区发文技能标识和版本 | R:- | A:- | S:-
-mx_poster.py[IB4L]: F:校验并发布妙想社区 HTML 文章，查询动态、筛选互动对象并处理点赞与回复 | R:- | A:MXPoster,ensure_valid_article,select_interaction_targets,main | S:正文须包含允许的 HTML 标签，拒绝表格、自定义样式类和 Markdown 代码围栏。
-
-===/<repository>/.agents/skills/mx-search/===
-SKILL.md[SD3S]: F:说明妙想金融资讯搜索的查询方式、结果文件与异常处理 | R:code:.agents/skills/mx-search/mx_search.py | A:- | S:-
-_meta.json[FE2T]: F:登记妙想资讯搜索的技能标识和版本 | R:- | A:- | S:-
-mx_search.py[ID4S]: F:调用妙想搜索并从嵌套响应提取金融资讯，格式化展示和保存结果 | R:- | A:MXSearch,search,extract_content,main | S:-
-
-===/<repository>/.agents/skills/mx-xuangu/===
-SKILL.md[SA3S]: F:说明妙想智能选股条件、组合问句与返回字段的解读方法 | R:code:.agents/skills/mx-xuangu/mx_xuangu.py | A:- | S:-
-_meta.json[FE2T]: F:登记妙想智能选股的技能标识和版本 | R:- | A:- | S:-
-mx_xuangu.py[IA4M]: F:发起妙想自然语言选股查询，将列定义、数据列表与文本表格解析成选股结果并保存原响应 | R:- | A:MXSelectStock,build_column_map,parse_partial_results_table,datalist_to_rows,main | S:-
-
-===/<repository>/.agents/skills/mx-zixuan/===
-SKILL.md[SB3S]: F:说明妙想自选股列表查询、添加和删除的命令及错误处理 | R:code:.agents/skills/mx-zixuan/mx_zixuan.py | A:- | S:-
-_meta.json[FE2T]: F:登记妙想自选管理的技能标识和版本 | R:- | A:- | S:-
-mx_zixuan.py[IB4M]: F:通过妙想查询或增删东方财富自选股并格式化管理结果及导出列表 | R:- | A:format_query_result,format_manage_result,main | S:-
-
-===/<repository>/.agents/skills/open-fund-query/===
-SKILL.md[SB4M]: F:定义场外指数基金查询的产品识别、取数流程、回答校验和披露规则 | R:code:.agents/skills/open-fund-query/scripts/api_client.py,code:.agents/skills/open-fund-query/references/catalog-oef.md | A:- | S:指数、ETF 和场外基金可能同为六位代码，需结合名称和上下文区分。
-config.py[FC3T]: F:配置场外基金查询的服务地址、外部调用来源和鉴权读取 | R:- | A:BASE_URL,CALLER_TYPE,_read_credentials_file | S:-
-guardrails.py[DS4S]: F:校验场外基金对外回答中的投资建议、无效内部值与空文本 | R:- | A:finalize_answer,validate_answer | S:投资表达按分句内产品与动作等词组组合判定。
-
-===/<repository>/.agents/skills/open-fund-query/references/===
-catalog-oef.md[SD3M]: F:列出场外基金搜索、详情、持仓、收益、分红、财报及关联 ETF 接口字段和单位 | R:- | A:- | S:-
-
-===/<repository>/.agents/skills/open-fund-query/scripts/===
-api_client.py[ID4L]: F:封装场外基金接口请求、响应校验、轮次内缓存、调用跟踪和结果输出 | R:code:.agents/skills/open-fund-query/config.py | A:validate_path,validate_result,request_api,request_with_turn_cache,main | S:只接受能力范围内的相对路径。缓存目录与轮次标识须同时提供才启用请求缓存。
-
 ===/<repository>/.agents/skills/qmt-parser/===
 SKILL.md[SD4S]: F:说明 MiniQMT 本地行情、财务、分红和元数据的离线解析入口 | R:code:.agents/skills/qmt-parser/scripts/qmt_parser_cli.py,code:.agents/skills/qmt-parser/references/api_reference.md | A:- | S:本机缓存默认位于 /mnt/gjzqqmt_ceshi/datadir，LevelDB 同时仅允许单进程加锁。
 
@@ -827,13 +567,7 @@ SKILL.md[SA4S]: F:规范量化策略证据卡、因子设计、实验预登记�
 SKILL.md[SG3T]: F:将本机量化任务路由至对应仓库、专用工具及跨项目导航手册 | R:code:.agents/skills/quant-workspace-map/references/quant-projects-guide.md | A:快速任务路由,查阅深入细节 | S:优先读取最新导航手册，随附副本用于受限环境。
 
 ===/<repository>/.agents/skills/quant-workspace-map/references/===
-quant-projects-guide.md[SG3M]: F:汇总本机量化仓库分工、行情资产、常驻服务、调度与跨助手工具入口 | R:- | A:- | S:-
-
-===/<repository>/.agents/skills/rdagent-scenario-workflows/===
-SKILL.md[SA3T]: F:说明 RD-Agent 场景选择、数据兼容性检查、运行流程和结果验证 | R:code:.agents/skills/rdagent-scenario-workflows/references/scenario-guides.md | A:- | S:-
-
-===/<repository>/.agents/skills/rdagent-scenario-workflows/references/===
-scenario-guides.md[SA3T]: F:列出 RD-Agent 金融因子、模型、数据科学与语言模型微调的场景操作指南 | R:- | A:- | S:-
+quant-projects-guide.md[SG3M]: F:汇总本机九个量化仓库分工、行情与知识库资产、常驻与定时服务、跨助手工具入口及避坑边界 | R:- | A:体系总览,仓库清单,数据资产与调度,工具矩阵,任务路由 | S:盘点基准日为2026-12-06，不含密钥或账号明文。
 
 ===/<repository>/.agents/skills/tushare-data/===
 SKILL.md[SD4L]: F:定义从中文研究问题到 Tushare 行情、财务、资金面、市场主题及导出的取数与解读流程 | R:code:.agents/skills/tushare-data/references/数据接口.md | A:- | S:近期走势默认取最近二十个交易日，财报默认覆盖最近八个季度及最近年度。
@@ -845,31 +579,6 @@ _meta.json[FE2T]: F:登记 Tushare 数据研究技能的标识和版本 | R:- | 
 ===/<repository>/.agents/skills/tushare-data/scripts/===
 fund_data_demo.py[XD3T]: F:演示获取基金列表、指定区间净值及基金经理数据 | R:- | A:get_fund_list,get_fund_nav,get_fund_manager,main | S:-
 stock_data_demo.py[XD3T]: F:演示获取股票列表、区间日线和季度财务数据 | R:- | A:get_stock_list,get_daily_data,get_financial_data,main | S:-
-
-===/<repository>/.agents/skills/xtquant-xtdata/===
-SKILL.md[SD4S]: F:组织 XtQuant 行情文档检索、接口选型和调用前置条件 | R:code:.agents/skills/xtquant-xtdata/references/00-index.md | A:- | S:多标的订阅优先全推，区分下载历史数据与读取已有数据。
-
-===/<repository>/.agents/skills/xtquant-xtdata/references/===
-00-index.md[SD3T]: F:为行情、财务和基础资料的 XtData 函数与常见问题提供索引 | R:- | A:- | S:-
-1-行情接口.md[SD3S]: F:说明行情订阅、公式调用、主动读取与历史下载接口 | R:- | A:subscribe_quote,subscribe_whole_quote,get_market_data,get_local_data | S:-
-2-财务数据接口.md[SD3T]: F:说明财务数据的下载、筛选和返回结构 | R:- | A:get_financial_data,download_financial_data,download_financial_data2 | S:日期筛选需区分公告日与报告期。
-3-基础行情信息.md[SD3S]: F:说明合约详情、交易日、板块成员与自定义板块维护接口 | R:- | A:get_instrument_detail,get_trading_dates,get_stock_list_in_sector | S:-
-4-附录-行情字段与字典.md[SD3S]: F:列出分笔、K 线、除权和二级行情字段以及证券状态和成交标志字典 | R:- | A:- | S:-
-5-附录-财务字段与合约字段.md[SD3S]: F:说明财务报表、股东、合约信息、交易约束及衍生品字段 | R:- | A:- | S:-
-概述.md[SD3T]: F:概述 XtData 的接口类型、证券代码、周期、时间范围、复权及请求限制 | R:- | A:- | S:-
-
-===/<repository>/.agents/skills/xtquant-xttrade/===
-SKILL.md[SB4M]: F:组织 XtQuant 交易文档检索，区分同步异步委托、信用查询与主推回调 | R:code:.agents/skills/xtquant-xttrade/references/00-index.md | A:- | S:连接断开后须主动重连，持续跟踪还要订阅并保持事件循环。
-
-===/<repository>/.agents/skills/xtquant-xttrade/references/===
-00-index.md[SB3S]: F:为 XtQuant 交易操作、资产查询、约券、回调与对象说明提供检索索引 | R:- | A:- | S:-
-1-数据字典.md[SB3S]: F:说明交易市场、账户、委托、报价、划拨和多空方向的枚举字典 | R:- | A:- | S:-
-2-数据结构说明.md[SB3M]: F:列出资产、委托、成交、持仓、异步反馈、错误与信用对象字段 | R:- | A:XtAsset,XtOrder,XtTrade,XtPosition,XtOrderResponse | S:-
-3-系统与操作接口.md[SB3S]: F:说明交易实例生命周期、回调注册、订阅和下单撤单操作接口 | R:- | A:XtQuantTrader,register_callback,connect,subscribe,order_stock,order_stock_async | S:-
-4-查询接口.md[SB3S]: F:列出股票、期货、信用及其他账户查询的参数与返回对象 | R:- | A:query_stock_asset,query_stock_orders,query_stock_trades,query_stock_positions | S:-
-5-约券与回调.md[SB3S]: F:说明约券报价、合约及账户状态、委托、成交与异步错误回调 | R:- | A:smt_query_quoter,smt_query_compact,on_stock_order,on_stock_trade | S:-
-6-FAQ.md[SR3S]: F:汇总交易主推缺失、异步订单编号匹配、查询阻塞和合同编号的排查方法 | R:- | A:- | S:宽松时序允许查询返回与推送顺序变化。
-概述.md[SB3T]: F:概述交易模块启动流程、连接订阅、同步异步调用与回调时序 | R:- | A:- | S:多个策略应分配不同的通信会话标识。
 
 ===/<repository>/deploy/systemd/attack-husky/===
 attack-husky-auction.service[OW5T]: F:运行 milestone-1 QMT 模拟账号全推集合竞价采集与自动买单服务 | R:code:scripts/attack_husky_daily.py,code:deploy/systemd/attack-husky/attack-husky-auction.timer | A:ExecStart,Environment | S:通过 uv --no-sync 绑定账户 99021736 与策略 attack_husky_milestone_1 并启用 --enable-orders，超时 15 分钟，SERVICE_LOG_DIR 指向 logs/attack_husky。
@@ -903,22 +612,16 @@ r02_volume_audit.py[EA5S]: F:冻结 R2 竞价量价模型并执行按年及连�
 r02_volume_data.py[AD5S]: F:补充日量与估值分区，组装 R2 两时点竞价面板与独立热榜标签 | R:code:scripts/prepare_attack_husky.py,code:scripts/attack_husky_panel.py | A:benchmark,prepare,hot_history,records,build,quote_panel | S:冻结特征生成之后追加竞价终值与日终行情。
 r02_volume_model.py[KA5S]: F:计算 R2 量价候选净收益标签并训练年度和季度截面回归模型 | R:code:scripts/attack_husky_execution.py,code:scripts/attack_husky/r02_volume.py | A:candidates,prepare_labels,volume_labels,fit,predict,rolling | S:仅使用次日退出早于模型启用日的标签，增强版用当日有标签样本的均值中心化。
 r03_consensus.py[EA5S]: F:比较 R3 双时点评分与规则混合并锁定追加对照 | R:code:scripts/attack_husky/r02_volume_audit.py,code:scripts/attack_husky/r02_volume.py | A:dual_rank,variants,experiment,holdout | S:基础场景取两个时点共同候选，联合压力仅用较早时点。
-r03_volume_review.py[EA4S]: F:剔除最高盈利批次后重新滚动资金并绘图和统计 R2–3 超额区间 | R:code:scripts/attack_husky/r02_volume_audit.py | A:tail,diagnostics,chart,review | S:事后剔除交易时保留空位。
 r04_repair.py[EA5S]: F:训练 R4 竞价末三秒轨迹模型并筛选深低开和混合池候选 | R:code:scripts/attack_husky/r03_consensus.py,code:scripts/attack_husky/r02_volume_audit.py,code:scripts/attack_husky_execution.py | A:trajectory,training,fit,entries,evaluate,freeze | S:已成交但次日无法完整退出的标签按负百分之十代理，提前三秒测试将末段变化设为缺失。
 r04_repair_bars.py[AD4T]: F:提取候选次日分钟路径，按跌停价及成交量计算分钟均价和整手容量 | R:code:src/datahub/intraday_windows.py,code:scripts/attack_husky/r04_repair.py | A:prepare,minute_paths,price_minutes | S:传入 minute_paths 的日期为执行日，跌停或零量分钟容量为零，按分钟量百分之一取整手。
 r05_sell.py[KA5M]: F:读取候选分钟缓存，按累计卖出目标分配真实分钟成交容量并比较固定买单的次日回款 | R:code:scripts/attack_husky_execution.py,code:scripts/attack_husky/r04_repair.py | A:schedule,allocate,MinuteBook,paired,freeze | S:科创板按可用持股总数检查子单和余股，避免用日终目标决定早盘卖量。同股跨批共享容量。
-r06_repair_audit.py[EA5T]: F:将 R6 冻结的买卖组合与替代分钟路径放回连续资金账做成交压力和尾部审计 | R:code:scripts/attack_husky/r05_sell.py,code:scripts/attack_husky/r02_volume_audit.py | A:run,audit | S:去头部交易使用主账利润排序，空位保留并重算后续资金。
 r07_repair_review.py[EA4S]: F:分解深低开成交前后的修复幅度并生成 R4–7 配对区间及净值图 | R:code:scripts/attack_husky/r04_repair.py | A:paired_days,gaps,plot,review | S:区间按账户日收益差做五日循环区块抽样。
 r07_ten.py[KA5S]: F:用前半小时量价预测午后相对上午的卖价差并回放 R7 规则及模型对照 | R:code:scripts/attack_husky/r05_sell.py,code:scripts/attack_husky/r02_volume_audit.py | A:features,dataset,train,replay | S:只用此前完整年度训练，首年按规则分流，模型与缓冲对照均提前十分钟释放全部卖量。
 r08_retention.py[KA5M]: F:估计 R8–9 竞价漂移、成交额及日间和隔夜收益，支持传入滚动样本和输出目录，生成冻结预测与限价对照 | R:code:scripts/attack_husky/r04_repair.py,code:scripts/attack_husky/r02_volume_audit.py,code:scripts/attack_husky/r03_consensus.py | A:outcomes,fit,fit_sample,predictions,limit_orders,strategies | S:各标签独立筛选有效样本，按年排除未结束标签。日间、隔夜和下行目标逐日去均值，预测漂移保留绝对尺度。
 r10_budget.py[KA5M]: F:分别筛选 R10 竞价买入与预算分配，重放资金账并拆解隔夜收益 | R:code:scripts/attack_husky/r08_retention.py,code:scripts/attack_husky/r05_sell.py,code:scripts/attack_husky/r02_volume.py | A:allocate,evaluate,compare,attribution,audit | S:每票最多占当批百分之三十四，超额留现金。隔夜留存仅统计当日上涨且次日开盘有效的已平仓批次。
-r11_pricing.py[EA5S]: F:比较 R11 固定和隔夜风险调整的竞价限价，复投测试容量、成本和尾部影响 | R:code:scripts/attack_husky/r10_budget.py,code:scripts/attack_husky/r08_retention.py | A:alternatives,compare,validate | S:去尾重放按基准净盈利金额取前百分之一，删除买入并保留其他股票的预算。
 r11_retention_review.py[TA5S]: F:独立核对竞价委托预算、股数与现金，复核群聊买入并绘制 R8–11 收益回撤图 | R:code:scripts/attack_husky/r07_repair_review.py,code:scripts/attack_husky/r08_retention.py | A:verify,limit_attribution,audit_examples,plot,review | S:传入佣金率时预算按最低佣金与历史过户费预留，旧归档保留原预算口径。
 r12_path.py[KA5M]: F:提取 R12 竞价路径并训练相对回款、隔夜风险和深低开漂移模型，支持按给定样本训练 | R:code:src/datahub/auction_tick_repository.py,code:scripts/attack_husky_execution.py,code:scripts/attack_husky/r08_retention.py | A:snapshot_path,extract,join_path,path_labels,train_data,fit_sample | S:路径止于九点二十四分五十一秒。未成交回款收益记零，已成交但次日未出清的训练代理记负百分之十。
-r12_shortlist.py[KA5S]: F:按冻结预测生成普通前二十和两类深低开备选，评估 R12 风险分类与漂移分位覆盖率 | R:code:scripts/attack_husky/r12_path.py,code:scripts/attack_husky/r08_retention.py,code:scripts/attack_husky/r04_repair_bars.py | A:shortlist,diagnostics,score | S:普通候选按上轮修正排序，深低开各取回款最高者，负序号区分全部与买压斜率均正的候选。
 r13_defense.py[KA5S]: F:分阶段对照 R13–15 深低开递补、隔夜风险筛选与盘前预算缩放 | R:code:scripts/attack_husky/r10_budget.py,code:scripts/attack_husky/r12_path.py,code:scripts/attack_husky/r05_sell.py | A:core_order,replace_fifth,instructions,run_ledger,compare | S:严格版预测回款优势必须超过零点五个百分点。市场波动率只取前一交易日以前已完成的二十日数据。
-r16_guard.py[EA4T]: F:在固定排序的前三至前五中评估 R16 隔夜风险限价保护 | R:code:scripts/attack_husky/r13_defense.py,code:scripts/attack_husky/r08_retention.py | A:risk_pool,protect,compare | S:高风险阈值在原前二十内计算，取前三时切换等权。
-r16_path_audit.py[EA5S]: F:重放 R12–16 冻结候选与对照的连续资金、执行压力及披露案例影响 | R:code:scripts/attack_husky/r13_defense.py,code:scripts/attack_husky/r16_guard.py,code:scripts/attack_husky/r11_retention_review.py | A:portfolio,audit,replay_portfolio | S:披露影响检验将命中日的整批买单与预算换回原策略，去头部重放则保留其余订单预算。
 r16_path_review.py[TA5S]: F:配对被替换买单，分解 R12–16 收盘最大回撤并绘制净值曲线 | R:code:scripts/attack_husky/r07_repair_review.py,code:scripts/attack_husky/r05_sell.py | A:fills,paired_orders,attribution,drawdown,plot,review | S:缺首夜开盘的损益归入旧仓其余项。配对未成交计零，未平仓保留缺失。逐日核对以两项冻结配置均选中基准为前提。
 r17_exit.py[KA6L]: F:构建 R17–18 延长持仓分钟路径、因果锁仓计划和年度扩展卖出模型，提供十点特征与训练函数 | R:code:scripts/attack_husky/r05_sell.py,code:scripts/attack_husky/r07_ten.py,code:src/datahub/intraday_windows.py | A:causal_schedule,ExtendedMinuteBook,build_sell_dataset,sell_features,fit_sell10,train_sell_models | S:上一分钟收盘决定锁仓，炸板两分钟后释放。十点特征使用前日去重候选和当日前三十根分钟数据，训练时排除目标列。
 r19_deep.py[KA5L]: F:在 R19–20 深低开独立池构建收益、跳涨标签及池内分位特征，滚动训练七个模型并提取分钟路径 | R:code:scripts/attack_husky/r12_path.py,code:scripts/attack_husky/r08_retention.py,code:src/datahub/intraday_windows.py | A:add_deep_features,deep_labels,fit_models,fit_sample,score_period,prepare_deep_bars | S:保留宽限价的深低开子池，五年样本要求次日标签严格早于启用年一月一日。
@@ -927,61 +630,30 @@ r22_audit.py[EA5M]: F:对六个冻结候选补取滞留行情，核验现金与�
 r23_batch.py[KA5M]: F:在 R23–25 冻结的竞价和次日模型下比较分片释放、隔夜权重与前日权益风险预算 | R:code:scripts/attack_husky/r22_audit.py,code:scripts/attack_husky/r21_combine.py,code:scripts/attack_husky/r17_exit.py,code:scripts/attack_husky/r04_repair_bars.py | A:release,schedule,size,risk_scale,replay,develop | S:开盘价折算步长，11:20 和 14:25 起释放到期目标，清仓优先。风险因子滞后一天。缺失分钟路径时在指定目录补录并从头重放，最多四次回放。
 r23_batch_report.py[TA5S]: F:按批次重建跨夜余股和逐日市值，输出 R23–25 逐夜损益、净值回撤图及文件摘要 | R:code:scripts/attack_husky/r23_batch_review.py,code:scripts/attack_husky/r05_sell.py | A:nights,plot,manifest,report | S:部分卖出后只计算余股的隔夜贡献。开盘价缺失记录单列，首夜和市值分别与归因、现金权益差核对。
 r23_batch_review.py[EA5S]: F:复核第 22 轮基准、固定原买入股数对照卖出费用并执行 R23–25 冻结配置的压力回放 | R:code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r11_retention_review.py,code:scripts/attack_husky/r17_exit.py | A:fixed_buys,stress_picks,audit | S:固定股数实验使用额外现金隔离复投，不能据其计算组合年化。期末续卖期间不新增买单，与十二月独立起步分开。
-r26_dynamic.py[KA5M]: F:逐阶段比较 R26–28 容量步长、分钟择时、隔夜权重与深低开替补，冻结开发选择 | R:code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r26_intraday.py,code:scripts/attack_husky/r21_combine.py | A:target_for_flow,adjust,orders,allocate_gap,run,develop | S:观察后留出一个完整分钟，提前释放不能撤回，封板时避免新增目标。2021 年预热，次日以外只调整步长。
-r26_dynamic_report.py[KA4S]: F:配对深低开替补与同日第五名，绘制 R26–28 复核图并归档摘要 | R:code:scripts/attack_husky/r26_dynamic_review.py,code:scripts/attack_husky/r23_batch.py | A:fifth,replacements,plot,manifest | S:未成交按零计，按限价委托金额归一，拒绝未平仓的第五名成交。
-r26_dynamic_review.py[KA5S]: F:核验 R26–28 动态分片的固定买量、复投、逐夜归因、压力情景及余仓清算 | R:code:scripts/attack_husky/r26_dynamic.py,code:scripts/attack_husky/r23_batch_review.py,code:scripts/attack_husky/r23_batch_report.py,code:scripts/attack_husky/r11_retention_review.py | A:fixed,audit | S:固定股数时加入额外现金并核对每笔买量，净差计入期末持仓。复投基准逐日核对上一轮净值。
 r26_intraday.py[KA5M]: F:构造 R26–28 竞价跳空和盘中等待溢价标签，按年扩展训练与评估三个模型 | R:code:scripts/attack_husky/r21_combine.py,code:scripts/attack_husky/r17_exit.py,code:scripts/attack_husky/r19_deep.py | A:opening_features,clock_features,window_price,dataset,fit,train_models | S:仅用往年已结束的 57 秒候选训练，同模型分别评分 54 和 57 秒。盘中只使用已完成分钟前缀，未来容量仅进入标签。
-r29_examples.py[AA4S]: F:按披露样本重建盘前池和竞价短名单，导出基线与已选重排方案的入选情况及限价 | R:code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky_paper_book.py | A:examples,evaluate | S:样本仅供事后核对，保留日期推断和方向不明标记，样本数或竞价与开盘价校验失败即停止
 r29_repair.py[KA6M]: F:构造触板回落与竞价修复特征，按年训练统一和分板模型，比较线性及模型重排 | R:code:scripts/attack_husky/r21_combine.py,code:scripts/attack_husky_milestone_1.py,code:scripts/attack_husky_execution.py | A:prior_features,features,panels,fit,learned,rerank | S:历史窗只取决策日前20个市场交易日，训练标签结束日须早于预测年。分板模型缺失回退统一扩展模型，重排仅调整正槽位
 r30_review.py[AA6S]: F:在开发期选出重排方案，锁定后对比不同冻结时点及组合压力下的基线与方案回放并计算配对差异 | R:code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r17_exit.py | A:develop,review,evaluate,verify_base | S:仅在2022至2025年非基线方案中按分数选优，48秒仅回放2026年。全期57秒基线净值须与冻结版一致，缺路径或重复订单即报错
-r31_clock.py[KA6T]: F:按事件时间从原始L1重建09:24:48竞价快照与路径，按日并行汇总 | R:code:scripts/attack_husky/r12_path.py,code:src/datahub/auction_tick_repository.py | A:frozen,extract,raw_clock | S:先取截止前15秒内各证券最新记录再验价量，路径可保留无有效报价的证券。2026年7月31日涨停价全缺时用缓存补上下限
-r31_report.py[AA5M]: F:统计低开限价可行性、分板快照重复与报价年龄，生成冻结时点对比图和文件摘要清单 | R:code:scripts/attack_husky/r30_review.py,code:scripts/attack_husky/r31_clock.py | A:fill_risk,venue_clock,delays,plot,manifest | S:实际跳价只用于事后分析，报价年龄按事件时间计算，买单年龄超出0至15秒或缺失即报错
-r31_shortlist.py[KA6S]: F:重新计算48秒主池与深跌分支候选排名，生成次日分钟路径和卖出预测 | R:code:scripts/attack_husky/r31_clock.py,code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky/r17_exit.py | A:shortlist,forecast,build | S:先核对54秒候选与卖出预测，早期重算仅复用未筛选池的前日字段。次日每只需完整229个分钟序号，预测使用前30分钟
 r32_price.py[EA5S]: F:固定 milestone-1 选股和权重，比较深低开与主池报价方案，记录开发评分和最优挑战者 | R:code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky_milestone_1.py | A:price,baseline,book_for,run,lock,develop | S:原涨停与前收上浮3%共同封顶。候选平分时优先基准，分钟缺失或重复标的即报错。
-r33_examples.py[EA4T]: F:使用冻结模型复算披露样本的盘前覆盖、同期快照缺失和第五席报价 | R:code:scripts/attack_husky/r29_examples.py,code:scripts/attack_husky/r33_expand.py,code:scripts/attack_husky/r33_universe.py | A:evaluate | S:仅检验真实开盘价是否低于限价，不验证数量和最终盈利。
 r33_expand.py[KA5S]: F:筛选触板回落候选替换第五席，补齐分钟路径与次日预测并比较固定及动态限价 | R:code:scripts/attack_husky/r32_price.py,code:scripts/attack_husky/r17_exit.py,code:scripts/attack_husky/r04_repair_bars.py | A:select_challengers,replace_ticket,sales,prepare,inputs,develop | S:同一股票日优先保留原卖出预测。新股票的卖出特征以原名单与各扩池分支入选股并集计算，2021年使用预热规则。
-r33_report.py[SA5M]: F:按同股票日拆分报价变化的现金损益，配对扩池与原第五席，生成压力统计、对照图与摘要 | R:code:scripts/attack_husky/r33_review.py,code:scripts/attack_husky/r17_exit.py | A:tickets,bridge,replacements,figure,report,manifest | S:未成交记零，未平仓差异不能按零损益对平。固定预算账须先扣除隔离资金。
-r33_review.py[EA5T]: F:分开回放冻结基准、报价方案与扩池方案，核对原账并隔离额外的分钟恢复缓存 | R:code:scripts/attack_husky/r32_price.py,code:scripts/attack_husky/r33_expand.py,code:scripts/attack_husky/r30_review.py | A:review | S:固定预算归因需先生成基准日账。额外现金只隔离资金反馈，不参与定仓。去头部按各方案自身已平仓盈利排序。
 r33_universe.py[KA5M]: F:从独立触板回落股票池提取35个量价特征，逐年拟合隔日净收益、跳升分位和隔夜风险模型 | R:code:scripts/attack_husky_panel.py,code:scripts/attack_husky_execution.py,code:scripts/attack_husky/r32_price.py | A:prior,quotes,prepare,fit | S:只在57秒快照构造宽限价标签，最多回看五年，要求标签结束早于预测年首日。54秒推理复用同一模型。
 r34_clock.py[KA5S]: F:按沪深不同可见时点重算横截面、竞价轨迹及主池和深低开入围名单 | R:code:scripts/attack_husky/r02_volume_audit.py,code:scripts/attack_husky/r29_repair.py | A:combine,shortlist,build | S:混合时点深市仅用54秒且年龄加三秒，沪市保留双快照共识
 r34_route.py[EA5S]: F:比较分市场深低开限价和主池预算调整，按双场景开发评分锁定报价规则 | R:code:scripts/attack_husky/r34_clock.py,code:scripts/attack_husky/r23_batch.py | A:prepare,route,anchor,simulate,develop,lock | S:相同报价和权重复用账本，混合时点独立计算次日卖出截面
-r35_examples.py[EA5T]: F:复核十二月群聊样本在不同历史覆盖门槛下的排名和限价条件 | R:code:scripts/attack_husky/r35_history.py,code:scripts/attack_husky/r35_seat.py | A:evaluate | S:候选池报价与实际被选中的委托限价分列记录
 r35_history.py[KA5S]: F:重建触板回落候选的分层历史中位数、冻结预测、分钟路径和卖出预报 | R:code:scripts/attack_husky/r33_universe.py,code:scripts/attack_husky/r34_route.py | A:medians,quote_panel,predict,shortlist,prepare,collect_bars | S:按前二十个交易日计有效样本，整日分区缺失中止，严格组核对原预测
-r35_report.py[EA5M]: F:核验次日预测覆盖与固定预算成交，汇总时点变化、配对抽样、净值图和文件摘要 | R:code:scripts/attack_husky/r35_review.py,code:scripts/attack_husky/r17_exit.py | A:tickets,pairs,check_signals,compare,plot,manifest | S:未成交按零收益，未平仓不补零，未换票委托和成交股数须与原版一致
 r35_review.py[EA5T]: F:按冻结方案重放同步、混合、成交加压与近期重置并保存固定预算账本 | R:code:scripts/attack_husky/r34_route.py,code:scripts/attack_husky/r35_seat.py | A:review | S:先运行对照组，换票归因使用原版上一日现金和半净值约束每票限额
 r35_seat.py[KA5S]: F:逐年训练委托净收益比较模型并筛选触板候选替换第五席的门槛 | R:code:scripts/attack_husky/r34_route.py,code:scripts/attack_husky_execution.py | A:features,make_sample,fit,inputs,replace,develop | S:比较模型只用往年已结束标签，替换沿用原第五席权重和限额，原卖出预测优先
 r36_jump.py[KA5S]: F:按竞价截点逐年滚动预测深低开跳价分位、跳升概率和跳升后的条件日内收益 | R:code:scripts/attack_husky_panel.py | A:features,dataset,forecast,run | S:54秒模型不读取末次变化，57秒可用相对54秒的差值，训练严格早于预测期
 r36_quote.py[EA5S]: F:重建分市场跳价预测并比较深池限价、双时钟开发评分与冻结选择 | R:code:scripts/attack_husky/r36_jump.py,code:scripts/attack_husky/r34_route.py | A:predictions,quote,load_book,run,develop,lock | S:仅调整低于负3%的限价，锁定时排除原版和全放宽两个对照
-r37_audit.py[TA5T]: F:分层抽取多档预算训练样本并用组合执行引擎核对成交、费用和余仓 | R:code:scripts/attack_husky/r37_capacity.py,code:scripts/attack_husky_execution.py | A:sample_year | S:独立资金回放按训练定义对次日未清市值再扣百分之一
 r37_capacity.py[KA5S]: F:按独立委托预算和次日逐分钟成交容量生成换票收益、利用率和卖出费用标签 | R:code:scripts/attack_husky/r36_quote.py,code:scripts/attack_husky/r23_batch.py | A:price_choice,proposals,exit_value,minute_arrays,prepare | S:三档独立模拟，原池与扩池重复时优先沿用原卖出预测，未成交收益记零
-r37_examples.py[EA5T]: F:按冻结模型重算群聊样本的跳升概率、候选价格、换票决策和开盘价格条件 | R:code:scripts/attack_husky/r37_margin.py,code:scripts/attack_husky_year_data.py | A:evaluate | S:候选限价独立于实际入选，价格通过不证明真实成交
 r37_margin.py[KA5S]: F:按日等权训练新旧提案收益差及利用率和单位收益模型并筛选第五席替换规则 | R:code:scripts/attack_husky/r37_capacity.py,code:scripts/attack_husky/r35_seat.py | A:compare,train,predict,score,select,develop | S:以日期与预算配对，原第五席每档只计一次，2021年不执行模型换票
-r37_report.py[EA5M]: F:核验复投账本和卖出信号，汇总多档资金表现、改价换票归因与配对区间 | R:code:scripts/attack_husky/r37_review.py,code:scripts/attack_husky/r17_exit.py | A:table,ledger,attribution,coverage,report,manifest | S:按对照组前日预算归因并核对未变委托，500万元对照引用R32归档
-r37_review.py[EA5T]: F:在六个历史情景重放锁定的竞价调价或换票方案并生成固定预算账本 | R:code:scripts/attack_husky/r36_quote.py,code:scripts/attack_husky/r37_margin.py | A:review | S:调价对照取原版，换票对照取调价版，复现时先运行调价分支
 r38_clock.py[KA5S]: F:按竞价时点重算同日预算配对收益，滚动训练联合与分时点换票回归模型 | R:code:scripts/attack_husky/r37_capacity.py,code:scripts/attack_husky/r37_margin.py | A:targets,prepare,design,train,score | S:按交易日均衡三档预算和三个时点，57秒标签回验上一轮，2021年只暖机
 r38_replay.py[EA5S]: F:执行三时点开发期换票和调价方案并按加权评分锁定候选 | R:code:scripts/attack_husky/r38_clock.py,code:scripts/attack_husky/r39_calibrate.py | A:orders,execute,history_book,develop,lock,selected | S:两个阶段分别排除对照后排序，调价前需逐日复现已选换票账本
 r39_calibrate.py[KA5S]: F:按交易所与低开幅度校准深池跳价概率和上分位并生成报价 | R:code:scripts/attack_husky/r36_jump.py,code:scripts/attack_husky/r38_clock.py | A:archive,calibrate,quality,prepare,calibration,adjusted | S:仅取前60个交易日已知终值，最初20日沿用原预测，混合时点按交易所选取校准结果
-r39_examples.py[EA5S]: F:锁定后重建十二月披露样本的竞价预测、第五席入选和申报价格 | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r39_calibrate.py | A:december,evaluate | S:拼接前60日归档校准，记录假设报价与真实选股输出并核对原模型订单
-r39_report.py[EA5S]: F:汇总多时点净值与配对抽样，核算换票和改价的固定预算损益及文件摘要 | R:code:scripts/attack_husky/r39_review.py,code:scripts/attack_husky/r17_exit.py | A:summary,ledger,changes,plot,manifest | S:未变订单逐笔核对委托和成交股数，未成交计零，未平仓保留缺失损益
-r39_review.py[TA5T]: F:跨六个情景复核原模型与两个冻结挑战者，回放固定预算交易 | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r39_calibrate.py | A:check_scores,assert_ledger,review | S:次日预测覆盖包括未成交提案，原模型净值和交易账均须对齐历史归档
-r40_develop.py[AA5S]: F:组装三时点冻结候选和分钟簿，逐方案复投校验并按加权评分锁定各轮挑战者 | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r40_risk.py | A:load_inputs,execute,develop,lock | S:对照不参与锁定，优先选同步57秒开发回撤幅度不超过两成的挑战者，锁定不代表战胜对照。
 r40_risk.py[KA5S]: F:按沪深竞价时点计算市场宽度与前收趋势，用影子回撤和票间预测调整五席预算 | R:code:scripts/attack_husky/r02_volume_data.py,code:scripts/attack_husky/r38_clock.py | A:breadth,market_state,prepare,risk_inputs,allocate | S:混合时点深圳仅用54秒，压力分位排除当日，回撤滞后一天，权重截顶后留存现金。
-r41_fusion.py[KA5T]: F:根据行情时点、竞价压力和第五席替补增量选择整份五票清单并套用冻结仓位 | R:code:scripts/attack_husky/r39_calibrate.py,code:scripts/attack_husky/r40_risk.py | A:route_dates,alternatives,combine | S:压力路由优先采用R32，其他日期按双市57秒或受限时点选择R37或R39，路由发生在撮合之前。
-r41_report.py[KA5S]: F:核验六情景收益与逐席位变动，输出日差区间、路由、固定预算批次归因图表和校验清单 | R:code:scripts/attack_husky/r40_develop.py,code:scripts/attack_husky/r17_exit.py | A:tickets,fixed_pairs,changed_batches,compare,chart,manifest | S:未成交计零，变动席位含未平仓时整批损益置空，未改变委托的跨日容量影响保留在逐笔表。
-r41_review.py[AA5T]: F:重放六种时点和资金情景的三版组合，验证原始归档并生成沿用前版预算的反事实账本 | R:code:scripts/attack_husky/r40_develop.py,code:scripts/attack_husky/r41_fusion.py | A:confirm,review | S:固定预算以充足现金支撑，约束取前一版昨日可用现金与半净值较小值，不能直接比较该账本的年化。
-r42_develop.py[AA5S]: F:加载冻结竞价与分钟数据，独立重放仓位及第五席候选并按三时点评分锁定 | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r42_repair.py | A:inputs,execute,develop,lock | S:逐项对照R37账本，仅从产生实际决策变动的挑战者选择，优先同步57秒开发回撤幅度不超过两成的方案。
 r42_repair.py[KA5T]: F:按竞价承接、匹配金额、收益和风险信号调整五票预算，支持减仓及组内重分配 | R:code:scripts/attack_husky/r40_risk.py | A:state,tilt | S:资金归一时保留第五席明确预留的现金，每票截于批次34%，截后余款不再分配。
-r43_audit.py[KA5S]: F:从行情快照和订单账逐项复算竞价信号、组合权重、同预算损益及第五席分年成交 | R:code:scripts/attack_husky/r43_review.py,code:scripts/attack_husky_panel.py | A:tickets,check_ticks,check_weights,fixed,seat_stats | S:混合时点深市只取54秒，未成交收益为零，未平仓损益留空，否决模式只允许恢复原第五席。
-r43_report.py[KA5S]: F:汇总四组合六情景表现和配对区间，输出固定预算批次、回撤分解、净值图及校验清单 | R:code:scripts/attack_husky/r43_audit.py,code:scripts/attack_husky/r16_path_review.py,code:scripts/attack_husky/r17_exit.py | A:compare,batches,drawdown_legs,plot,manifest | S:任一席位未平仓时整批损益留空，峰谷回撤与2022年1月月度损益各按自身期初权益分解。
-r43_review.py[AA5T]: F:复核冻结的R37、两轮单项及组合策略在不同时点、资金与交易摩擦下的复投和预算对照 | R:code:scripts/attack_husky/r42_develop.py,code:scripts/attack_husky/r42_repair.py,code:scripts/attack_husky/r43_value.py | A:chosen,review | S:组合先定第五席再调仓，固定预算归因使用一亿元备用金并逐日验证其足以覆盖R37的参考预算。
 r43_value.py[KA5S]: F:滚动训练第五席净收益、负收益幅度和资金使用率模型，比较原票、五只替补和留现金规则 | R:code:scripts/attack_husky/r37_margin.py,code:scripts/attack_husky/r38_clock.py,code:scripts/attack_husky/r35_seat.py | A:features,sample,train,predict,select,variants | S:仅用预测年开始前结束的同钟标签，未成交保留，否决只复核R37已选替补，退回原股后不另找替补。
-r44_develop.py[AA5S]: F:按行情时点回放两组候选并按综合得分锁定快卖与否决规则 | R:code:scripts/attack_husky/r42_develop.py,code:scripts/attack_husky/r44_exit.py,code:scripts/attack_husky/r45_budget.py,code:scripts/attack_husky/r23_batch.py | A:load,run,develop,lock | S:逐日比对R42归档和实际可用预算，选择时排除无变化项及旧组合，57秒情景权重占一半
 r44_exit.py[KA5T]: F:按竞价尾部风险分配资金并根据次日低开修复状态加速卖出 | R:code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r44_models.py | A:forecasts,size,fast,advance,adjustment | S:次日前五根收盘生成信号，第七根才开始释放，目标受前一分钟封板和佣金合批约束，后续持有日沿用原目标
 r44_models.py[KA5S]: F:为每种行情时点的十只候选逐年训练隔夜下跌概率和盘中等待溢价模型 | R:code:scripts/attack_husky/r37_capacity.py,code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r43_value.py | A:morning,dataset,train | S:按标签结束日隔离训练年度，最多回看五年，次日前五分钟特征仅用于等待溢价预测
-r45_audit.py[TA5S]: F:独立重建快卖触发条件与各情景第五席预算及否决记录 | R:code:scripts/attack_husky/r45_review.py,code:scripts/attack_husky/r45_budget.py,code:scripts/attack_husky/r42_repair.py | A:first_minutes,opening_budget,checks | S:审计绑定本次选定的修复失败与25基点规则，使用对应组合前收现金和半净值复算两套报价预算
 r45_budget.py[KA5S]: F:用多档预算下的收益预测复核替补提议并追踪分段账户资金 | R:code:scripts/attack_husky/r43_value.py,code:scripts/attack_husky/r44_exit.py,code:scripts/attack_husky_execution.py | A:values,policies,veto,combine,trace,route | S:两张清单各按自己的第五席权重插值，预算越界取端点，否决后恢复原五票及其权重
-r45_report.py[AA5S]: F:生成六情景配对检验、逐席收益归因、净值回撤图与校验清单 | R:code:scripts/attack_husky/r45_audit.py,code:scripts/attack_husky/r45_review.py,code:scripts/attack_husky/r17_exit.py | A:summary,tickets,controlled,chart,manifest | S:固定预算下逐笔核对快卖买入数量与费用，零成交收益填零，未平仓保留缺失值
-r45_review.py[AA5T]: F:执行锁定的单项和组合并用R42每日预算建立固定资金对照 | R:code:scripts/attack_husky/r44_develop.py,code:scripts/attack_husky/r45_budget.py,code:scripts/attack_husky/r44_exit.py | A:choice,fixed,review | S:固定对照使用一亿元模拟备用金并检查每日余额，正式复投情景各自按前收资金选择第五席
 
 ===/<repository>/deploy/systemd/market-data/===
 market-data-minute-archive.service[OW5T]: F:定义盘后 1m 批量下载、qmt-parser 本地解析校验与 Parquet 落盘的用户级 systemd 服务 | R:code:scripts/sync_minute_archive.py | A:Unit,Service | S:使用 uv run --no-sync python 运行并显式设置 BIGQMT_LOCAL_CACHE_ENABLED=0 跳过冗余客户端拉取缓存，超时 90min，失败后间隔 5 分钟自动重试。
@@ -1031,25 +703,6 @@ decision.json[TA4T]: F:示范模拟账本只读导出时的单日决策输入 | 
 production.json[TA4T]: F:提供小市值正式侧影子推演的合成交易日记录 | R:code:docs/trading/examples/d17/stable.json,code:src/trading/comparison.py | A:role,source,budget,orders,nav | S:使用五十万元假设预算演示保护扣减和部分成交，不赋予正式交易权限。
 stable.json[TA4T]: F:提供小市值稳定模拟的同版本对照日文件 | R:code:docs/trading/examples/d17/production.json,code:src/trading/comparison.py | A:release,model_sha256,parameters_sha256,data_cutoff,orders,nav | S:百万预算为合成输入，配对允许双方预算不同。
 
-===/<repository>/.agents/skills/miniqmt-to-bigqmt/===
-LICENSE[SG3T]: F:声明转换资料的 MIT 许可、署名和免责条款 | R:- | A:MIT License,Copyright | S:再分发须保留版权和许可声明。
-QMT内置Python策略手册.md[SI5L]: F:汇编内置 Python 策略生命周期、行情接口、委托函数和回调示例 | R:- | A:init,after_init,handlebar,passorder,run_time | S:手册要求脚本使用 GBK。行情事件跟随主图周期触发。
-README.md[SG4T]: F:说明外部策略迁入 QMT 内置环境的适用范围、工具和使用顺序 | R:code:.agents/skills/miniqmt-to-bigqmt/SKILL.md | A:文件结构,快速上手,适用范围,License | S:分析报告给出模板建议，转换仍需改写代码。
-SKILL.md[SI5S]: F:组织外部 xtquant 策略转为内置 ContextInfo 脚本的评估、重构和验收流程 | R:code:.agents/skills/miniqmt-to-bigqmt/api_mapping.md,code:.agents/skills/miniqmt-to-bigqmt/constraints.md,code:.agents/skills/miniqmt-to-bigqmt/scripts/analyze_strategy.py,code:.agents/skills/miniqmt-to-bigqmt/scripts/check_converted.py | A:两套体系的本质差异,转换工作流,参考文件 | S:先判定可行性，区分定时轮询与行情驱动。最终脚本需要校验并转为 GBK。
-api_mapping.md[SI5S]: F:对照外部交易接口和内置行情、下单、账户查询、回调及调度接口 | R:code:.agents/skills/miniqmt-to-bigqmt/constraints.md | A:连接与生命周期,下单与撤单,查询,回调,行情,调度 | S:无直接对应项时需重新设计处理流程。
-constraints.md[SI5S]: F:列出内置环境、架构和业务差异，给出无法直接迁移时的文件桥方案 | R:code:.agents/skills/miniqmt-to-bigqmt/api_mapping.md | A:硬性环境限制,架构性差异,业务行为差异,完全不可转换,部署细节 | S:文件桥保留外部策略主体，由轻量脚本读写共享目录。
-examples.md[SI4M]: F:用定时策略示例演示生命周期、定时循环、委托追踪与持仓查询改写 | R:code:.agents/skills/miniqmt-to-bigqmt/api_mapping.md,code:.agents/skills/miniqmt-to-bigqmt/templates/template_timer.py | A:init,main_loop,cancel_stale_buys,get_positions | S:示例片段需按业务逻辑补齐。
-faq.md[SI4T]: F:解释内置端数据、频率、异步下单、回测、依赖和客户端运行条件 | R:code:.agents/skills/miniqmt-to-bigqmt/constraints.md | A:Q1,Q2,Q3,Q4,Q6,Q7 | S:-
-
-===/<repository>/.agents/skills/miniqmt-to-bigqmt/scripts/===
-analyze_strategy.py[XI5M]: F:分析外部策略源码的接口、依赖及 Python 3.6 兼容性并推荐模板 | R:code:.agents/skills/miniqmt-to-bigqmt/api_mapping.md,code:.agents/skills/miniqmt-to-bigqmt/constraints.md | A:read_source,main,check_py36 | S:静态分析结果不能证明终端运行成功。
-check_converted.py[XQ5M]: F:检查转换后脚本的语法、编码与内置框架合规性 | R:code:.agents/skills/miniqmt-to-bigqmt/constraints.md | A:read_source,main,report | S:存在错误返回 1，只有警告仍可通过。
-to_gbk.py[XG4T]: F:将源脚本解码、逐行检查、编译并写出 GBK 文件后回读核验 | R:- | A:main | S:优先解码 UTF-8，剥离字节序标记，无法编码则拒绝写入。
-
-===/<repository>/.agents/skills/miniqmt-to-bigqmt/templates/===
-template_bar.py[SI4T]: F:提供主图行情或多标的订阅回调驱动的内置策略模板 | R:code:.agents/skills/miniqmt-to-bigqmt/scripts/to_gbk.py | A:G,init,make_on_quote,handlebar,stop | S:模板按 UTF-8 存放，使用前须转换编码。
-template_timer.py[SI5M]: F:提供内置定时轮询、委托撤销、回报同步与当日状态恢复模板 | R:code:.agents/skills/miniqmt-to-bigqmt/scripts/to_gbk.py | A:init,main_loop,place_order,sync_orders,_save_state,_load_state | S:定时器不适用于回测。模板是 UTF-8，交付前另转 GBK。
-
 ===/<repository>/docs/strategies/attack_husky/exports/qmt_husky/2026-12-17/===
 messages.json[PA4L]: F:保存12月17日交易线索关联消息、发言时点和日内引用关系 | R:- | A:metadata,messages,day_index,reply_to_day_index | S:日内编号从零起，不能直接套用跨日导出的消息编号。
 report.html[SA4T]: F:整理12月17日四只股票时间线及分时截图和聊天证据 | R:code:docs/strategies/attack_husky/exports/qmt_husky/2026-12-17/messages.json | A:四只股票的时间线,群内对话 | S:该版买入记录只辨出月份，不能确认买入日。
@@ -1057,14 +710,6 @@ report.html[SA4T]: F:整理12月17日四只股票时间线及分时截图和聊�
 ===/<repository>/docs/strategies/attack_husky/exports/qmt_husky/2026-12-17_28/===
 messages.json[PA5L]: F:按主题保存12月17日至28日竞价与交易发言、引文、读图备注及图片对应关系 | R:- | A:metadata,topics,messages,quote_id,user_ocr | S:全期5396条中选录535条，G编号为该期群内时序，截图估价未经交割单证实。
 samples.csv[PA4T]: F:列出十条证券发图时间、买卖方向证据、参考价格与原消息编号 | R:code:docs/strategies/attack_husky/exports/qmt_husky/2026-12-17_28/messages.json | A:证券代码,发图时间,消息编号,交割确认价 | S:证券代码需要保留前导零，发图日期可能晚于买入日期。
-
-===/<repository>/docs/strategies/attack_husky/exports/qmt_husky/===
-dialogues.html[SA4T]: F:提供群聊问答与隔日反抽复现线索的筛选、展开和定位视图 | R:code:docs/strategies/attack_husky/exports/qmt_husky/dialogues.json | A:filter,expand,clearAll,go | S:-
-dialogues.json[PA4L]: F:归档33组隔日反抽对话的解释、主题和原文引用链 | R:- | A:metadata,method,cases,interpretation,quote_ref | S:选取的290条独立消息可在多组问答中重复出现。
-messages.json[SM2L]: F:归档 QMT Husky 2026年9月14日至12月16日的1952条消息，含文本、链接或文件、表情及图片 | R:- | A:no,local_id,time,type,content,reply_to | S:同秒可有多条消息，回复仅保留对象名称和引文，缺少原消息编号
-readme.md[SA4M]: F:从早期群聊提炼隔日反抽的三个候选池假设、竞价排序与退出实验 | R:code:docs/strategies/attack_husky/exports/qmt_husky/report.html | A:- | S:池定义与阈值待检验，09:25最终量价不能用于09:24:57选股
-report.html[SA4L]: F:展示隔日反抽研究报告和1952条发言，支持全文搜索、引用过滤与编号跳转 | R:code:docs/strategies/attack_husky/exports/qmt_husky/strategy.md | A:filterRows,jump | S:定位到隐藏发言时会清空搜索词并取消引用过滤
-strategy.md[SA4T]: F:按发言编号梳理盘前建池、竞价筛选和隔日卖出证据，设计单池分组对照及成本压力实验 | R:code:docs/strategies/attack_husky/exports/qmt_husky/report.html | A:- | S:账户表现与个股叙述未经交割单核验，个人版与机构版行情条件不同
 
 ===/<repository>/deploy/systemd/attack-husky-m2/===
 attack-husky-m2-auction.service[OW6T]: F:按 milestone-2 变体执行 QMT 模拟盘竞价采集及买入 | R:code:scripts/attack_husky_daily.py | A:ExecStart,TimeoutStartSec | S:显式允许模拟委托，初始一百万元，账户及策略目录由版本入口绑定。
@@ -1080,14 +725,14 @@ attack-husky-m2-sell.timer[OW5T]: F:在上海时间工作日九时三十分三�
 
 ===/<repository>/docs/trading/examples/===
 acer-20261230.json[SO6T]: F:留存 Acer 版本核验、连续两日合成计划对照与中断续传结果 | R:code:docs/trading/arch_01.md,code:deploy/trading/windows/node_sync.py | A:deployment,synthetic_only,replication | S:两日均为隔离合成日期，次日使用首日新增数据。传输故障注入发生在事件提交与日包拉取之间。
-acer-auction-20261231.json[SO5T]: F:留存 Acer 年末竞价任务登记、盘后订阅短测和迟到行情模拟结果 | R:code:docs/trading/windows_autonomous.md,code:deploy/trading/windows/auction_probe.py,code:deploy/trading/windows/install_auction.ps1 | A:windows_tasks,linux_readback,live_after_hours_smoke,synthetic_late_arrivals_on_acer,synthetic_full_window_on_acer,live_auction_result | S:短测采集到的有效竞价行为零，实际窗口结果为空，合成负载不能证明生产完整性。
+acer-auction-20261231.json[SO5M]: F:留存 Acer 年末竞价任务登记、盘后短测、合成压测与 2026-12-31 实时竞价脱敏实测结论 | R:code:docs/trading/windows_autonomous.md,code:deploy/trading/windows/auction_probe.py,code:deploy/trading/windows/install_auction.ps1 | A:windows_tasks,linux_readback,live_auction_result,live_after_hours_smoke,synthetic_late_arrivals_on_acer,synthetic_full_window_on_acer | S:保留原盘后短测与合成记录；实测客户端环无丢帧但双截面覆盖 83.54% 未达 90%、57 秒延后修正 3477 只且缺生产端计数，不认证、不发布滚动分区。
 acer-data-20261230.json[TQ6T]: F:记录 Acer 初始历史分区、两日日频增量对照和双截面竞价回放 | R:code:docs/trading/arch_01.md,code:deploy/trading/windows/daily_source.py,code:deploy/trading/windows/seed_rolling.py | A:release,seed,daily,auction_replay | S:重建摘要按 Parquet 分区比较。竞价输入来自历史 CSV，实时 SHM 完整性未获验证。
 
 ===/<repository>/deploy/trading/windows/===
 annual_models.py[OV7L]: F:导出、接收并复核 Acer M1 年度模型 | R:code:deploy/trading/windows/build_inputs.py,code:deploy/trading/windows/node_inputs.py,code:deploy/trading/windows/preparation.py | A:export_models,receive,verified,ModelConflict | S:核验年度批准、交易日区间与全部 17 个模型摘要。有效期不含年末最后一日，预览包和同年异内容均拒绝。
 auction_cache.py[AD7S]: F:在隔离子进程按前一日证券集合采集竞价双截面并保存覆盖结果 | R:code:deploy/trading/windows/rolling.py,code:deploy/trading/windows/node_session.py,code:src/utils/auction_whole_quote.py | A:cache_worker,_matched_counts,_required_coverage,_assert_not_complete_partition | S:只有上游完整性已证实且两个截点同时有效达到 90% 和至少 3000 只才可滚动。缺证据只留诊断，已完整分区禁止覆盖。
-auction_probe.py[EO7M]: F:在 Acer 登录会话独立诊断年末全市场竞价推送、到达时差和截面差异 | R:code:deploy/trading/windows/local_quotes.py,code:deploy/trading/windows/shm_evidence.py,code:src/utils/auction_whole_quote.py,code:deploy/trading/windows/rolling.py,code:src/utils/attack_husky_live.py | A:run,check_session,capture,Recorder,coverage,sample | S:固定 2026-12-31，早先短测独立存放。停采或常规采集标记阻断。时间异常仍留诊断，区分实时截点和补到数据，缺生产计数不认证、不发布滚动输入。
-autonomous.py[AW8L]: F:在 Acer 调度 M1 影子、只读核账、多源校时检查、日频复验与备份 | R:code:deploy/trading/windows/node_inputs.py,code:deploy/trading/windows/node_session.py,code:deploy/trading/windows/shm_local.py,code:deploy/trading/windows/preparation.py,code:deploy/trading/windows/node_sync.py,code:deploy/trading/windows/daily_source.py | A:Manager,tick,compute,reconcile,valid_time_status,main | S:仅接受指定时间源、最近 12 小时同步成功和绝对相位偏差不超过 0.5 秒。先登记批次，重启后不重算。日频配置与复验共用维护锁。STOP 和未核委托标记跨日保留，影子计划禁止派发。
+auction_probe.py[EO7M]: F:在 Acer 登录会话独立诊断年末全市场竞价推送、分市场覆盖、到达时差和截面差异 | R:code:deploy/trading/windows/local_quotes.py,code:deploy/trading/windows/shm_evidence.py,code:src/utils/auction_whole_quote.py,code:deploy/trading/windows/rolling.py,code:src/utils/attack_husky_live.py | A:run,check_session,capture,Recorder,coverage,sample | S:固定 2026-12-31，早先短测独立存放。停采或常规采集标记阻断。覆盖统计拆解沪深京、跨 09:20 沿用及 +1s/+2s 延后修正，不改 90% 门槛；缺生产计数不认证、不发布滚动输入。
+autonomous.py[AW8L]: F:在 Acer 调度 M1 影子、只读核账、多源校时检查、日频复验与备份 | R:code:deploy/trading/windows/node_inputs.py,code:deploy/trading/windows/node_session.py,code:deploy/trading/windows/shm_local.py,code:deploy/trading/windows/preparation.py,code:deploy/trading/windows/node_sync.py,code:deploy/trading/windows/daily_source.py | A:Manager,save,tick,compute,reconcile,main | S:仅接受指定时间源、最近 12 小时同步成功和绝对相位偏差不超 0.5 秒。save 对 Windows 并发读 PermissionError 有界重试。先登记批次，重启不重算；STOP 和复核标记跨日保留，影子禁发。
 build_inputs.py[OV7M]: F:从 Linux 已发布的盘前文件打包当日候选、模型或目标权重 | R:code:src/utils/attack_husky_live.py,code:scripts/attack_husky_rollover.py,code:scripts/attack_husky_milestone_2.py,code:src/utils/small_cap_live.py | A:build_inputs,_resolve_m1_models,_resolve_m2_models,_load_verified_premarket,_build_small_cap_payload | S:日历年末停开，次年要求非预览核准模型。拒绝错日触板表与旧目标回退。
 daily_source.py[ID7S]: F:为 Acer 构建单源 HTTPS 日频客户端并校验两日增量与本机加密配置 | R:code:src/datahub/providers/tushare.py,code:src/utils/datahub_client.py,code:deploy/trading/windows/rolling.py,code:deploy/trading/windows/preparation.py | A:configured,client,open_daily,verify,check,_user_protect | S:仅在隔离重取与滚动基准逐列相符、复验跳过已收分区后才发布用户级 DPAPI 文件。直接在私有目录暂存以继承登录任务权限，已有配置拒绝覆盖。
 install_auction.ps1[OW6T]: F:注册 Acer 年末盘前时钟复查、限时只读竞价和按需连通短测任务 | R:code:deploy/trading/windows/auction_probe.py,code:deploy/trading/windows/install_node.ps1,code:docs/trading/windows_autonomous.md | A:Mode,InWindow,Healthy,Register-ScheduledTask | S:系统权限仅运行内联校时命令，09:06 前才允许发起校时。采集复用节点交互用户，以普通权限运行固定版本，补启动忽略并发实例。
@@ -1095,7 +740,7 @@ install_control.py[OV5T]: F:安装 Linux 用户级节点命令与心跳、历史
 install_node.ps1[OV7M]: F:核验 Acer 机器与程序包并安装或回退 Windows 自治任务 | R:code:deploy/trading/windows/autonomous.py,code:docs/trading/windows_autonomous.md | A:Set-PrivateAcl,Test-SameLocalUser,Test-NoReparsePointsUnder,Assert-NotReparsePoint | S:只允许 Acer。任务运行时拒绝升级，登记交互式普通权限登录任务后需单独启动，保留本机账本与停发标记。
 local_quotes.py[IN7L]: F:从本机共享内存获取全推行情与同日最新价格，监测游标间断 | R:code:deploy/trading/windows/shm_local.py,code:deploy/trading/windows/node_session.py,code:deploy/trading/windows/shm_evidence.py | A:stream,prices,_QuoteStream,poll,_heartbeat,_ring_header | S:跳过历史，按独立订阅标识续期和释放。游标失去代次判异常，估算解码跳帧前先扣环覆盖数。生产计数缺失时不认证完整性。
 node_control.cmd[EO5T]: F:为 Acer 操作人提供本地状态、持久停发与登录任务启停菜单 | R:code:deploy/trading/windows/autonomous.py | A:status,stop,shutdown,start | S:停止影子与退出程序是独立操作，启动保留既有停发标记。
-node_control.py[EO7M]: F:从 Linux 读取 Acer 心跳、历史和竞价摘要，发布输入与请求本机操作 | R:code:deploy/trading/windows/node_inputs.py,code:deploy/trading/windows/node_sync.py,code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/auction_probe.py | A:action,auction_report,sync,publish,build_archive,main | S:只接收固定日期及来源的脱敏竞价指标，完成后保存。历史补传先核验心跳。切到本地输入后停止发布日包。历史初始化默认只读缓存，显式 refresh-last 才拉取已收盘的末日日频。
+node_control.py[EO7L]: F:从 Linux 读取 Acer 心跳、历史和竞价摘要，发布输入与请求本机操作 | R:code:deploy/trading/windows/node_inputs.py,code:deploy/trading/windows/node_sync.py,code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/auction_probe.py | A:action,auction_report,sync,publish,build_archive,main | S:竞价回读仅接收固定日源脱敏标量、环头与分市场诊断并有限重试，完成后落盘。publish 遇离线或过期心跳直接报错退出。切到本地输入后停发日包；refresh-last 仅拉取已收盘末日日频。
 node_inputs.py[IV7S]: F:约束主机与策略、交易日和盘前包来源并校验文件完整性 | R:code:deploy/trading/windows/sessions.json,code:deploy/trading/windows/build_inputs.py,code:deploy/trading/windows/preparation.py | A:ALLOWED,PREVIOUS,eligible,source,verify,install | S:仅 Acer 可安装 M1，绑定信号日、程序摘要和单一输入来源。同一批次拒绝不同内容，年末停止新增。
 node_session.py[AW7S]: F:协调本机竞价订阅、影子打分和全市场缓存子进程，核查虚拟买入计划 | R:code:deploy/trading/windows/local_quotes.py,code:deploy/trading/windows/shadow_worker.py,code:deploy/trading/windows/auction_cache.py | A:Channel,check_orders,auction | S:通道积压、行情断流、截止时间和停发均中止计算。缓存落盘在决策窗口后，试算资金独立于账户且逐笔禁发。
 node_sync.py[MR8L]: F:在 Acer 导出脱敏风险变更与日终统计，在 Linux 按序补传和持久化接收进度 | R:code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/node_control.py,code:src/frames/trading_monitor.py | A:emit,_daily_stats,_sync_outbox,pull,_verify_package,_progress_state | S:备份完成后才生成不可变日包，先提交包再更新清单。逐包事务检查主机、摘要及连续序号，断线从已确认位置恢复，同号异内容阻断。
@@ -1109,4 +754,95 @@ sessions.json[FC6M]: F:冻结 Windows 节点使用的沪市交易日序列 | R:c
 shadow_worker.py[AB7M]: F:在离线隔离子进程中预热模型、采集竞价特征并返回逐笔虚拟影子意图 | R:code:src/utils/auction_whole_quote.py,code:src/utils/attack_husky_live.py,code:scripts/attack_husky_milestone_2.py | A:ShadowAuction,worker,early,freeze,_configure_offline | S:内联离线审计钩子阻断网络并清除外部凭据环境，使用 100 万元虚拟资金且仅接受 JSON 消息。候选、模型、行情缺失或复核失败时不返回成功计划。
 shm_evidence.py[IO6S]: F:非阻塞读取共享内存环头与消费游标并计算积压、已淘汰帧等整型指标 | R:code:deploy/trading/windows/local_quotes.py,code:deploy/trading/windows/auction_probe.py | A:checkpoint,_header,_read_raw,_KEYS | S:锁忙、头不可用和换代需按标记识别。客户端不能从本地初始计数推断发布端丢帧，只有发布端实例提供生产计数。
 shm_local.py[II8L]: F:校验节点主机与账户绑定，经本机共享内存读取账户及报价订阅状态 | R:code:deploy/trading/windows/local_quotes.py,code:deploy/trading/windows/autonomous.py,code:deploy/trading/windows/auction_probe.py | A:bind,snapshot,_call,_compose,_status_unknown,_verify_live_binding | S:Acer 另核既有正式绑定，要求禁委托和禁撮合。仅允许只读与行情操作，逐项校验应答身份，未知状态保留复核。
+
+===/<repository>/docs/archive/strategies/attack_husky/===
+ROUND12_PLAN.md[SA4T]: F:登记竞价路径、深低开替换和隔夜防守的实验与接受门槛（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND8_RESULTS.md | A:- | S:替补须改善收益回撤比且日收益差的配对统计量大于二。
+ROUND12_RESULTS.md[SA5S]: F:汇总第十二至十六轮回测、披露买入影响和回撤归因，记录复跑命令（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND12_PLAN.md,code:docs/archive/strategies/attack_husky/ROUND16_PLAN.md,code:scripts/attack_husky/r16_path_review.py | A:依据和复现边界,执行敏感性 | S:两个阶段均选回原前五。披露交易还原使用事后信息，仅用于影响审计。
+ROUND16_PLAN.md[SA4T]: F:追加登记高隔夜风险订单限价与持股数量的九组比较（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND12_PLAN.md | A:- | S:此前开发评分已查看，追加组只将开发第一名送全段复核。
+ROUND17_PLAN.md[SA4T]: F:登记第十七至二十一轮次日卖出模型、深低开独立模型与融合压力实验及验收门槛（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND12_RESULTS.md | A:- | S:全段历史均已查看，独立样本外仍缺新交易日；披露案例不参与调参。
+ROUND17_RESULTS.md[SA5S]: F:汇总第十七至二十一轮卖出模型、深低开甜区融合、十一情景压力审计及五条风险披露（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND17_PLAN.md,code:scripts/attack_husky/r22_audit.py | A:依据与复现边界,融合对照 | S:仅纯卖出升级 K5_ml_exit 在四套压力情景下配对检验全部显著，全部新方案在独立 2026 年跑输上轮基准。
+ROUND1_PLAN.md[SA4T]: F:登记首轮隔日反抽假设、时间切分、搜索上限和冻结版本（历史归档） | R:code:scripts/attack_husky/r01_research.py,code:docs/strategies/attack_husky/readme-1.md | A:- | S:2025 年验证后锁定 union_daily，留出期其他版本只作对照。
+ROUND1_RESULT.md[SA4T]: F:记录竞价反抽策略首轮真实行情复现的分年比较、成交审计、缺失修复和复跑命令（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND1_PLAN.md,code:scripts/attack_husky/r01_research.py | A:各轮结果,事后候选的逐年复核,复跑 | S:union_fast 为检验后关注的对照，独立检验仅对应预选的 union_daily。
+ROUND22_PLAN.md[SA4T]: F:登记第 22 轮六个冻结方案的执行假设、压力情景与验收要求（历史归档） | R:code:scripts/attack_husky/r22_audit.py | A:- | S:历史已见，禁止本轮再次搜索参数。
+ROUND22_RESULTS.md[SA5T]: F:记录第 22 轮重训与 74 组回放、实时报价修复和复现流程（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND22_PLAN.md,code:scripts/attack_husky/r22_audit.py | A:同口径结果,压力测试,复现 | S:单独起步的近期收益和跨年连续复投资金规模不同，成交和延迟仍需柜台验证。
+ROUND23_IMPROVE.md[SA5M]: F:说明 R23 从 V1 到 V3 的工程改动与验收方案，以收盘涨停概率重配分仓并收紧主池后三名限价（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND23_RESULTS.md,code:docs/archive/strategies/attack_husky/ROUND23_IMPROVE_RESULT.md | A:涨停概率模型,等权概率倾斜,后三名1.0%限价,逐行验收脚本 | S:收益对应 09:24:57 竞价成交假设，不适用于 09:30 开盘模式；限价分支须按原主池 slot 而非最终 position 判定，缺分或越界报错停单。
+ROUND23_IMPROVE_RESULT.md[SA5S]: F:归档 ROUND23_IMPROVE 在 milestone-1 基线上的 6 组配对消融、倾斜稳健性、压力测试与 2027 影子双轨接入说明 | R:code:docs/archive/strategies/attack_husky/ROUND23_IMPROVE.md,code:docs/strategies/attack_husky/milestone-1.md,code:scripts/attack_husky_shadow.py | A:涨停模型OOS评估,6组消融,倾斜系数扫描,全套压力测试,2027影子接入 | S:V3_tail50 在提前 3 秒与合并压力下劣于基线不采纳；V2_vol50 相对 V1_base 均占优但自举跨零，以 2027 固定同源影子双轨积累 60 个连续有效配对日。
+ROUND23_PLAN.md[SA4T]: F:登记第 23 至 25 轮分片、隔夜配置和风险预算的实验方案（历史归档） | R:code:scripts/attack_husky/r23_batch.py | A:- | S:仅用 2022 至 2025 年评分，历史均已见，完整回放不可充当新增样本。
+ROUND23_RESULTS.md[SA5T]: F:汇总卖出分片固定股数归因、隔夜损益、回撤与压力结果及复现命令（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND23_PLAN.md,code:scripts/attack_husky/r23_batch_report.py | A:结果与选择,验收与复跑 | S:跨年复投与近期重置收益口径不同，隔夜倾斜是对照，开发选择以 choice.json 为准。
+ROUND26_PLAN.md[SA4T]: F:登记动态分片、隔夜跳空与深低开修复的阶段搜索和复核条件（历史归档） | R:code:scripts/attack_husky/r26_dynamic.py,code:scripts/attack_husky/r26_intraday.py | A:- | S:开发期为 2022 至 2025 年，逐段锁定，权重调整须首夜损失不增加。
+ROUND26_RESULTS.md[SA4S]: F:记录动态卖出、逐夜损耗和替补配对的开发选择、压力复核和复跑入口（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND26_PLAN.md,code:scripts/attack_husky/r26_dynamic_report.py | A:数据与选择,动态卖出分片,复跑与归档 | S:全段已在历轮使用，严格修复为对照，选中方案为提前卖出。
+ROUND29_PLAN.md[SA5T]: F:预登记触板回落、量价修复及分板学习的六个排序对照和三个竞价冻结时点（历史归档） | R:code:docs/strategies/attack_husky/readme-3.md | A:G0,R29,R30,R31 | S:开发期只锁定一名挑战者，未超过基准也仅作反证复核。
+ROUND29_RESULTS.md[SA5T]: F:记录排序实验、提前冻结压力复核及披露个股的成交可行性（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND29_PLAN.md,code:scripts/attack_husky/r30_review.py | A:开发结果,冻结复核,披露样本与下轮方向 | S:48秒只覆盖2026年前十一月，未测行情到达延迟，未替换模拟策略。
+ROUND2_PLAN.md[SA4T]: F:登记竞价量消融、模型筛选、成交压力及双快照追加实验（历史归档） | R:code:docs/strategies/attack_husky/readme-2.md | A:- | S:2026 年前十一月已用于探索，十二月前十二个交易日单列。
+ROUND2_RESULTS.md[SA5S]: F:汇总群聊反查、连续复投、独立留出、尾部回放及复跑口径（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND2_PLAN.md,code:docs/strategies/attack_husky/readme-1.md,code:scripts/attack_husky/r03_volume_review.py | A:对照与筛选,成交与风险审计,本机复跑 | S:筛选用逐年重置资金，连续复投允许旧仓跨年，两个口径收益不同。
+ROUND32_PLAN.md[SA4T]: F:登记 R32 动态限价与 R33 触板回落扩池的实验方案、模型规格与 G1 至 G4 验收门槛（历史归档） | R:code:docs/strategies/attack_husky/readme-3.md,code:docs/archive/strategies/attack_husky/ROUND29_RESULTS.md | A:R32动态限价,R33新触板回落池,边界与验收 | S:仅离线研究不替换模拟盘；开发期固定 2022 至 2025，历史已反复使用，仅 57 秒训练模型。
+ROUND32_RESULTS.md[SA5T]: F:汇总深低开限价及独立触板扩池开发、复核与压力结果，记录固定预算归因和复现方式（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND32_PLAN.md,code:scripts/attack_husky/r33_report.py | A:R32 的成交增量来自哪里,R33 扩池的取舍,复现与验收 | S:全段与近期重置资金的收益口径不同，扩池开发年化不能代表全段。
+ROUND34_PLAN.md[SA5T]: F:登记分市场竞价时点、报价与第五席替换的训练和验收规则（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND32_RESULTS.md | A:- | S:先按同步与混合时点评分锁定报价，再用开发期同步时点锁定换票方案
+ROUND34_RESULTS.md[SA5S]: F:记录竞价末包延迟、历史覆盖门槛与固定预算替换的复投结果和复现步骤（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND34_PLAN.md,code:scripts/attack_husky/r35_report.py | A:- | S:近期重置只报区间收益，固定预算归因独立于复投资金曲线
+ROUND36_PLAN.md[SA5T]: F:登记竞价深低开末段跳价预测与多档资金替换第五席的筛选、训练和验收方案（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND34_RESULTS.md | A:- | S:报价组按两时钟均分锁定挑战者，换票组单独按同步57秒开发评分锁定
+ROUND36_RESULTS.md[SA5S]: F:记录深低开调价与容量换票的跨时钟回放、逐笔反事实、抽样和复跑步骤（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND36_PLAN.md,code:scripts/attack_husky/r37_report.py | A:- | S:独立重置展示区间收益，固定原预算的换票损益须与连续复投结果分开
+ROUND38_PLAN.md[SA5T]: F:登记三种竞价时点换票训练与深池报价滚动校准的候选和验收标准（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND36_RESULTS.md | A:- | S:先冻结第五席，再只调节深低开报价，综合评分对同步57秒赋一半权重
+ROUND38_RESULTS.md[SA5S]: F:记录多时点换票和滚动校准对复投、延迟压力和披露个股的影响（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND38_PLAN.md,code:scripts/attack_husky/r39_report.py | A:- | S:固定预算归因与独立复投资金差分开核算，假设入选的申报价不代表产生委托
+ROUND40_PLAN.md[SA5T]: F:登记哈士奇弱市仓位与竞价时点切换的候选、三时点评分和六情景验收规则（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND38_RESULTS.md | A:- | S:先锁仓位再选整组路由，历史全段已参与研究，升级仍要求未见数据及实测到达。
+ROUND40_RESULTS.md[SA5T]: F:归档R40与R41成交复核、分年压力表现及按前版预算拆分的减仓换股损益（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND40_PLAN.md,code:scripts/attack_husky/r41_report.py | A:- | S:弱市降仓损失超过避损，两版均未通过全段收益和回撤门槛。近期独立重置与跨年复投使用不同本金。
+ROUND42_PLAN.md[SA5T]: F:登记哈士奇个股修复保护和第五席机会成本的两轮实验与验收条件（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND40_RESULTS.md | A:- | S:两轮独立对照R37，先用三时点开发评分锁定，再检验组合，历史已参与过多轮研究。
+ROUND42_RESULTS.md[SA5S]: F:记录R42和R43的开发选择、六情景复投、逐批归因、回撤分解及研究决策（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND42_PLAN.md,code:scripts/attack_husky/r43_report.py | A:- | S:组合年化99.72%且回撤幅度23.85%，近期第五席否决漏掉盈利，未通过升级门槛。
+ROUND44_PLAN.md[SA5T]: F:登记以R42为基准的次日快卖和第五席预算实验（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND42_RESULTS.md | A:- | S:三时点分别复投选参，锁定后只检验两个单项及其组合，近期重置使用区间收益
+ROUND44_RESULTS.md[SA5S]: F:汇总快卖和替补否决的六情景回测、固定资金归因与复现步骤（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND44_PLAN.md,code:scripts/attack_husky/r45_report.py | A:- | S:同步57秒组合年化101.87%，回撤幅度21.70%，历史反复选参且日差区间跨零，未通过G3
+ROUND4_PLAN.md[SA4T]: F:登记深低开筛选、固定回款配对、连续资金验证及十点模型追加实验（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND2_RESULTS.md | A:- | S:全部区间已查看，追加实验沿用已冻结的买入规则。
+ROUND4_RESULTS.md[SA5S]: F:记录深低开修复与次日卖出的四轮实证、压力结果和复跑方法（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND4_PLAN.md,code:scripts/attack_husky/r07_repair_review.py | A:证据与范围,风险和复核,复跑 | S:固定订单的次日净回款不计余股，资金复投保留延期持仓。
+ROUND8_PLAN.md[SA4T]: F:登记竞价漂移、隔夜留存、预算分配与限价实验的时段和选优约束（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND4_RESULTS.md | A:- | S:第十一轮在查看全段后追加，审计后停止选参。
+ROUND8_RESULTS.md[SA5S]: F:记录开盘价预测、隔夜收益与资金分配实验，给出群聊买入复核和复跑命令（历史归档） | R:code:docs/archive/strategies/attack_husky/ROUND8_PLAN.md,code:scripts/attack_husky/r11_retention_review.py | A:研究边界与样本,稳健性与执行审计 | S:前三年化超过百分之百仅发生在开发段，前五主候选排除了全部五次已披露买入。
+
+===/<repository>/docs/archive/strategies/intraday_factors/===
+execution_20261116.md[SO4T]: F:记录46因子公共持仓的历史回放、单期模拟、只读核验和重现限制（历史归档） | R:code:examples/intraday_execution.py,code:docs/trading/README.md | A:历史模拟结果,单期模拟,验证,重现 | S:整手回放与连续份额研究口径不同，历史目标已过期且验证产物未入库；只读检查未验证真实下单和撤单。
+
+===/<repository>/docs/archive/strategies/small_cap/===
+V2_BACKUP.md[SB3T]: F:保存已弃用的 V2 小市值实现与原 V3 规格的 7 项差异对照（历史归档） | R:code:docs/strategies/small_cap/V3_README.md | A:账户结构,市值口径,硬性过滤,选股打分,仓位节奏,五道风控与回测能力 | S:仅历史对照，现行口径以 V3_README.md 为准。
+
+===/<repository>/examples/intraday_factors/===
+.gitignore[FV2T]: F:排除已过期的46因子refresh_20261124归档与旧版竞价coverage.parquet快照 | R:code:docs/strategies/intraday_factors/README.md | A:refresh_20261124/,auction_history/coverage.parquet | S:-
+
+===/<repository>/scripts/archive/===
+__init__.py[EA1T]: F:标识已归档的历史研究脚本根包 | R:- | A:scripts.archive包 | S:-
+
+===/<repository>/scripts/archive/attack_husky/===
+__init__.py[EA1T]: F:标识已归档的 Attack Husky 历史研究轮次脚本子包 | R:- | A:scripts.archive.attack_husky包 | S:-
+r03_volume_review.py[EA4S]: F:剔除最高盈利批次后重新滚动资金并绘图和统计 R2–3 超额区间（归档研究脚本） | R:code:scripts/attack_husky/r02_volume_audit.py | A:tail,diagnostics,chart,review | S:事后剔除交易时保留空位。
+r06_repair_audit.py[EA5T]: F:将 R6 冻结的买卖组合与替代分钟路径放回连续资金账做成交压力和尾部审计（归档研究脚本） | R:code:scripts/attack_husky/r05_sell.py,code:scripts/attack_husky/r02_volume_audit.py | A:run,audit | S:去头部交易使用主账利润排序，空位保留并重算后续资金。
+r11_pricing.py[EA5S]: F:比较 R11 固定和隔夜风险调整的竞价限价，复投测试容量、成本和尾部影响（归档研究脚本） | R:code:scripts/attack_husky/r10_budget.py,code:scripts/attack_husky/r08_retention.py | A:alternatives,compare,validate | S:去尾重放按基准净盈利金额取前百分之一，删除买入并保留其他股票的预算。
+r12_shortlist.py[KA5S]: F:按冻结预测生成普通前二十和两类深低开备选，评估 R12 风险分类与漂移分位覆盖率（归档研究脚本） | R:code:scripts/attack_husky/r12_path.py,code:scripts/attack_husky/r08_retention.py,code:scripts/attack_husky/r04_repair_bars.py | A:shortlist,diagnostics,score | S:普通候选按上轮修正排序，深低开各取回款最高者，负序号区分全部与买压斜率均正的候选。
+r16_guard.py[EA4T]: F:在固定排序的前三至前五中评估 R16 隔夜风险限价保护（归档研究脚本） | R:code:scripts/attack_husky/r13_defense.py,code:scripts/attack_husky/r08_retention.py | A:risk_pool,protect,compare | S:高风险阈值在原前二十内计算，取前三时切换等权。
+r16_path_audit.py[EA5S]: F:重放 R12–16 冻结候选与对照的连续资金、执行压力及披露案例影响（归档研究脚本） | R:code:scripts/attack_husky/r13_defense.py,code:scripts/archive/attack_husky/r16_guard.py,code:scripts/attack_husky/r11_retention_review.py | A:portfolio,audit,replay_portfolio | S:披露影响检验将命中日的整批买单与预算换回原策略，去头部重放则保留其余订单预算。
+r26_dynamic.py[KA5M]: F:逐阶段比较 R26–28 容量步长、分钟择时、隔夜权重与深低开替补，冻结开发选择（归档研究脚本） | R:code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r26_intraday.py,code:scripts/attack_husky/r21_combine.py | A:target_for_flow,adjust,orders,allocate_gap,run,develop | S:观察后留出一个完整分钟，提前释放不能撤回，封板时避免新增目标。2021 年预热，次日以外只调整步长。
+r26_dynamic_report.py[KA4S]: F:配对深低开替补与同日第五名，绘制 R26–28 复核图并归档摘要（归档研究脚本） | R:code:scripts/archive/attack_husky/r26_dynamic_review.py,code:scripts/attack_husky/r23_batch.py | A:fifth,replacements,plot,manifest | S:未成交按零计，按限价委托金额归一，拒绝未平仓的第五名成交。
+r26_dynamic_review.py[KA5S]: F:核验 R26–28 动态分片的固定买量、复投、逐夜归因、压力情景及余仓清算（归档研究脚本） | R:code:scripts/archive/attack_husky/r26_dynamic.py,code:scripts/attack_husky/r23_batch_review.py,code:scripts/attack_husky/r23_batch_report.py | A:fixed,audit | S:固定股数时加入额外现金并核对每笔买量，净差计入期末持仓。复投基准逐日核对上一轮净值。
+r29_examples.py[AA4S]: F:按披露样本重建盘前池和竞价短名单，导出基线与已选重排方案的入选情况及限价（归档研究脚本） | R:code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky_paper_book.py | A:examples,evaluate | S:样本仅供事后核对，保留日期推断和方向不明标记，样本数或竞价与开盘价校验失败即停止
+r31_clock.py[KA6T]: F:按事件时间从原始L1重建09:24:48竞价快照与路径，按日并行汇总（归档研究脚本） | R:code:scripts/attack_husky/r12_path.py,code:src/datahub/auction_tick_repository.py | A:frozen,extract,raw_clock | S:先取截止前15秒内各证券最新记录再验价量，路径可保留无有效报价的证券。2026年7月31日涨停价全缺时用缓存补上下限
+r31_report.py[AA5M]: F:统计低开限价可行性、分板快照重复与报价年龄，生成冻结时点对比图和文件摘要清单（归档研究脚本） | R:code:scripts/attack_husky/r30_review.py,code:scripts/archive/attack_husky/r31_clock.py | A:fill_risk,venue_clock,delays,plot,manifest | S:实际跳价只用于事后分析，报价年龄按事件时间计算，买单年龄超出0至15秒或缺失即报错
+r31_shortlist.py[KA6S]: F:重新计算48秒主池与深跌分支候选排名，生成次日分钟路径和卖出预测（归档研究脚本） | R:code:scripts/archive/attack_husky/r31_clock.py,code:scripts/attack_husky/r29_repair.py,code:scripts/attack_husky/r17_exit.py | A:shortlist,forecast,build | S:先核对54秒候选与卖出预测，早期重算仅复用未筛选池的前日字段。次日每只需完整229个分钟序号，预测使用前30分钟
+r33_examples.py[EA4T]: F:使用冻结模型复算披露样本的盘前覆盖、同期快照缺失和第五席报价（归档研究脚本） | R:code:scripts/archive/attack_husky/r29_examples.py,code:scripts/attack_husky/r33_expand.py | A:evaluate | S:仅检验真实开盘价是否低于限价，不验证数量和最终盈利。
+r33_report.py[SA5M]: F:按同股票日拆分报价变化的现金损益，配对扩池与原第五席，生成压力统计、对照图与摘要（归档研究脚本） | R:code:scripts/archive/attack_husky/r33_review.py,code:scripts/attack_husky/r17_exit.py | A:tickets,bridge,replacements,figure,report,manifest | S:未成交记零，未平仓差异不能按零损益对平。固定预算账须先扣除隔离资金。
+r33_review.py[EA5T]: F:分开回放冻结基准、报价方案与扩池方案，核对原账并隔离额外的分钟恢复缓存（归档研究脚本） | R:code:scripts/attack_husky/r32_price.py,code:scripts/attack_husky/r33_expand.py,code:scripts/attack_husky/r30_review.py | A:review | S:固定预算归因需先生成基准日账。额外现金只隔离资金反馈，不参与定仓。去头部按各方案自身已平仓盈利排序。
+r35_examples.py[EA5T]: F:复核十二月群聊样本在不同历史覆盖门槛下的排名和限价条件（归档研究脚本） | R:code:scripts/attack_husky/r35_history.py,code:scripts/attack_husky/r35_seat.py | A:evaluate | S:候选池报价与实际被选中的委托限价分列记录
+r35_report.py[EA5M]: F:核验次日预测覆盖与固定预算成交，汇总时点变化、配对抽样、净值图和文件摘要（归档研究脚本） | R:code:scripts/attack_husky/r35_review.py,code:scripts/attack_husky/r17_exit.py | A:tickets,pairs,check_signals,compare,plot,manifest | S:未成交按零收益，未平仓不补零，未换票委托和成交股数须与原版一致
+r37_audit.py[TA5T]: F:分层抽取多档预算训练样本并用组合执行引擎核对成交、费用和余仓（归档研究脚本） | R:code:scripts/attack_husky/r37_capacity.py,code:scripts/attack_husky_execution.py | A:sample_year | S:独立资金回放按训练定义对次日未清市值再扣百分之一
+r37_examples.py[EA5T]: F:按冻结模型重算群聊样本的跳升概率、候选价格、换票决策和开盘价格条件（归档研究脚本） | R:code:scripts/attack_husky/r37_margin.py,code:scripts/attack_husky_year_data.py | A:evaluate | S:候选限价独立于实际入选，价格通过不证明真实成交
+r37_report.py[EA5M]: F:核验复投账本和卖出信号，汇总多档资金表现、改价换票归因与配对区间（归档研究脚本） | R:code:scripts/archive/attack_husky/r37_review.py,code:scripts/attack_husky/r17_exit.py | A:table,ledger,attribution,coverage,report,manifest | S:按对照组前日预算归因并核对未变委托，500万元对照引用R32归档
+r37_review.py[EA5T]: F:在六个历史情景重放锁定的竞价调价或换票方案并生成固定预算账本（归档研究脚本） | R:code:scripts/attack_husky/r36_quote.py,code:scripts/attack_husky/r37_margin.py | A:review | S:调价对照取原版，换票对照取调价版，复现时先运行调价分支
+r39_examples.py[EA5S]: F:锁定后重建十二月披露样本的竞价预测、第五席入选和申报价格（归档研究脚本） | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r39_calibrate.py | A:december,evaluate | S:拼接前60日归档校准，记录假设报价与真实选股输出并核对原模型订单
+r39_report.py[EA5S]: F:汇总多时点净值与配对抽样，核算换票和改价的固定预算损益及文件摘要（归档研究脚本） | R:code:scripts/archive/attack_husky/r39_review.py,code:scripts/attack_husky/r17_exit.py | A:summary,ledger,changes,plot,manifest | S:未变订单逐笔核对委托和成交股数，未成交计零，未平仓保留缺失损益
+r39_review.py[TA5T]: F:跨六个情景复核原模型与两个冻结挑战者，回放固定预算交易（归档研究脚本） | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r39_calibrate.py | A:check_scores,assert_ledger,review | S:次日预测覆盖包括未成交提案，原模型净值和交易账均须对齐历史归档
+r40_develop.py[AA5S]: F:组装三时点冻结候选和分钟簿，逐方案复投校验并按加权评分锁定各轮挑战者（归档研究脚本） | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r40_risk.py | A:load_inputs,execute,develop,lock | S:对照不参与锁定，优先选同步57秒开发回撤幅度不超过两成的挑战者，锁定不代表战胜对照。
+r41_fusion.py[KA5T]: F:根据行情时点、竞价压力和第五席替补增量选择整份五票清单并套用冻结仓位（归档研究脚本） | R:code:scripts/attack_husky/r39_calibrate.py,code:scripts/attack_husky/r40_risk.py | A:route_dates,alternatives,combine | S:压力路由优先采用R32，其他日期按双市57秒或受限时点选择R37或R39，路由发生在撮合之前。
+r41_report.py[KA5S]: F:核验六情景收益与逐席位变动，输出日差区间、路由、固定预算批次归因图表和校验清单（归档研究脚本） | R:code:scripts/archive/attack_husky/r40_develop.py,code:scripts/attack_husky/r17_exit.py | A:tickets,fixed_pairs,changed_batches,compare,chart,manifest | S:未成交计零，变动席位含未平仓时整批损益置空，未改变委托的跨日容量影响保留在逐笔表。
+r41_review.py[AA5T]: F:重放六种时点和资金情景的三版组合，验证原始归档并生成沿用前版预算的反事实账本（归档研究脚本） | R:code:scripts/archive/attack_husky/r40_develop.py,code:scripts/archive/attack_husky/r41_fusion.py | A:confirm,review | S:固定预算以充足现金支撑，约束取前一版昨日可用现金与半净值较小值，不能直接比较该账本的年化。
+r42_develop.py[AA5S]: F:加载冻结竞价与分钟数据，独立重放仓位及第五席候选并按三时点评分锁定（归档研究脚本） | R:code:scripts/attack_husky/r38_replay.py,code:scripts/attack_husky/r23_batch.py,code:scripts/attack_husky/r42_repair.py | A:inputs,execute,develop,lock | S:逐项对照R37账本，仅从产生实际决策变动的挑战者选择，优先同步57秒开发回撤幅度不超过两成的方案。
+r43_audit.py[KA5S]: F:从行情快照和订单账逐项复算竞价信号、组合权重、同预算损益及第五席分年成交（归档研究脚本） | R:code:scripts/archive/attack_husky/r43_review.py,code:scripts/attack_husky_panel.py | A:tickets,check_ticks,check_weights,fixed,seat_stats | S:混合时点深市只取54秒，未成交收益为零，未平仓损益留空，否决模式只允许恢复原第五席。
+r43_report.py[KA5S]: F:汇总四组合六情景表现和配对区间，输出固定预算批次、回撤分解、净值图及校验清单（归档研究脚本） | R:code:scripts/archive/attack_husky/r43_audit.py,code:scripts/attack_husky/r16_path_review.py,code:scripts/attack_husky/r17_exit.py | A:compare,batches,drawdown_legs,plot,manifest | S:任一席位未平仓时整批损益留空，峰谷回撤与2022年1月月度损益各按自身期初权益分解。
+r43_review.py[AA5T]: F:复核冻结的R37、两轮单项及组合策略在不同时点、资金与交易摩擦下的复投和预算对照（归档研究脚本） | R:code:scripts/archive/attack_husky/r42_develop.py,code:scripts/attack_husky/r42_repair.py,code:scripts/attack_husky/r43_value.py | A:chosen,review | S:组合先定第五席再调仓，固定预算归因使用一亿元备用金并逐日验证其足以覆盖R37的参考预算。
+r44_develop.py[AA5S]: F:按行情时点回放两组候选并按综合得分锁定快卖与否决规则（归档研究脚本） | R:code:scripts/archive/attack_husky/r42_develop.py,code:scripts/attack_husky/r44_exit.py,code:scripts/attack_husky/r45_budget.py | A:load,run,develop,lock | S:逐日比对R42归档和实际可用预算，选择时排除无变化项及旧组合，57秒情景权重占一半
+r45_audit.py[TA5S]: F:独立重建快卖触发条件与各情景第五席预算及否决记录（归档研究脚本） | R:code:scripts/archive/attack_husky/r45_review.py,code:scripts/attack_husky/r45_budget.py,code:scripts/attack_husky/r42_repair.py | A:first_minutes,opening_budget,checks | S:审计绑定本次选定的修复失败与25基点规则，使用对应组合前收现金和半净值复算两套报价预算
+r45_report.py[AA5S]: F:生成六情景配对检验、逐席收益归因、净值回撤图与校验清单（归档研究脚本） | R:code:scripts/archive/attack_husky/r45_audit.py,code:scripts/archive/attack_husky/r45_review.py,code:scripts/attack_husky/r17_exit.py | A:summary,tickets,controlled,chart,manifest | S:固定预算下逐笔核对快卖买入数量与费用，零成交收益填零，未平仓保留缺失值
+r45_review.py[AA5T]: F:执行锁定的单项和组合并用R42每日预算建立固定资金对照（归档研究脚本） | R:code:scripts/archive/attack_husky/r44_develop.py,code:scripts/attack_husky/r45_budget.py,code:scripts/attack_husky/r44_exit.py | A:choice,fixed,review | S:固定对照使用一亿元模拟备用金并检查每日余额，正式复投情景各自按前收资金选择第五席
 

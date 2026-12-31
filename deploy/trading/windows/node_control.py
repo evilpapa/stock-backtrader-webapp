@@ -143,41 +143,71 @@ def read_package(name):
     return ssh('acer', r'type %LOCALAPPDATA%\sbw-node\public\outbox' + '\\' + name, 12)
 
 
-def auction_report(root, smoke=False):
+def auction_report(root, smoke=False, *, retries=3, retry_delay=0.5):
     """Import a fixed summary only. A diagnostic can never certify the producer."""
     name = 'auction-smoke.json' if smoke else 'auction-20261231.json'
-    try:
-        raw = ssh('acer', r'type %LOCALAPPDATA%\sbw-node\public' + '\\' + name, 12)
-        if len(raw) > 8192:
-            raise ValueError('oversize')
-        data = json.loads(raw)
-        if (not isinstance(data, dict) or data.get('host') != 'acer' or data.get('day') != '2026-12-31'
-                or data.get('smoke') is not smoke or data.get('verified') is not False
-                or data.get('dispatch') is not False or data.get('producer_counters_available') is not False
-                or data.get('phase') not in ('waiting', 'listening', 'retrying', 'stopped', 'failed', 'finished')):
-            raise ValueError('identity')
-        # The remote file is untrusted. Copy only these scalar counters and flags.
-        keys = ('clock_ok jumps attempts errors started updated subscribed_at first last longest_silence '
-                'packets raw_events accepted_rows samples busy ring_errors max_unread unread overwritten '
-                'skipped generation_changes sequence_gaps faults subscribed released ring_observed '
-                'restarted full_window stored_rows symbols market_times universe required on_time_54 '
-                'on_time_57 both_on_time both_final changed_54 changed_57 late_rows coverage_ok '
-                'p50_ms p95_ms p99_ms future_rows max_poll_ms clients_before clients_during clients_after')
-        clean = {k: data[k] for k in keys.split() if k in data}
-        if any(v is not None and (type(v) not in (int, float, bool) or not math.isfinite(v))
-               for v in clean.values()):
-            raise ValueError('metrics')
-        if not all(type(clean[k]) is int and clean[k] >= 0 for k in ('packets', 'accepted_rows', 'errors')):
-            raise ValueError('missing counters')
-        clean.update(host='acer', day='2026-12-31', smoke=smoke, phase=data['phase'], verified=False,
-                     producer_counters_available=False, dispatch=False)
-        if clean['phase'] == 'finished' and not smoke:
-            if not all(type(clean[k]) is int and clean[k] >= 0 for k in
-                       ('both_on_time', 'both_final', 'required', 'stored_rows', 'changed_54', 'changed_57')):
-                raise ValueError('missing coverage')
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, subprocess.SubprocessError):
-        print('acer auction summary unavailable or invalid')
-        return True
+    keys = ('clock_ok clock_samples jumps attempts errors started updated subscribed_at first last '
+            'longest_silence packets raw_events accepted_rows samples busy ring_errors max_unread unread '
+            'overwritten skipped generation_changes sequence_gaps faults subscribed released ring_observed '
+            'restarted full_window start_generation end_generation start_cursor end_cursor end_write session '
+            'stored_rows symbols market_times universe seen_universe required on_time_54 on_time_57 '
+            'both_on_time both_final sh_sz_universe sh_sz_both_on_time sh_sz_both_final bj_universe '
+            'bj_both_final carry_both_final changed_54 changed_57 changed_57_plus1s changed_57_plus2s '
+            'late_rows late_rows_plus2s coverage_ok p50_ms p95_ms p99_ms sh_p95_ms sz_p95_ms bj_p50_ms '
+            'future_rows max_poll_ms clients_before clients_during clients_after')
+    non_negative_ints = (
+        'clock_samples', 'start_generation', 'end_generation', 'start_cursor', 'end_cursor', 'end_write',
+        'session', 'seen_universe', 'sh_sz_universe', 'sh_sz_both_on_time', 'sh_sz_both_final',
+        'bj_universe', 'bj_both_final', 'carry_both_final', 'changed_57_plus1s', 'changed_57_plus2s',
+        'late_rows_plus2s',
+    )
+    attempts = max(1, int(retries))
+    clean = None
+    for attempt in range(attempts):
+        try:
+            raw = ssh('acer', r'type %LOCALAPPDATA%\sbw-node\public' + '\\' + name, 12)
+            if len(raw) > 8192:
+                raise ValueError('oversize')
+            data = json.loads(raw)
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+            if attempt + 1 < attempts:
+                time.sleep(retry_delay)
+                continue
+            print('acer auction summary unavailable or invalid')
+            return True
+        except ValueError:
+            print('acer auction summary unavailable or invalid')
+            return True
+        try:
+            if (not isinstance(data, dict) or data.get('host') != 'acer' or data.get('day') != '2026-12-31'
+                    or data.get('smoke') is not smoke or data.get('verified') is not False
+                    or data.get('dispatch') is not False or data.get('producer_counters_available') is not False
+                    or data.get('phase') not in ('waiting', 'listening', 'retrying', 'stopped', 'failed', 'finished')):
+                raise ValueError('identity')
+            # The remote file is untrusted. Copy only these scalar counters and flags.
+            parsed = {k: data[k] for k in keys.split() if k in data}
+            if any(v is not None and (type(v) not in (int, float, bool) or not math.isfinite(v))
+                   for v in parsed.values()):
+                raise ValueError('metrics')
+            if not all(type(parsed[k]) is int and parsed[k] >= 0 for k in ('packets', 'accepted_rows', 'errors')):
+                raise ValueError('missing counters')
+            for k in non_negative_ints:
+                if k in parsed and parsed[k] is not None and (type(parsed[k]) is not int or parsed[k] < 0):
+                    raise ValueError('metrics')
+            parsed.update(host='acer', day='2026-12-31', smoke=smoke, phase=data['phase'], verified=False,
+                          producer_counters_available=False, dispatch=False)
+            if parsed['phase'] == 'finished' and not smoke:
+                if not all(type(parsed[k]) is int and parsed[k] >= 0 for k in
+                           ('both_on_time', 'both_final', 'required', 'stored_rows', 'changed_54', 'changed_57')):
+                    raise ValueError('missing coverage')
+        except (ValueError, TypeError, KeyError, OverflowError):
+            print('acer auction summary unavailable or invalid')
+            return True
+        clean = parsed
+        if clean['phase'] in ('waiting', 'listening', 'retrying') and attempt + 1 < attempts:
+            time.sleep(retry_delay)
+            continue
+        break
     print(json.dumps(clean, sort_keys=True, allow_nan=False))
     if clean['phase'] != 'finished':
         return True
@@ -348,9 +378,13 @@ def main():
         # Avoid rebuilding an unused SSH package after a validated source cutover.
         raw = pull('acer')
         time.sleep(.7)
-        if autonomous_snapshot(raw, 'acer', datetime.now(timezone.utc)).source == 'local':
-            print('acer daily publication disabled')
-            return False
+        try:
+            if autonomous_snapshot(raw, 'acer', datetime.now(timezone.utc)).source == 'local':
+                print('acer daily publication disabled')
+                return False
+        except ValueError:
+            print('acer offline or stale')
+            return True
         with exclusive_file(ROOT / 'publish.lock'):
             return publish(hosts, [args.strategy] if args.strategy else ALLOWED['acer'], ROOT)
     if not args.host:

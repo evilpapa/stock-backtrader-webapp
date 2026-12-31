@@ -10,7 +10,7 @@ from scripts.attack_husky.r29_repair import (
     prior_features,
     rerank,
 )
-from scripts.attack_husky.r31_clock import frozen
+from scripts.archive.attack_husky.r31_clock import frozen
 
 
 def test_window_excludes_buy_day_and_touch_twenty_one_days_back():

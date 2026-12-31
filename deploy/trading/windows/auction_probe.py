@@ -97,8 +97,11 @@ def coverage(root, directory):
 
     daily, _ = rolling._read_verified_partition(root, 'daily', rolling.PREVIOUS[DAY])
     universe = set(daily.ts_code)
+    sh_sz_universe = {code for code in universe if code.endswith(('.SH', '.SZ'))}
+    bj_universe = {code for code in universe if code.endswith('.BJ')}
     required = auction_cache._required_coverage(len(universe))
     symbols, times, frames = set(), set(), []
+    seen_universe, carry_54, carry_57 = set(), set(), set()
     rows = 0
     for path in sorted(directory.glob('run-*/ticks-*.parquet')):
         frame = pd.read_parquet(path)
@@ -107,13 +110,32 @@ def coverage(root, directory):
         rows += len(frame)
         symbols.update(frame.security_id)
         times.update(frame.md_time)
-        window = frame[frame.md_time.between(92439000, 92457000) & frame.security_id.isin(universe)]
-        if not window.empty:
-            frames.append(window)
+        in_universe = frame[frame.security_id.isin(universe)]
+        if not in_universe.empty:
+            seen_universe.update(in_universe.security_id)
+            valid = in_universe[
+                in_universe.md_time.between(92000000, 92457000)
+                & in_universe['last'].gt(0) & in_universe.pre_close.gt(0)
+                & in_universe.bid1.eq(in_universe.ask1) & in_universe.bid1.eq(in_universe['last'])
+                & in_universe.bid_size1.eq(in_universe.ask_size1) & in_universe.bid_size1.gt(0)
+                & in_universe.bid_size2.ge(0) & in_universe.ask_size2.ge(0)
+                & in_universe['min'].gt(0) & in_universe['last'].between(in_universe['min'], in_universe['max'])
+            ]
+            if not valid.empty:
+                carry_54.update(valid.loc[valid.md_time <= 92454000, 'security_id'])
+                carry_57.update(valid.security_id)
+            window = in_universe[in_universe.md_time.between(92439000, 92457000)]
+            if not window.empty:
+                frames.append(window)
     result = dict(stored_rows=rows, symbols=len(symbols), market_times=len(times), universe=len(universe),
-                  required=required, on_time_54=0, on_time_57=0, both_on_time=0, both_final=0,
-                  changed_54=0, changed_57=0, late_rows=0, coverage_ok=False,
-                  p50_ms=None, p95_ms=None, p99_ms=None, future_rows=0)
+                  seen_universe=len(seen_universe), sh_sz_universe=len(sh_sz_universe),
+                  bj_universe=len(bj_universe), required=required, on_time_54=0, on_time_57=0,
+                  both_on_time=0, both_final=0, sh_sz_both_on_time=0, sh_sz_both_final=0,
+                  bj_both_final=0, carry_both_final=len(carry_54 & carry_57),
+                  changed_54=0, changed_57=0, changed_57_plus1s=0, changed_57_plus2s=0,
+                  late_rows=0, late_rows_plus2s=0, coverage_ok=False,
+                  p50_ms=None, p95_ms=None, p99_ms=None, sh_p95_ms=None, sz_p95_ms=None,
+                  bj_p50_ms=None, future_rows=0)
     if not frames:
         return result
     ticks = pd.concat(frames, ignore_index=True).rename(columns={'security_id': 'ts_code'})
@@ -121,6 +143,10 @@ def coverage(root, directory):
     lag_ms = (ticks.received_us - int((BASE + 1440) * 1e6)) / 1000 - (ticks.md_time - 92400000)
     for q in (50, 95, 99):
         result[f'p{q}_ms'] = round(float(lag_ms.quantile(q / 100)), 3)
+    for suffix, key, q in (('.SH', 'sh_p95_ms', 0.95), ('.SZ', 'sz_p95_ms', 0.95), ('.BJ', 'bj_p50_ms', 0.50)):
+        subset = lag_ms[ticks.ts_code.str.endswith(suffix)]
+        if not subset.empty:
+            result[key] = round(float(subset.quantile(q)), 3)
     result['future_rows'] = int((lag_ms < -500).sum())
 
     def snapshot(rows):
@@ -130,17 +156,36 @@ def coverage(root, directory):
 
     final = snapshot(ticks)
     result['both_final'] = auction_cache._matched_counts(final)[0]
+    if not final.empty:
+        sh_sz_final = final[final.index.isin(sh_sz_universe)]
+        bj_final = final[final.index.isin(bj_universe)]
+        result['sh_sz_both_final'] = auction_cache._matched_counts(sh_sz_final)[0]
+        result['bj_both_final'] = auction_cache._matched_counts(bj_final)[0]
     result['late_rows'] = int((ticks.received_us > CUTS[57] * 1e6).sum())
+    result['late_rows_plus2s'] = int((ticks.received_us > (CUTS[57] + 2) * 1e6).sum())
     together = set(universe)
+    b57 = None
+    cols57 = [f'{k}57' for k in ('md_time', 'last', 'bid_size1', 'bid_size2', 'ask_size2')]
     for second, cutoff in CUTS.items():
         live = snapshot(ticks[ticks.received_us <= cutoff * 1e6])
         cols = [f'{k}{second}' for k in ('md_time', 'last', 'bid_size1', 'bid_size2', 'ask_size2')]
         a, b = (data.reindex(columns=cols).dropna() for data in (live, final))
+        if second == 57:
+            b57 = b
         result[f'on_time_{second}'] = len(a)
         together.intersection_update(a.index)
         keys = a.index.union(b.index)
         result[f'changed_{second}'] = int((~a.reindex(keys).eq(b.reindex(keys))).any(axis=1).sum())
-    result.update(both_on_time=len(together), coverage_ok=len(together) >= required)
+    for extra, key in ((1, 'changed_57_plus1s'), (2, 'changed_57_plus2s')):
+        live_grace = snapshot(ticks[ticks.received_us <= (CUTS[57] + extra) * 1e6])
+        a = live_grace.reindex(columns=cols57).dropna()
+        keys = a.index.union(b57.index)
+        result[key] = int((~a.reindex(keys).eq(b57.reindex(keys))).any(axis=1).sum())
+    result.update(
+        both_on_time=len(together),
+        sh_sz_both_on_time=len(together & sh_sz_universe),
+        coverage_ok=len(together) >= required,
+    )
     return result
 
 

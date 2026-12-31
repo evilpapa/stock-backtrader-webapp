@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.attack_husky.r26_dynamic import (
+from scripts.archive.attack_husky.r26_dynamic import (
     CLOCK,
     PHASES,
     adjust,

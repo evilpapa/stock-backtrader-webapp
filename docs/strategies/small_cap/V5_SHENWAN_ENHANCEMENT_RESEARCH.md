@@ -67,7 +67,7 @@
 
 ### 3.2 严格因果 PIT 事件回放（消除修订报回填漏洞）
 
-- `src/strategy/free_cash_flow.py` 原旧版 `load_financials` 存在“修订值回填首次公告日”的已知局限（见 `docs/free_cash_flow/README.md`）。
+- `src/strategy/free_cash_flow.py` 原旧版 `load_financials` 存在“修订值回填首次公告日”的已知局限（见 `docs/strategies/free_cash_flow/README.md`）。
 - 本次 V5 新建的 `build_pit_fundamental_panels()` 对每条原始财报记录定义可见日期 **`vis_date = max(ann_date, f_ann_date)`**，按时间顺序逐事件回放各证券的历史报告期状态机：在修订公告发布**之前**，截面仅可见原始初版报表；仅当 `trade_date >= vis_date` 时才覆盖为修订值。
 - 选股截面与红利 `MA20` 择时均严格滞后读取 `T-1` 收盘可见面板（`available_at <= decision_at`）。
 - **单元测试防前视验证（[tests/small_cap_test.py](../../../tests/small_cap_test.py)）**：`SmallCapV5ShenwanRulesAndPITTest` 通过 6 项独立单测（质量两层剔除、金融地产免 FCF 例外、行业 15% 上限、修订报反回填 PIT 断言、全流程未来数据扰动截断日前净值逐日完全一致、以及 V5 预设与默认 V3 向后兼容断言）。

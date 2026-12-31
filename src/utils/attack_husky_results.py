@@ -31,7 +31,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 			"R17-21 纯卖出模型基准 (K5_ml_exit)",
 		),
 		"benchmarks": ("R22 原卖法 (E0_base_take)", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND44_RESULTS.md",
 		"description": "沪深 A 股集合竞价反抽，100 万元连续复投，242 日复利年化。各轮成本与成交假设不同，请在同一轮内比较。历史区间已用于多轮研究。",
 	},
 	"milestone-2": {
@@ -39,7 +39,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "milestone-2",
 		"preferred": ("joint", "mixed", "capital5m", "early", "pressure"),
 		"benchmarks": (BENCHMARK_NAME,),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND44_RESULTS.md",
 		"description": "R42 按竞价承接与流动性配权，R45 按可用预算复核第五席，R44 在次日低开修复失败时提前卖出。主情景以 100 万元起步，假设两市均可在 09:24:57 决策。历史数据已多次参与选参。",
 	},
 	"R44-45 快卖否决": {
@@ -47,7 +47,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R44–R45",
 		"preferred": ("joint", "r45", "r44", "r42"),
 		"benchmarks": ("r42", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND44_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND44_RESULTS.md",
 		"description": "以 R42 为核心基准，检验 R44 次日低开修复快卖（failed）与 R45 第五席预算否决（margin25）及两者联合方案（joint），同步 57 秒口径下完成 milestone-2 冻结。",
 	},
 	"R42-43 承接流动性": {
@@ -55,7 +55,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R42–R43",
 		"preferred": ("joint", "r42", "r43", "r37"),
 		"benchmarks": ("r37", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND42_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND42_RESULTS.md",
 		"description": "在 R37 基准上检验 R42 竞价承接与流动性配权及 R43 第五席机会成本否决，R42 成为独立增量最大的核心模块。",
 	},
 	"R40-41 弱市切换": {
@@ -63,7 +63,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R40–R41",
 		"preferred": ("r37", "r40", "r41"),
 		"benchmarks": ("r37", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND40_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND40_RESULTS.md",
 		"description": "检验 R40 弱市减仓与 R41 竞价时点切换，比较收益和回撤。",
 	},
 	"R38-39 多点校准": {
@@ -71,7 +71,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R38–R39",
 		"preferred": ("r37", "r39", "r38"),
 		"benchmarks": ("r37", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND38_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND38_RESULTS.md",
 		"description": "检验 R38 多时点换票与 R39 深低开报价校准。R39 在沪 57 深 54 时差情景占优，同步 57 秒仍以 R37 领先。",
 	},
 	"R36-37 容量换票": {
@@ -79,7 +79,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R36–R37",
 		"preferred": ("r37", "r36"),
 		"benchmarks": (BENCHMARK_NAME,),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND36_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND36_RESULTS.md",
 		"description": "检验 R36 深低开跳价与 R37 按成交容量换票。",
 	},
 	"R34-35 延迟替补": {
@@ -87,7 +87,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R34–R35",
 		"preferred": ("deep_wide", "raw18", "base"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND34_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND34_RESULTS.md",
 		"description": "检验 R34 竞价末包延迟路由与 R35 第五席替换（raw18）；R35 收窄回撤但提前决策与近期重置落后，维持 milestone-1。",
 	},
 	"R32-33 深池扩池": {
@@ -95,7 +95,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R32–R33",
 		"preferred": ("deep_wide", "all_dynamic", "base"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND32_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND32_RESULTS.md",
 		"description": "检验 R32 深低开限价放宽与 R33 触板回落扩池。",
 	},
 	"R29-31 触板修复": {
@@ -103,7 +103,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R29–R31",
 		"preferred": ("history", "base"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "docs/strategies/attack_husky/ROUND29_RESULTS.md",
+		"rerun_hint": "docs/archive/strategies/attack_husky/ROUND29_RESULTS.md",
 		"description": "检验盘中触板回落、竞价修复重排及多时点行情时差。",
 	},
 	"milestone-1": {
@@ -119,7 +119,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R26–R28",
 		"preferred": ("repair", "selected", "night", "inverse", "defensive", "base"),
 		"benchmarks": ("base", BENCHMARK_NAME),
-		"rerun_hint": "uv run python -m scripts.attack_husky.r26_dynamic_report",
+		"rerun_hint": "uv run python -m scripts.archive.attack_husky.r26_dynamic_report",
 		"description": "检验容量反向步长、盘中提前卖出、隔夜跳空尾部模型与深低开严格修复（量比≥2倍、买压不平衡≥3%）。本轮未通过升级门槛，保留 R23 作为研究基准。",
 	},
 	"R23-25 佣金分批": {
@@ -143,7 +143,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R17–R21",
 		"preferred": ("K5_ml_exit", "K5_deep_sw20", "K5_deep_pay20"),
 		"benchmarks": ("E0_base_take", BENCHMARK_NAME),
-		"rerun_hint": "# 旧版归档见 ROUND17_RESULTS.md。按修正口径重放 R22\nuv run python -m scripts.attack_husky.r22_audit",
+		"rerun_hint": "# 旧版归档见 docs/archive/strategies/attack_husky/ROUND17_RESULTS.md。按修正口径重放 R22\nuv run python -m scripts.attack_husky.r22_audit",
 		"description": "历史归档。该轮使用同分钟收盘价判断封板，按上午和下午合并计费。R22 已修正时序、分片佣金和深低开预测覆盖。",
 	},
 	"R12-16 路径替补": {
@@ -175,7 +175,7 @@ ATTACK_HUSKY_VIEWS: dict[str, dict[str, Any]] = {
 		"version": "R2–R3",
 		"preferred": ("consensus_blend", "volume_annual"),
 		"benchmarks": ("volume_annual", BENCHMARK_NAME),
-		"rerun_hint": "uv run python -m scripts.attack_husky.r03_volume_review",
+		"rerun_hint": "uv run python -m scripts.archive.attack_husky.r03_volume_review",
 		"description": "在活跃回调池对比 67 项量价和资金流特征，检验 09:24:54 和 09:24:57 双快照排序。",
 	},
 	"R1 首轮复现": {

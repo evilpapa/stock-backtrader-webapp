@@ -91,14 +91,10 @@ def prepare_price_data(
 
 def build_cerebro(initial_cash: float) -> bt.Cerebro:
 	"""创建带统一初始资金、佣金模型和分析器的回测引擎。"""
-	# 统一初始化回测引擎，保证策略、基准和等权组合使用相同资金与手续费。
 	cerebro = bt.Cerebro()
-	# 设置初始资金
 	cerebro.broker.setcash(initial_cash)
-	# 直接实例化，自动启用万 0.854、最低 5 元的默认配置，加载到经纪商对象中。
 	comminfo = ChinaStockCommission()
 	cerebro.broker.addcommissioninfo(comminfo)
-	# 添加自定义分析器，用于提取每日收益率和交易日期
 	cerebro.addanalyzer(CustomAnalyzer, _name="custom")
 	return cerebro
 
@@ -110,7 +106,6 @@ def add_named_price_data(
 	names: list[str],
 ) -> int:
 	"""按标的名称把可用行情数据注册到回测引擎。"""
-	# 将可用行情按名称注册到回测引擎，返回实际添加的数据源数量。
 	data_count = 0
 	for symbol, name in zip(symbols, names):
 		data = price_data.get(symbol)
@@ -183,7 +178,6 @@ def run_strategy_backtest(
 
 	kwargs = dict(strategy_kwargs or {})
 	if risk_config is not None:
-		# 风控参数通过策略参数注入，未启用时保持原有回测路径不变。
 		kwargs["risk_config"] = risk_config
 	cerebro.addstrategy(strategy_cls, **kwargs)
 	print(f"  初始资金: {cerebro.broker.getvalue():.2f}")
@@ -212,7 +206,6 @@ def run_rotation_strategy_backtest(
 	add_named_price_data(cerebro, price_data, symbols, names)
 	cerebro.addanalyzer(PortfolioSnapshots, _name="snapshots", symbols=dict(zip(names, symbols)))
 
-	# 策略内部需要知道基准数据在数据列表中的位置，用于相对动量等计算。
 	benchmark_index = next(
 		(index for index, data in enumerate(cerebro.datas) if data._name == benchmark_name),
 		None,
@@ -243,7 +236,6 @@ def run_benchmark_backtest(
 	cerebro = build_cerebro(initial_cash)
 	data = price_data[benchmark_symbol]
 	cerebro.adddata(bt.feeds.PandasData(dataname=data), name=benchmark_name)
-	# 基准使用买入并持有，便于和轮动策略的主动择时效果对比。
 	cerebro.addstrategy(JustBuyHoldStrategy)
 	print(f"  初始资金: {cerebro.broker.getvalue():.2f}")
 	result = cerebro.run()[0]
@@ -262,7 +254,6 @@ def run_equal_weight_backtest(
 	"""运行等权组合回测，可排除基准或不参与配置的标的。"""
 	print(f"\n==> 运行{equal_weight_name}回测")
 	cerebro = build_cerebro(initial_cash)
-	# 可排除基准或不参与等权配置的标的，只保留组合资产池。
 	exclude_names = exclude_names or set()
 	filtered = [
 		(symbol, name)
@@ -285,22 +276,22 @@ def run_equal_weight_backtest(
 
 def build_return_series(result) -> pd.Series:
 	"""从策略分析器结果中提取清洗后的日收益率序列。"""
-	# 从自定义分析器中提取日收益率，并清理无穷值和缺失值。
 	dates = pd.to_datetime(result.analyzers.custom.dates)
 	returns = pd.Series(result.analyzers.custom.returns, index=dates, dtype=float)
 	return returns.replace([np.inf, -np.inf], np.nan).dropna()
 
 
+def _collapse_duplicate_dates_to_eod(series: pd.Series) -> pd.Series:
+	return series.groupby(level=0).last()
+
+
 def align_series(*series: pd.Series) -> list[pd.Series]:
 	"""将多个收益序列按共同交易日对齐。"""
-	# 多个策略收益序列按共同交易日对齐，确保后续绩效指标可横向比较。
-	# 防御性地合并重复日期：外部策略或分析器也可能提供日内多条记录，
-	# 最后一条代表该交易日的日终收益。
-	normalized = [current.groupby(level=0).last() for current in series]
-	common_index = normalized[0].index
-	for current in normalized[1:]:
+	daily_eod = [_collapse_duplicate_dates_to_eod(current) for current in series]
+	common_index = daily_eod[0].index
+	for current in daily_eod[1:]:
 		common_index = common_index.intersection(current.index)
-	return [current.reindex(common_index).dropna() for current in normalized]
+	return [current.reindex(common_index).dropna() for current in daily_eod]
 
 
 def build_metrics(
@@ -312,7 +303,6 @@ def build_metrics(
 	equal_weight_name: str,
 ) -> pd.DataFrame:
 	"""构建策略、基准和等权组合的绩效指标表。"""
-	# 汇总三组收益序列的核心绩效指标，输出为便于保存和打印的表格。
 	rows = []
 	for name, returns in [
 		(strategy_name, strategy_returns),
@@ -371,7 +361,6 @@ def read_result_detail(path: Path) -> pd.DataFrame:
 
 def build_weight_frame(strategy_result) -> pd.DataFrame:
 	"""把策略调仓历史转换为每日权重宽表。"""
-	# 将每次调仓后的目标权重展开为宽表，便于查看每日组合配置。
 	rows = []
 	for snapshot in strategy_result.rebalance_history:
 		row = {"Date": snapshot["date"]}
@@ -383,7 +372,6 @@ def build_weight_frame(strategy_result) -> pd.DataFrame:
 
 def build_trade_log_weight_frame(trade_log: list[dict], names: list[str]) -> pd.DataFrame:
 	"""把交易日志中的权重记录转换为轮动结果一致的宽表。"""
-	# 兼容只记录日期和权重的策略日志，生成和轮动结果一致的权重宽表。
 	rows = []
 	for snapshot in trade_log:
 		weights = snapshot.get("weights")
@@ -399,7 +387,6 @@ def build_trade_log_weight_frame(trade_log: list[dict], names: list[str]) -> pd.
 
 def build_rebalance_detail_frame(strategy_result, asset_label: str) -> pd.DataFrame:
 	"""构建每次调仓的入选状态、目标权重和动量得分明细。"""
-	# 输出每次调仓时各标的是否入选、目标权重以及动量得分。
 	rows = []
 	for snapshot in strategy_result.rebalance_history:
 		selected_set = set(snapshot["selected_names"])
@@ -420,7 +407,6 @@ def build_rebalance_detail_frame(strategy_result, asset_label: str) -> pd.DataFr
 
 def build_selection_frequency_frame(strategy_result, asset_label: str) -> pd.DataFrame:
 	"""统计各标的在回测期内被选中的次数。"""
-	# 统计每个标的在调仓历史中被选中的次数，用于观察轮动偏好。
 	counts: dict[str, int] = {}
 	for snapshot in strategy_result.rebalance_history:
 		for name in snapshot["selected_names"]:
@@ -441,7 +427,6 @@ def build_returns_frame(
 	equal_weight_name: str,
 ) -> pd.DataFrame:
 	"""构建每日收益率明细表。"""
-	# 合并每日收益率，作为后续分析和 CSV 导出的基础明细表。
 	return pd.DataFrame(
 		{
 			"Date": strategy_returns.index,
@@ -461,7 +446,6 @@ def build_cumulative_frame(
 	equal_weight_name: str,
 ) -> pd.DataFrame:
 	"""构建累计净值曲线数据表。"""
-	# 将每日收益率累乘为累计净值曲线。
 	return pd.DataFrame(
 		{
 			"Date": strategy_returns.index,
@@ -481,7 +465,6 @@ def build_drawdown_frame(
 	equal_weight_name: str,
 ) -> pd.DataFrame:
 	"""构建各策略的回撤曲线数据表。"""
-	# 计算各策略回撤序列，用于绘制净值下方的风险区间。
 	return pd.DataFrame(
 		{
 			"Date": strategy_returns.index,
@@ -506,7 +489,6 @@ def save_results(
 	positions_df: pd.DataFrame | None = None,
 ) -> None:
 	"""保存回测结果、收益、回撤、权重、调仓明细和风控结果文件。"""
-	# 所有文件在同一暂存目录写完后再按次序原子替换，绩效表最后发布。
 	with atomic_file_batch(Path(output_dir)) as batch:
 		if positions_df is not None:
 			positions_df.to_csv(batch.path("daily_positions.csv"), index=False, encoding="utf-8-sig")

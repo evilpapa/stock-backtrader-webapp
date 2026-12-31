@@ -1,6 +1,5 @@
 from ._base import BaseStrategy
 from ._analyzer import CustomAnalyzer
-from ._performance import PerformanceCalculator
 from ._equal_weight import EqualWeightStrategy
 from ._just_buy_hold import JustBuyHoldStrategy
 from .ma import MaStrategy
@@ -16,7 +15,6 @@ from .cycle_agnostic import CycleAgnosticStrategy
 __all__ = [
 	"BaseStrategy",
 	"CustomAnalyzer",
-	"PerformanceCalculator",
 	"MaStrategy",
 	"MaCrossStrategy",
 	"EtfMomentumStrategy",

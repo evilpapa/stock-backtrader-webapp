@@ -1,6 +1,9 @@
 import ast
+import hashlib
+import re
 import sys
 import tempfile
+from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -287,11 +290,15 @@ def test_resource_cleanup_is_independent_of_datahub_and_application_layers():
 
 
 def test_backtest_workflows_use_evaluation_instead_of_legacy_calculator():
-    allowed = {SOURCE_ROOT / "strategy" / "__init__.py"}
+    for deleted in (
+        "strategy/_performance.py",
+        "datahub/minute_batch_repository.py",
+        "trading/qmt_paper.py",
+    ):
+        assert not (SOURCE_ROOT / deleted).exists(), deleted
     assert not {
         (path.relative_to(SOURCE_ROOT).as_posix(), name)
         for path in SOURCE_ROOT.rglob("*.py")
-        if path not in allowed
         for name in _imports(path)
         if name.rsplit(".", 1)[-1] == "PerformanceCalculator"
     }
@@ -504,3 +511,81 @@ def test_streamlit_pages_use_supported_width_parameter():
         if isinstance(keyword, ast.keyword) and keyword.arg == "use_container_width"
     }
     assert not violations
+
+
+def _active_doc_markdown_files(repo: Path) -> list[Path]:
+    docs = [repo / name for name in ("README.md", "AGENTS.md") if (repo / name).exists()]
+    docs_root = repo / "docs"
+    if docs_root.exists():
+        for path in sorted(docs_root.rglob("*.md")):
+            if "archive" not in path.relative_to(docs_root).parts:
+                docs.append(path)
+    return docs
+
+
+def test_markdown_docs_have_valid_links_and_repo_paths():
+    repo = SOURCE_ROOT.parent
+    fence_re = re.compile(r"```.*?```", re.DOTALL)
+    md_link_re = re.compile(r"\[[^\]]*\]\(([^)#]+?)(?:#[^)]*)?\)")
+    backtick_path_re = re.compile(r"`((?:docs|src|scripts|tests|deploy)/[A-Za-z0-9_./-]+)`")
+
+    absolute_uris = []
+    broken_links = []
+    broken_paths = []
+    for doc in _active_doc_markdown_files(repo):
+        rel_doc = doc.relative_to(repo).as_posix()
+        prose = fence_re.sub("", doc.read_text(encoding="utf-8"))
+        for match in md_link_re.finditer(prose):
+            target = match.group(1).strip()
+            if not target or target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            if target.startswith("file://"):
+                absolute_uris.append((rel_doc, target))
+                continue
+            if not (doc.parent / target).exists() and not (repo / target).exists():
+                broken_links.append((rel_doc, target))
+        for match in backtick_path_re.finditer(prose):
+            target = match.group(1).strip().rstrip(".,;:")
+            if any(ch in target for ch in "*<>{}"):
+                continue
+            if not (repo / target).exists():
+                broken_paths.append((rel_doc, target))
+
+    assert not absolute_uris, absolute_uris
+    assert not broken_links, broken_links
+    assert not broken_paths, broken_paths
+
+
+def test_docs_have_no_duplicate_text_or_data_files():
+    repo = SOURCE_ROOT.parent
+    docs_root = repo / "docs"
+    checked_suffixes = {".md", ".html", ".json", ".txt", ".csv"}
+    by_digest: dict[str, list[str]] = defaultdict(list)
+    for path in sorted(docs_root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in checked_suffixes:
+            continue
+        if "archive" in path.relative_to(docs_root).parts:
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        by_digest[digest].append(path.relative_to(repo).as_posix())
+
+    duplicates = [paths for paths in by_digest.values() if len(paths) > 1]
+    assert not duplicates, duplicates
+
+
+def test_production_and_active_scripts_do_not_import_archived_scripts():
+    repo = SOURCE_ROOT.parent
+    archive_root = repo / "scripts" / "archive"
+    modules = [
+        repo / "app.py",
+        *(SOURCE_ROOT.rglob("*.py")),
+        *((repo / "deploy").rglob("*.py")),
+        *(path for path in (repo / "scripts").rglob("*.py") if not path.is_relative_to(archive_root)),
+    ]
+    violations = {
+        (module.relative_to(repo).as_posix(), name)
+        for module in modules
+        for name in _imports(module)
+        if name == "scripts.archive" or name.startswith("scripts.archive.")
+    }
+    assert not violations, violations

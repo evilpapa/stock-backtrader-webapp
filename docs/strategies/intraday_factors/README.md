@@ -2,9 +2,9 @@
 
 来源：广发多因子系列第 41 篇《高频价量数据的因子化方法》（2021-07-12）。本地流程覆盖 39 个分钟因子和 7 个集合竞价因子。竞价路径幅度、分钟末语义及公司行为代理仍存在口径差异。
 
-2026-11-24 归档的最近周信号日是 11 月 20 日，执行日是 11 月 23 日，共 47 个目标。历史产物包括 [回测指标](../../../examples/intraday_factors/refresh_20261124/backtest/metrics.json)、[选股名单](../../../examples/intraday_factors/refresh_20261124/backtest/latest_selection.csv) 和 [审计结果](../../../examples/intraday_factors/refresh_20261124/audit.json)。
+2026-11-30 归档的最近周信号日是 11 月 27 日，执行日是 11 月 30 日，共 43 个目标。最新产物包括 [回测指标](../../../examples/intraday_factors/refresh_20261130/backtest/metrics.json)、[选股名单](../../../examples/intraday_factors/refresh_20261130/backtest/latest_selection.csv) 和 [审计结果](../../../examples/intraday_factors/refresh_20261130/audit.json)（详细刷新记录见 [refresh_20261130.md](refresh_20261130.md)）。
 
-中证 500 月度权重快照滞后 31 天只是可见日期的近似。分钟数据按 09:31–11:30 和 13:01–15:00 的分钟末标签处理，包含 15:00 收盘竞价。排名收益使用下一交易周期的开盘代理，以前收折算公司行为。研究组合允许连续股数，实际整手模拟见 [执行记录](execution_20261116.md)。
+中证 500 月度权重快照滞后 31 天只是可见日期的近似。分钟数据按 09:31–11:30 和 13:01–15:00 的分钟末标签处理，包含 15:00 收盘竞价。排名收益使用下一交易周期的开盘代理，以前收折算公司行为。研究组合允许连续股数，早期整手模拟见 [执行记录](../../archive/strategies/intraday_factors/execution_20261116.md)。
 
 ```bash
 uv run python scripts/refresh_intraday_factors.py --help

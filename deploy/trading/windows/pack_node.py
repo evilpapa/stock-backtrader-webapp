@@ -25,7 +25,7 @@ MODULES = {
         '__init__ config manager mixin report'
     ),
     'src/strategy': (
-        '__init__ _analyzer _base _equal_weight _just_buy_hold _performance _weights '
+        '__init__ _analyzer _base _equal_weight _just_buy_hold _weights '
         'cycle_agnostic cycle_agnostic_core etf_momentum free_cash_flow '
         'leading_rotation ma macross micro_cap_timing_plus mysterious_spiral '
         'rotation_base sector_rotation small_cap turtle_trading'

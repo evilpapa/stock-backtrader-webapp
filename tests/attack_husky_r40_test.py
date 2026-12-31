@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("lightgbm")
 from scripts.attack_husky import r40_risk as risk
-from scripts.attack_husky.r41_fusion import combine, route_dates
+from scripts.archive.attack_husky.r41_fusion import combine, route_dates
 
 
 def test_breadth_masks_the_missing_venue_packet():

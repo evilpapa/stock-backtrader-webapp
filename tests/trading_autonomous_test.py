@@ -415,3 +415,40 @@ _render_autonomous_nodes(datetime.fromisoformat('2026-12-30T09:16:10+08:00'), 60
     app.save(path, {**progress, 'host': 'dell'})
     ui.run()
     assert any('暂无有效回传进度' in c.value for c in ui.caption)
+
+
+def test_save_retries_transient_permission_error_and_cleans_up_on_persistent_failure(tmp_path, monkeypatch):
+    from pathlib import Path
+    target = tmp_path / 'public/status.json'
+    real_replace = Path.replace
+    attempts = []
+
+    def flaky_replace(self, dest):
+        attempts.append(dest)
+        if len(attempts) < 3:
+            raise PermissionError('simulated Windows concurrent reader lock')
+        return real_replace(self, dest)
+
+    monkeypatch.setattr(Path, 'replace', flaky_replace)
+    monkeypatch.setattr(app.time, 'sleep', lambda _: None)
+    app.save(target, {'ok': True})
+    assert len(attempts) == 3
+    assert json.loads(target.read_text('utf8')) == {'ok': True}
+
+    def always_locked(self, dest):
+        raise PermissionError('persistent lock')
+
+    monkeypatch.setattr(Path, 'replace', always_locked)
+    with pytest.raises(PermissionError):
+        app.save(target, {'ok': False})
+    assert [p.name for p in target.parent.iterdir()] == ['status.json']
+
+
+def test_publish_cli_handles_stale_or_offline_node_without_traceback(monkeypatch, capsys, tmp_path):
+    import sys
+    monkeypatch.setattr(node_control, 'ROOT', tmp_path)
+    monkeypatch.setattr(node_control, 'pull', lambda host: b'')
+    monkeypatch.setattr(node_control.time, 'sleep', lambda _: None)
+    monkeypatch.setattr(sys, 'argv', ['sbw-node', 'publish'])
+    assert node_control.main() is True
+    assert 'acer offline or stale' in capsys.readouterr().out

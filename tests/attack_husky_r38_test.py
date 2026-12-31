@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("lightgbm")
 from scripts.attack_husky.r38_replay import orders
 from scripts.attack_husky.r39_calibrate import adjusted, calibrate
-from scripts.attack_husky.r39_review import check_scores
+from scripts.archive.attack_husky.r39_review import check_scores
 from scripts.attack_husky_panel import KEY
 
 

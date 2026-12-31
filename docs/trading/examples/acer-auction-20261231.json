@@ -1,9 +1,277 @@
 {
   "date": "2026-12-30",
+  "verified_at": "2026-12-31T12:45:00+08:00",
   "timezone": "Asia/Shanghai",
   "target_session": "2026-12-31",
   "host": "acer",
-  "live_auction_result": null,
+  "live_auction_result": {
+    "date": "2026-12-31",
+    "source": "acer public/auction-20261231.json, Linux ~/.local/share/sbw-node/auction-20261231.json, and read-only Acer diagnostics counters (no raw quotes, holdings, accounts or credentials copied)",
+    "smoke": false,
+    "phase": "finished",
+    "dispatch": false,
+    "verified": false,
+    "producer_counters_available": false,
+    "rolling_publish": false,
+    "window": {
+      "started": "2026-12-31T09:09:11.118+08:00",
+      "subscribed_at": "2026-12-31T09:13:00.301+08:00",
+      "first_row": "2026-12-31T09:15:00.122+08:00",
+      "last_row": "2026-12-31T09:25:04.630+08:00",
+      "updated": "2026-12-31T09:26:11.785+08:00",
+      "full_window": true,
+      "session": 2,
+      "attempts": 1,
+      "restarted": false,
+      "errors": 0,
+      "faults": 0
+    },
+    "clock": {
+      "clock_ok": true,
+      "clock_samples": 17,
+      "jumps": 0,
+      "clock_task_last_run": "2026-12-31T09:01:01+08:00",
+      "clock_task_result": 0,
+      "clock_task_missed_runs": 0,
+      "w32tm_midday_check": {
+        "source": "ntp.aliyun.com,0x8",
+        "stratum": 3,
+        "phase_offset_s": -0.0009869,
+        "last_sync_error": 0,
+        "last_sync_time": "2026-12-31T12:41:37+08:00"
+      }
+    },
+    "subscription_and_capture": {
+      "capture_task_last_run": "2026-12-31T09:24:24+08:00",
+      "capture_task_result": 0,
+      "capture_task_missed_runs": 0,
+      "clients_before": 0,
+      "clients_during": 1,
+      "clients_after": 0,
+      "subscribed": 1,
+      "released": true,
+      "packets": 13171,
+      "raw_events": 358387,
+      "accepted_rows": 186130,
+      "stored_rows": 186130,
+      "parquet_parts": 42,
+      "symbols": 5587,
+      "market_times": 603,
+      "longest_silence_s": 0.208,
+      "max_poll_ms": 634,
+      "rows_by_exchange": {
+        "SH": 97431,
+        "SZ": 83314,
+        "BJ": 5385
+      }
+    },
+    "shm_ring_client_evidence": {
+      "ring_observed": true,
+      "samples": 780,
+      "busy": 2,
+      "ring_errors": 0,
+      "capacity_bytes": 33554432,
+      "start_generation": 2829521362,
+      "end_generation": 2829521362,
+      "generation_changes": 0,
+      "first_write_seq": 3,
+      "end_write": 13171,
+      "first_tail_seq": 0,
+      "last_tail_seq": 11504,
+      "start_cursor": 0,
+      "end_cursor": 13171,
+      "max_retained_frames": 6471,
+      "max_retained_bytes": 33554431,
+      "min_free_bytes": 1,
+      "max_unread": 18,
+      "unread": 0,
+      "overwritten": 0,
+      "skipped": 0,
+      "sequence_gaps": 0,
+      "producer_pre_ring_drops_verified": false
+    },
+    "coverage_and_snapshots": {
+      "universe": 5577,
+      "universe_by_exchange": {
+        "SH": 2316,
+        "SZ": 2901,
+        "BJ": 360
+      },
+      "seen_universe": 5577,
+      "required": 5020,
+      "on_time_54": 4634,
+      "on_time_57": 4502,
+      "both_on_time": 4422,
+      "both_on_time_pct": 79.29,
+      "both_final": 4659,
+      "both_final_pct": 83.54,
+      "coverage_ok": false,
+      "strict_by_exchange": {
+        "valid_54": {
+          "SH": 2120,
+          "SZ": 2546,
+          "BJ": 13
+        },
+        "valid_57": {
+          "SH": 2166,
+          "SZ": 2787,
+          "BJ": 15
+        },
+        "both_final": {
+          "SH": 2115,
+          "SZ": 2531,
+          "BJ": 13
+        }
+      },
+      "sh_sz_both_final": 4646,
+      "sh_sz_both_final_pct": 89.06,
+      "carry_both_from_0920": 5072,
+      "carry_both_from_0920_pct": 90.94,
+      "missing_both_final": 918,
+      "missing_breakdown": {
+        "missing_by_exchange": {
+          "SZ": 370,
+          "BJ": 347,
+          "SH": 201
+        },
+        "valid_57_only": 309,
+        "valid_54_only": 20,
+        "no_tick_in_092439_092457": 377,
+        "no_tick_in_window_but_earlier_valid": 112,
+        "no_valid_tick_0920_092457": 265,
+        "window_invalid_reasons_symbols": {
+          "bid1_ne_last": 209,
+          "bid1_ne_ask1": 36,
+          "bid_size1_ne_ask_size1": 31,
+          "out_of_limits": 3
+        }
+      },
+      "changed_54": 702,
+      "changed_57": 3477,
+      "late_rows": 3574
+    },
+    "latency_092439_092457": {
+      "p50_ms": 668.947,
+      "p95_ms": 1686.221,
+      "p99_ms": 2948.184,
+      "future_rows": 0,
+      "by_exchange_ms": {
+        "SH": {
+          "rows": 9132,
+          "p50": 582.7,
+          "p95": 1037.4,
+          "p99": 1080.9,
+          "max": 1087.2
+        },
+        "SZ": {
+          "rows": 7042,
+          "p50": 782.1,
+          "p95": 1686.2,
+          "p99": 1693.3,
+          "max": 1693.3
+        },
+        "BJ": {
+          "rows": 487,
+          "p50": 2948.2,
+          "p95": 3141.3,
+          "p99": 3141.3,
+          "max": 3141.3
+        }
+      },
+      "grace_54": {
+        "+0ms": {
+          "on_time_54": 4634,
+          "changed_54": 702
+        },
+        "+500ms": {
+          "on_time_54": 4658,
+          "changed_54": 375
+        },
+        "+1000ms": {
+          "on_time_54": 4673,
+          "changed_54": 61
+        },
+        "+2000ms": {
+          "on_time_54": 4679,
+          "changed_54": 0
+        }
+      },
+      "grace_57": {
+        "+0ms": {
+          "on_time_57": 4502,
+          "changed_57": 3477,
+          "late_rows": 3574
+        },
+        "+400ms": {
+          "on_time_57": 4583,
+          "changed_57": 2793,
+          "late_rows": 2889
+        },
+        "+1000ms": {
+          "on_time_57": 4761,
+          "changed_57": 1377,
+          "late_rows": 1472
+        },
+        "+2000ms": {
+          "on_time_57": 4966,
+          "changed_57": 5,
+          "late_rows": 100
+        },
+        "+3000ms": {
+          "on_time_57": 4968,
+          "changed_57": 0,
+          "late_rows": 0
+        }
+      }
+    },
+    "linux_readback_check": {
+      "timer_runs": [
+        "2026-12-31T09:28:00+08:00",
+        "2026-12-31T09:35:00+08:00"
+      ],
+      "manual_recheck": "2026-12-31T12:38+08:00",
+      "file": "~/.local/share/sbw-node/auction-20261231.json",
+      "matches_acer_public": true
+    },
+    "independent_linux_csv_crosscheck": {
+      "archive": "record_open_auction 20261231.csv (Dell Sim QMT -> Valkey)",
+      "rows": 186016,
+      "symbols": 5587,
+      "both_cutoffs": 4664,
+      "both_cutoffs_by_exchange": {
+        "SZ": 2534,
+        "SH": 2117,
+        "BJ": 13
+      },
+      "recent_10_sessions_20261218_20261231_both_pct_range": "81.8%-91.7% (9 of 10 days below 90%; all live-recorded days 2026-12-22..31 in 81.8%-85.0%)"
+    },
+    "adjacent_node_status_observation": {
+      "sbw_node_status": "acer offline or stale",
+      "autonomous_node_task_state": "Ready",
+      "autonomous_node_last_run": "2026-12-30T21:17:17+08:00",
+      "autonomous_node_last_result": 1,
+      "public_status_issued": "2026-12-31T00:35:35.572322+08:00",
+      "public_status_phase": "shutdown",
+      "review_preserved": true,
+      "unsynced_outbox_events": [
+        27
+      ],
+      "linux_publish_0853_0906": "failed with stale status traceback (2026-12-31 also M1 year-end closed)"
+    },
+    "verdict": {
+      "client_shm_transport": "pass",
+      "coverage_gate_3000_and_90pct": "fail",
+      "cutoff_timeliness_092457": "gap",
+      "producer_pre_ring_completeness": "unverified",
+      "rolling_eligible": false
+    },
+    "gaps_and_followups": [
+      "Producer-side pre-ring drop counters are unavailable in SHM header/RPC (verified=false); needs bigqmt-adapter SHM producer counter instrumentation in a maintenance window before rolling enablement.",
+      "90% full-universe both-cutoff gate (5020/5577) fails structurally because 347/360 BJ stocks have no matched 54s+57s quotes and strict 15s windows exclude 309 valid-57s-only + 112 earlier-valid stocks; even Linux reference CSV only reached 4664 (83.5%) on 2026-12-31 and 81.8%-85.0% across 2026-12-22..31.",
+      "End-to-end 09:24:39-09:24:57 latency (SH p95=1.04s, SZ p95=1.69s, BJ p50=2.95s) leaves 3477 stocks revised after wall-clock 09:24:57.000; auction_cache should drain through ~09:25:00 before freezing (outside decision deadline), while live decision freeze timing needs explicit delay-budget alignment.",
+      "SBW-Autonomous-Node exited at 2026-12-31T00:35:35+08:00 (exit 1, phase=shutdown); offline fix added bounded PermissionError retry in autonomous.save() and graceful offline handling in node_control publish, plus ring/exchange/grace diagnostics in auction_probe and node_control. Repack/deploy, restart SBW-Autonomous-Node, and resolve 2026-12-30 review item (status 86) must wait for an approved after-hours maintenance window."
+    ]
+  },
   "dispatch": false,
   "review_preserved": true,
   "rolling_publish": false,

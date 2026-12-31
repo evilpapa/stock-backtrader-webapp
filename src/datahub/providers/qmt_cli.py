@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
 """
 qmt.py - QMT 交易/行情统一 CLI 入口
 
@@ -36,6 +35,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -47,12 +47,8 @@ from pathlib import Path
 CST = timezone(timedelta(hours=8), "CST")
 
 
-# ---------------------------------------------------------------------------
-# 路径自动发现：把仓库 src/ 加到 sys.path，确保开发模式也能 import
-# ---------------------------------------------------------------------------
 def _ensure_src_on_path() -> None:
     here = Path(__file__).resolve().parent
-    # 安装包或独立源码检出可能通过上级目录提供桥接客户端。
     for ancestor in [here, *here.parents]:
         candidate = ancestor / "src"
         if (candidate / "bigqmt_signal_trader" / "__init__.py").exists():
@@ -67,21 +63,13 @@ def _ensure_src_on_path() -> None:
                 sys.path.remove(src_str)
             sys.path.insert(0, src_str)
             return
-    # 没找到仓库 src，假设用户已 pip install
-    return
 
 
 def _ensure_qmt_python_on_path() -> None:
-    """把 QMT 的 python 目录加到 sys.path，让 local_config.py 能被发现。
-
-    这样客户端能读到 QMT 端的 transport=zmq 配置（服务端用 zmq 时客户端也得用）。
-    通过环境变量 BIGQMT_QMT_PYTHON_DIR 指定，或自动从常见路径/当前目录探测。
-    """
     candidates = []
     env_dir = os.environ.get("BIGQMT_QMT_PYTHON_DIR")
     if env_dir:
         candidates.append(env_dir)
-    # 常见 QMT 安装路径（国金证券、华泰等）
     for root in ("D:\\", "C:\\", "E:\\"):
         if not os.path.isdir(root):
             continue
@@ -93,7 +81,6 @@ def _ensure_qmt_python_on_path() -> None:
                         candidates.append(p)
         except Exception:
             continue
-    # 当前工作目录（如果就在 QMT python 目录里）
     cwd = os.getcwd()
     if cwd.endswith(r"\python") or cwd.endswith("/python"):
         candidates.append(cwd)
@@ -115,26 +102,18 @@ _ensure_src_on_path()
 _ensure_qmt_python_on_path()
 
 
-# ---------------------------------------------------------------------------
-# 工具函数
-# ---------------------------------------------------------------------------
 def _json_default(o):
-    """JSON 序列化兜底：处理 pandas / numpy / CompatObject / Decimal 等。"""
-    # pandas DataFrame / Series
     if hasattr(o, "to_dict"):
         try:
             if hasattr(o, "index") and hasattr(o, "columns"):
-                # DataFrame -> list of dict records
                 return o.reset_index().to_dict(orient="records")
             return o.to_dict()
         except Exception:
             pass
-    # numpy
     if hasattr(o, "tolist"):
         return o.tolist()
     if hasattr(o, "isoformat"):
         return o.isoformat()
-    # CompatObject（xtquant_compat 的属性包对象）
     if hasattr(o, "__dict__") and not isinstance(o, type):
         return {k: v for k, v in o.__dict__.items() if not k.startswith("_")}
     if isinstance(o, (set, tuple)):
@@ -149,7 +128,6 @@ def _print_json(data, indent=2):
 
 
 def _print_table(rows, headers=None):
-    """简易表格输出。"""
     if not rows:
         print("(empty)")
         return
@@ -168,21 +146,6 @@ def _print_table(rows, headers=None):
 
 
 def _table_rows(data, table_key=None):
-    """The rows a --table render should show.
-
-    A command's payload is shaped for JSON, and that shape is usually a
-    wrapper: ``{"orders": [...], "count": 14}``. This used to hand the wrapper
-    itself to _print_table as a single row, so every header lookup missed and
-    the output was the header, the separator, and one line of spaces -- for
-    any amount of data. Five commands rendered that way (positions, orders,
-    trades, tick, kline).
-
-    ``table_key`` names the tabular list inside the wrapper. Without one:
-    a dict whose values are ALL dicts is keyed by something (tick is
-    ``{code: {...}}``) and its rows are the values; anything else is a single
-    flat record and stays one row -- account and instrument really are that,
-    and were correct before.
-    """
     if table_key and isinstance(data, dict) and table_key in data:
         data = data[table_key]
     if isinstance(data, list):
@@ -212,7 +175,6 @@ def _err(msg, detail=None, code=None):
 
 
 def _position_to_dict(p):
-    """持仓对象转 dict，补充计算字段。"""
     d = {}
     for attr in [
         "account_id", "stock_code", "stock_name", "volume", "can_use_volume",
@@ -243,7 +205,6 @@ def _order_to_dict(o):
         "trade_amount",
     ]:
         d[attr] = getattr(o, attr, None)
-    # 语义化
     d["order_type_name"] = {23: "BUY", 24: "SELL"}.get(d.get("order_type"), str(d.get("order_type", "")))
     status_map = {
         48: "UNREPORTED", 49: "WAIT_REPORTING", 50: "REPORTED",
@@ -274,16 +235,12 @@ def _trade_to_dict(t):
     return d
 
 
-# ---------------------------------------------------------------------------
-# 延迟初始化的兼容层对象
-# ---------------------------------------------------------------------------
 _xt_trader = None
 _xtdata = None
 _acc = None
 
 
 def _init():
-    """延迟初始化 xt_trader / xtdata / acc，避免 import 失败时整个 CLI 崩溃。"""
     global _xt_trader, _xtdata, _acc
     if _xt_trader is not None:
         return _xt_trader, _xtdata, _acc
@@ -320,7 +277,6 @@ def _init():
 
 
 def _acc_or(acc_arg):
-    """用传入的 account_id 或全局 _acc。"""
     from bigqmt_signal_trader.xtquant_compat import StockAccount
     if acc_arg:
         return StockAccount(acc_arg, "STOCK")
@@ -329,10 +285,6 @@ def _acc_or(acc_arg):
         _err("无法确定 account_id，请用 --account 显式指定")
     return acc
 
-
-# ===========================================================================
-# 子命令实现
-# ===========================================================================
 
 def cmd_ping(args):
     tr, _, _ = _init()
@@ -375,7 +327,6 @@ def cmd_positions(args):
     if args.code:
         positions = [p for p in (positions or []) if getattr(p, "stock_code", "") == args.code]
     rows = [_position_to_dict(p) for p in (positions or [])]
-    # 汇总
     summary = {
         "count": len(rows),
         "total_market_value": round(sum(r.get("market_value") or 0 for r in rows), 2),
@@ -422,11 +373,9 @@ def cmd_tick(args):
         ticks = xtdata.get_full_tick(codes)
     except Exception as e:
         _err("查询行情失败", detail=str(e), code="QUERY_FAIL")
-    # 精简输出
     result = {}
     for code, tick in (ticks or {}).items():
         t = dict(tick) if hasattr(tick, "items") else {}
-        # 只保留关键字段
         compact = {
             "code": code,
             "lastPrice": t.get("lastPrice"),
@@ -443,7 +392,6 @@ def cmd_tick(args):
             "time": t.get("time"),
             "stime": t.get("stime"),
         }
-        # 涨跌幅
         if t.get("lastClose") and t.get("lastPrice"):
             compact["change_pct"] = round(
                 (t["lastPrice"] - t["lastClose"]) / t["lastClose"] * 100, 2
@@ -474,27 +422,22 @@ def cmd_kline(args):
     df = result[args.code]
     if df is None or len(df) == 0:
         _err("K 线数据为空")
-    # 转为 list of dict
     records = df.reset_index().to_dict(orient="records")
-    # 精简大数字字段
     for r in records:
         for k, v in list(r.items()):
             if hasattr(v, "item"):
                 r[k] = v.item()
-    # 统计
     closes = [r.get("close") for r in records if r.get("close") is not None]
     stats = {}
     if closes:
         stats["count"] = len(closes)
         stats["first_close"] = closes[0]
         stats["last_close"] = closes[-1]
-        # high/low 要用 K 线的 high/low 字段，closes 的极值不是最高价/最低价
         highs = [r.get("high") for r in records if r.get("high") is not None]
         lows = [r.get("low") for r in records if r.get("low") is not None]
         stats["high"] = max(highs) if highs else max(closes)
         stats["low"] = min(lows) if lows else min(closes)
         stats["change_pct"] = round((closes[-1] - closes[0]) / closes[0] * 100, 2) if closes[0] else None
-        # 简单均线
         if len(closes) >= 5:
             stats["ma5"] = round(sum(closes[-5:]) / 5, 3)
         if len(closes) >= 20:
@@ -518,7 +461,6 @@ def cmd_instrument(args):
 
 
 def cmd_option_greeks(args):
-    """Calculate one contract or a whole expiry locally from QMT market data."""
     _, xtdata, _ = _init()
     try:
         common = {
@@ -585,7 +527,6 @@ def cmd_north(args):
         data = xtdata.get_north_finance_change(period=args.period or "1d")
     except Exception as e:
         _err("查询北向资金失败", detail=str(e), code="QUERY_FAIL")
-    # data 可能是 dict[code -> DataFrame]
     if isinstance(data, dict):
         result = {}
         for k, v in data.items():
@@ -657,7 +598,6 @@ def cmd_download(args):
 
 
 def _place_order(args, action):
-    """下单通用逻辑。action = 'BUY' 或 'SELL'。"""
     tr, _, _ = _init()
     acc = _acc_or(args.account)
     from bigqmt_signal_trader.xtquant_compat import (
@@ -674,7 +614,6 @@ def _place_order(args, action):
         price = args.price
     strategy = args.strategy or "llm_agent"
     remark = args.remark or "llm_%s_%d" % (action.lower(), int(time.time()))
-    # 干跑模式：_ok 只打印不退出，必须 return，否则会穿透到真实下单
     if args.dry_run:
         _ok({
             "dry_run": True,
@@ -686,46 +625,44 @@ def _place_order(args, action):
             "strategy_name": strategy,
             "order_remark": remark,
         })
-        return
-    # 真实下单
-    try:
-        order_id = tr.order_stock(
-            acc, args.code, order_type, args.volume,
-            price_type, price, strategy, remark,
-        )
-    except PermissionError as e:
-        _err("下单被拒绝：服务端未开启下单权限（rpc_allow_order_methods=False）", detail=str(e), code="ORDER_DISABLED")
-    except TimeoutError as e:
-        _err(
-            "下单超时——委托可能已提交但未收到响应。请先用 query_orders 确认，避免重复下单",
-            detail=str(e), code="ORDER_TIMEOUT",
-        )
-    except Exception as e:
-        _err("下单失败", detail=str(e), code="ORDER_FAIL")
-    if order_id == -1:
-        _err("下单返回 -1（失败），请检查：1) 账户权限 2) 价格范围 3) QMT 风控", code="ORDER_REJECTED")
-    # 等 0.5 秒后查委托确认
-    time.sleep(0.5)
-    try:
-        orders = tr.query_stock_orders(acc, strategy_name=strategy)
-    except Exception:
-        orders = None
-    placed_order = None
-    if orders:
-        for o in orders:
-            if getattr(o, "order_remark", "") == remark or getattr(o, "order_sysid", "") == str(order_id):
-                placed_order = _order_to_dict(o)
-                break
-    _ok({
-        "order_sys_id": str(order_id),
-        "action": action,
-        "stock_code": args.code,
-        "volume": args.volume,
-        "price": price,
-        "strategy_name": strategy,
-        "order_remark": remark,
-        "confirmed_order": placed_order,
-    })
+    else:
+        try:
+            order_id = tr.order_stock(
+                acc, args.code, order_type, args.volume,
+                price_type, price, strategy, remark,
+            )
+        except PermissionError as e:
+            _err("下单被拒绝：服务端未开启下单权限（rpc_allow_order_methods=False）", detail=str(e), code="ORDER_DISABLED")
+        except TimeoutError as e:
+            _err(
+                "下单超时——委托可能已提交但未收到响应。请先用 query_orders 确认，避免重复下单",
+                detail=str(e), code="ORDER_TIMEOUT",
+            )
+        except Exception as e:
+            _err("下单失败", detail=str(e), code="ORDER_FAIL")
+        if order_id == -1:
+            _err("下单返回 -1（失败），请检查：1) 账户权限 2) 价格范围 3) QMT 风控", code="ORDER_REJECTED")
+        time.sleep(0.5)
+        try:
+            orders = tr.query_stock_orders(acc, strategy_name=strategy)
+        except Exception:
+            orders = None
+        placed_order = None
+        if orders:
+            for o in orders:
+                if getattr(o, "order_remark", "") == remark or getattr(o, "order_sysid", "") == str(order_id):
+                    placed_order = _order_to_dict(o)
+                    break
+        _ok({
+            "order_sys_id": str(order_id),
+            "action": action,
+            "stock_code": args.code,
+            "volume": args.volume,
+            "price": price,
+            "strategy_name": strategy,
+            "order_remark": remark,
+            "confirmed_order": placed_order,
+        })
 
 
 def cmd_buy(args):
@@ -773,11 +710,9 @@ def cmd_cancel(args):
 
 
 def cmd_snapshot(args):
-    """一键快照：资产+持仓+今日委托+今日成交，一次返回。"""
     tr, _, _ = _init()
     acc = _acc_or(args.account)
     result = {}
-    # 资产
     try:
         asset = tr.query_stock_asset(acc)
         if asset:
@@ -790,21 +725,18 @@ def cmd_snapshot(args):
             }
     except Exception as e:
         result["asset_error"] = str(e)
-    # 持仓
     try:
         positions = tr.query_stock_positions(acc)
         result["positions"] = [_position_to_dict(p) for p in (positions or [])]
         result["position_count"] = len(result["positions"])
     except Exception as e:
         result["position_error"] = str(e)
-    # 委托
     try:
         orders = tr.query_stock_orders(acc, strategy_name="")
         result["orders"] = [_order_to_dict(o) for o in (orders or [])]
         result["order_count"] = len(result["orders"])
     except Exception as e:
         result["order_error"] = str(e)
-    # 成交
     try:
         trades = tr.query_stock_trades(acc, strategy_name="")
         result["trades"] = [_trade_to_dict(t) for t in (trades or [])]
@@ -815,16 +747,6 @@ def cmd_snapshot(args):
 
 
 def cmd_rpc(args):
-    """通用 RPC 调用入口：任意白名单方法 + JSON 参数。
-
-    用于调用没有专用子命令的 API（如 get_holidays、get_sector_info、
-    get_hkt_statistics、bsm_price 等）。
-
-    用法：
-      python qmt.py rpc get_holidays
-      python qmt.py rpc get_stock_name '{"stock":"600000.SH"}'
-      python qmt.py rpc bsm_price '{"opt_type":"C","target_price":3.0,"strike_price":2.8,"risk_free":0.03,"sigma":0.3,"days":30}'
-    """
     tr, _, _ = _init()
     params = {}
     if args.params:
@@ -861,12 +783,14 @@ def cmd_datetime_to_timetag(args):
 
 
 def cmd_quote_subscribe(args):
-    """订阅全推行情（打印前 N 条后退出）。"""
     _, xtdata, _ = _init()
     received = []
+    done = threading.Event()
     sub_id = None  # 首帧快照可能在 subscribe 返回前就推给回调，此时 sub_id 还没绑上
 
     def on_quote(data):
+        if done.is_set():
+            return
         for code, tick in (data or {}).items():
             entry = {
                 "code": code,
@@ -876,35 +800,26 @@ def cmd_quote_subscribe(args):
             }
             received.append(entry)
             print(json.dumps(entry, ensure_ascii=False))
-        if len(received) >= args.max and sub_id is not None:
-            xtdata.unsubscribe_quote(sub_id)
-            # 给一点时间让退订生效
-            time.sleep(0.5)
-            os._exit(0)
+            if len(received) >= args.max:
+                done.set()
+                return
 
     try:
         sub_id = xtdata.subscribe_whole_quote(args.codes, callback=on_quote)
     except Exception as e:
         _err("订阅行情失败", detail=str(e), code="SUBSCRIBE_FAIL")
     print("# subscribed id=%s, waiting for quotes (max %d)..." % (sub_id, args.max), file=sys.stderr)
-    # 等待
-    timeout = args.timeout
-    t0 = time.time()
     try:
-        while time.time() - t0 < timeout:
-            time.sleep(0.5)
+        done.wait(timeout=args.timeout)
     except KeyboardInterrupt:
         pass
-    try:
-        xtdata.unsubscribe_quote(sub_id)
-    except Exception:
-        pass
+    finally:
+        try:
+            xtdata.unsubscribe_quote(sub_id)
+        except Exception:
+            pass
     _ok({"sub_id": sub_id, "received": received, "count": len(received)})
 
-
-# ===========================================================================
-# argparse 路由
-# ===========================================================================
 
 def build_parser():
     p = argparse.ArgumentParser(
@@ -917,34 +832,27 @@ def build_parser():
     p.add_argument("--table", action="store_true", help="输出表格而非 JSON")
     sub = p.add_subparsers(dest="command", required=True)
 
-    # ping
     sub.add_parser("ping", help="连通性检测").set_defaults(func=cmd_ping)
 
-    # account
     sub.add_parser("account", help="查询账户资产").set_defaults(func=cmd_account)
 
-    # positions
     sp = sub.add_parser("positions", help="查询持仓")
     sp.add_argument("code", nargs="?", default=None, help="可选：只查指定股票")
     sp.set_defaults(func=cmd_positions)
 
-    # orders
     sp = sub.add_parser("orders", help="查询今日委托")
     sp.add_argument("--cancelable", action="store_true", help="只查可撤委托")
     sp.add_argument("--strategy", default=None, help="按策略名过滤（空=全部）")
     sp.set_defaults(func=cmd_orders)
 
-    # trades
     sp = sub.add_parser("trades", help="查询今日成交")
     sp.add_argument("--strategy", default=None, help="按策略名过滤")
     sp.set_defaults(func=cmd_trades)
 
-    # tick
     sp = sub.add_parser("tick", help="实时五档盘口")
     sp.add_argument("codes", nargs="+", help="股票代码，如 600000.SH 000001.SZ")
     sp.set_defaults(func=cmd_tick)
 
-    # kline
     sp = sub.add_parser("kline", help="K线/历史行情")
     sp.add_argument("code", help="股票代码")
     sp.add_argument("--period", default="1d", help="周期: 1d/1m/5m/15m/30m/60m/tick")
@@ -956,12 +864,10 @@ def build_parser():
     sp.add_argument("--no-fill", action="store_true", help="不填充缺失数据")
     sp.set_defaults(func=cmd_kline)
 
-    # instrument
     sp = sub.add_parser("instrument", help="合约详情")
     sp.add_argument("code", help="股票代码")
     sp.set_defaults(func=cmd_instrument)
 
-    # option-greeks: one option code, or underlying + --expiry for a chain.
     sp = sub.add_parser("option-greeks", help="本地计算期权 IV 和标准 Greeks")
     sp.add_argument("code", help="期权代码；使用 --expiry 时传标的代码")
     sp.add_argument("--expiry", default=None, help="到期月份/日期；提供后计算整条期权链")
@@ -976,12 +882,10 @@ def build_parser():
     sp.add_argument("--native-iv", action="store_true", help="单合约同时返回 QMT 原生 IV 作对照")
     sp.set_defaults(func=cmd_option_greeks)
 
-    # sector
     sp = sub.add_parser("sector", help="板块查询")
     sp.add_argument("name", nargs="?", default=None, help="板块名（不填则列板块）")
     sp.set_defaults(func=cmd_sector)
 
-    # trading-dates
     sp = sub.add_parser("trading-dates", help="交易日历")
     sp.add_argument("--market", default="SH", help="市场 SH/SZ")
     sp.add_argument("--count", type=int, default=10, help="获取天数")
@@ -989,12 +893,10 @@ def build_parser():
     sp.add_argument("--end", default=None)
     sp.set_defaults(func=cmd_trading_dates)
 
-    # north
     sp = sub.add_parser("north", help="北向资金")
     sp.add_argument("--period", default="1d")
     sp.set_defaults(func=cmd_north)
 
-    # longhubang
     sp = sub.add_parser("longhubang", help="龙虎榜")
     sp.add_argument("code", help="股票代码")
     sp.add_argument("--count", type=int, default=5)
@@ -1002,7 +904,6 @@ def build_parser():
     sp.add_argument("--end", default=None)
     sp.set_defaults(func=cmd_longhubang)
 
-    # financial
     sp = sub.add_parser("financial", help="财务数据")
     sp.add_argument("codes", nargs="+", help="股票代码")
     sp.add_argument("--tables", default=None, help="表名逗号分隔，如 Capital.CAPITAL,Performance.EXPRESS")
@@ -1010,7 +911,6 @@ def build_parser():
     sp.add_argument("--end", default=None)
     sp.set_defaults(func=cmd_financial)
 
-    # download
     sp = sub.add_parser("download", help="下载历史数据到服务端")
     sp.add_argument("codes", nargs="+", help="股票代码")
     sp.add_argument("--period", default="1d")
@@ -1019,7 +919,6 @@ def build_parser():
     sp.add_argument("--dividend", default="none")
     sp.set_defaults(func=cmd_download)
 
-    # buy
     sp = sub.add_parser("buy", help="买入下单")
     sp.add_argument("code", help="股票代码")
     sp.add_argument("volume", type=int, help="委托数量（股）")
@@ -1030,7 +929,6 @@ def build_parser():
     sp.add_argument("--dry-run", action="store_true", help="只打印不下单")
     sp.set_defaults(func=cmd_buy)
 
-    # sell
     sp = sub.add_parser("sell", help="卖出下单")
     sp.add_argument("code", help="股票代码")
     sp.add_argument("volume", type=int, help="委托数量（股）")
@@ -1041,23 +939,19 @@ def build_parser():
     sp.add_argument("--dry-run", action="store_true", help="只打印不下单")
     sp.set_defaults(func=cmd_sell)
 
-    # cancel
     sp = sub.add_parser("cancel", help="撤单")
     sp.add_argument("order_id", help="委托号 order_sysid")
     sp.add_argument("--market", default=None, help="市场 SH/SZ")
     sp.add_argument("--dry-run", action="store_true", help="只打印不撤单")
     sp.set_defaults(func=cmd_cancel)
 
-    # snapshot
     sub.add_parser("snapshot", help="一键快照：资产+持仓+委托+成交").set_defaults(func=cmd_snapshot)
 
-    # rpc — 通用 RPC 调用（兜底所有白名单方法）
     sp = sub.add_parser("rpc", help="通用 RPC 调用（任意白名单方法 + JSON 参数）")
     sp.add_argument("method", help="方法名，如 get_holidays / get_stock_name / bsm_price")
     sp.add_argument("params", nargs="?", default=None, help='JSON 参数，如 \'{"stock":"600000.SH"}\'')
     sp.set_defaults(func=cmd_rpc)
 
-    # ---- 高频快捷命令（转发到 xtdata 对应方法） ----
     def _quick(name, help_text, method, params_builder):
         def make(args):
             tr, xtdata, _ = _init()
@@ -1066,7 +960,6 @@ def build_parser():
                 fn = getattr(xtdata, method)
                 result = fn(**params) if isinstance(params, dict) else fn(*params)
             except AttributeError:
-                # 方法不存在时回退到 RPC 调用
                 result = tr.client.call(method, params if isinstance(params, dict) else {})
             except Exception as e:
                 _err("%s 失败" % name, detail=str(e), code="QUERY_FAIL")
@@ -1076,53 +969,29 @@ def build_parser():
         sp2.set_defaults(func=make)
         return sp2
 
-    # 节假日
     _quick("holiday", "节假日列表", "get_holidays", lambda a: {})
-    # 股票名称
     _quick("stock-name", "股票名称", "get_stock_name", lambda a: {"stock": a.args[0] if a.args else _err("需传股票代码")})
-    # 品种类型
     _quick("instrument-type", "品种类型(stock/fund/etf/bond/index)", "get_instrument_type", lambda a: {"stock_code": a.args[0] if a.args else _err("需传代码")})
-    # 除权除息因子
     _quick("divid-factors", "除权除息因子", "get_divid_factors", lambda a: {"stock_code": a.args[0] if a.args else _err("需传代码"), "start_time": a.args[1] if len(a.args) > 1 else "", "end_time": a.args[2] if len(a.args) > 2 else ""})
-    # 交易时段
     _quick("market-times", "日内交易时段", "get_trade_times", lambda a: {"stockcode": a.args[0] if a.args else "SH"})
-    # 交易日历（含时段）
     _quick("trading-calendar", "交易日历(含时段)", "get_trading_calendar", lambda a: {"market": a.args[0] if a.args else "SH", "start_time": a.args[1] if len(a.args) > 1 else "", "end_time": a.args[2] if len(a.args) > 2 else ""})
-    # 期权列表
     _quick("option-list", "期权列表", "get_option_list", lambda a: {"undl_code": a.args[0] if a.args else _err("需传标的代码"), "dedate": a.args[1] if len(a.args) > 1 else ""})
-    # BSM 期权定价
     _quick("bsm-price", "BSM 期权定价", "bsm_price", lambda a: {"opt_type": a.args[0] if a.args else "C", "target_price": float(a.args[1]) if len(a.args) > 1 else 3.0, "strike_price": float(a.args[2]) if len(a.args) > 2 else 2.8, "risk_free": float(a.args[3]) if len(a.args) > 3 else 0.03, "sigma": float(a.args[4]) if len(a.args) > 4 else 0.3, "days": int(a.args[5]) if len(a.args) > 5 else 30})
-    # BSM 隐含波动率
     _quick("bsm-iv", "BSM 隐含波动率", "bsm_iv", lambda a: {"opt_type": a.args[0] if a.args else "C", "target_price": float(a.args[1]) if len(a.args) > 1 else 3.0, "strike_price": float(a.args[2]) if len(a.args) > 2 else 2.8, "option_price": float(a.args[3]) if len(a.args) > 3 else 0.25, "risk_free": float(a.args[4]) if len(a.args) > 4 else 0.03, "days": int(a.args[5]) if len(a.args) > 5 else 30})
-    # 港股通统计
     _quick("hkt-stats", "港股通统计", "get_hkt_statistics", lambda a: {"stock_code": a.args[0] if a.args else _err("需传代码")})
-    # 港股通明细
     _quick("hkt-details", "港股通明细", "get_hkt_details", lambda a: {"stock_code": a.args[0] if a.args else _err("需传代码")})
-    # 港股通汇率
     _quick("hkt-rate", "港股通汇率", "get_hkt_exchange_rate", lambda a: {})
-    # 十大股东
     _quick("top10-holder", "十大股东", "get_top10_share_holder", lambda a: {"stock_list": [a.args[0] if a.args else _err("需传代码")], "data_name": "holder", "start_time": a.args[1] if len(a.args) > 1 else "", "end_time": a.args[2] if len(a.args) > 2 else ""})
-    # 股东户数
     _quick("holder-num", "股东户数", "get_holder_num", lambda a: {"stock_list": [a.args[0] if a.args else _err("需传代码")]})
-    # 新股数据
     _quick("ipo", "新股数据", "get_ipo_data", lambda a: {})
-    # 新股申购额度
     _quick("ipo-limit", "新股申购额度", "get_new_purchase_limit", lambda a: {})
-    # 融资融券担保品
     _quick("credit-assure", "融资融券担保品合约", "get_assure_contract", lambda a: {})
-    # 融资融券融券标的
     _quick("credit-short", "融券标的合约", "get_enable_short_contract", lambda a: {})
-    # 负债合约
     _quick("credit-debt", "负债合约", "get_debt_contract", lambda a: {})
-    # 历史 ST
     _quick("his-st", "历史 ST 数据", "get_his_st_data", lambda a: {"stock_code": a.args[0] if a.args else _err("需传代码")})
-    # 指数权重
     _quick("index-weight", "指数权重", "get_index_weight", lambda a: {"index_code": a.args[0] if a.args else _err("需传指数代码")})
-    # 行业
     _quick("industry", "行业成分", "get_industry", lambda a: {"industry_name": a.args[0] if a.args else _err("需传行业名")})
-    # 板块信息
     _quick("sector-info", "板块详情", "get_sector_info", lambda a: {"sector_name": a.args[0] if a.args else ""})
-    # 时间转换在本地显式使用中国标准时间，不依赖 SDK 或 QMT 主机时区。
     sp = sub.add_parser("timetag2dt", help="毫秒时间戳转中国标准时间")
     sp.add_argument("timetag", type=int, help="Unix 毫秒时间戳")
     sp.add_argument("format", nargs="?", default="%Y%m%d %H:%M:%S", help="输出格式")
@@ -1132,10 +1001,8 @@ def build_parser():
     sp.add_argument("datetime_str", help="日期时间字符串")
     sp.add_argument("format", nargs="?", default="%Y%m%d%H%M%S", help="输入格式")
     sp.set_defaults(func=cmd_datetime_to_timetag)
-    # 本地数据（缓存）
     _quick("local-data", "本地缓存数据", "get_local_data", lambda a: {"field_list": ["close"], "stock_list": [a.args[0] if a.args else _err("需传代码")], "period": a.args[1] if len(a.args) > 1 else "1d", "count": -1})
 
-    # quote-subscribe
     sp = sub.add_parser("quote-subscribe", help="订阅全推行情（实时推送）")
     sp.add_argument("codes", nargs="+", help="代码或市场，如 SH SZ 600000.SH")
     sp.add_argument("--max", type=int, default=10, help="收到 N 条后退出")

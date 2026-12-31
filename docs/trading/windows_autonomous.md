@@ -105,6 +105,12 @@ $release = (Get-Content .\active.txt -Raw).Trim()
 2. 查环代次、覆盖 `overwritten`、估计跳帧 `skipped` 和剩余未读 `unread`。环内可能混有其他主题。
 3. `both_on_time` 只计两个截点各自按时收到的有效报价交集。`both_final` 包含迟到报价，`changed_54` 和 `changed_57` 统计修正数。`p50_ms`、`p95_ms` 和 `p99_ms` 衡量 09:24:39–09:24:57 报价至本机解码返回的时差，包含上游延迟与本机钟差。
 
+#### 2026-12-31 实测结论与剩余缺口
+
+- **已验证（客户端 SHM 链路与窗口）**：`phase=finished`、`full_window=true`、`clock_ok=true`（17 次采样，0 次跳变）、单次订阅零报错（`attempts=1`、`errors=0`、`faults=0`、`released=true`）、最长静默 `0.208s`。共收 `13,171` 包、`358,387` 原始事件、`186,130` 条有效入库记录（42 个分片，5,587 证券，覆盖上日池 5,577/5,577 即 100%）。环头单代次（`2829521362`），`consumer_seq=write_seq=13,171`，`overwritten=0`、`skipped=0`、`sequence_gaps=0`、`unread=0`（`max_unread=18`，`busy=2`）。与 Linux 独立录制的 `20261231.csv`（186,016 行、5,587 证券、双截面 4,664）量级一致。
+- **未通过项（覆盖门槛与截点时效）**：按同一批证券双截面 `>=3,000` 且覆盖上日池 `90%`（`5,020/5,577`）判定未通过（`coverage_ok=false`）：实时按时 `both_on_time=4,422`（79.29%），事后最终 `both_final=4,659`（83.54%）。结构性原因有三：北交所 `347/360` 缺有效双截面；严格 15 秒回看窗排除仅 57 秒有效（309 只）和 09:20–09:24:38 已有有效报价但末窗静默（112 只）的证券（跨 09:20 沿用可达 5,072 即 90.94%）；到达延迟 `P50=668.9ms`、`P95=1,686.2ms`、`P99=2,948.2ms`（沪 P95 `1.04s`、深 P95 `1.69s`、京 P50 `2.95s`），导致 `09:24:57.000` 实时截点出现 `3,574` 条迟到与 `3,477` 只事后修正（延后 `+2s` 仅余 5 只京股修正，`+3s` 归零）。
+- **未验证边界与伴生异常**：SHM 环头仍无生产端入环前丢弃计数（`producer_counters_available=false`、`verified=false`），结果仅供诊断，不发布滚动分区。同日复核发现 `SBW-Autonomous-Node` 于 `2026-12-31 00:35:35+08:00` 异常退出（退出码 1，`phase=shutdown`，`review=true` 保留，`event-00000027` 待回传），致 `sbw-node status` 报告离线。盘后维护窗须人工完成：部署离线修复包、重启节点守护并核对 2026-12-30 状态码 86 待复核项、评估覆盖门槛与缓存截点延后方案，以及为 SHM 生产端补齐入环前计数。完整脱敏明细见[任务与实测记录](examples/acer-auction-20261231.json)。
+
 ## 部署和回退
 
 1. Linux 用 `.venv/bin/python -m deploy.trading.windows.runtime /tmp/runtime.zip` 按锁文件构建离线依赖。Acer 的节点目录仅授权本机用户、SYSTEM 与管理员。在独立 Python 3.12 venv 用 `python -IB -m pip --isolated install --no-index --find-links wheels --require-hashes -r wheels/requirements.txt` 安装并执行 `pip check`。

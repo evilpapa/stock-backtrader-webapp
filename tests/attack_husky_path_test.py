@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("lightgbm")
 
 from scripts.attack_husky.r13_defense import instructions
-from scripts.attack_husky.r16_guard import protect
+from scripts.archive.attack_husky.r16_guard import protect
 from scripts.attack_husky.r12_path import snapshot_path
 from scripts.attack_husky.r16_path_review import attribution, drawdown
 

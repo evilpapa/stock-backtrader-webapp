@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.strategy import PerformanceCalculator
 from src.strategy_evaluation import SCORE_VERSION, evaluate_returns, supplementary_return_metrics
 from src.utils.backtest_common import build_drawdown_frame, build_metrics, build_return_metrics, restore_metric_scores
 from src.utils.research_strategy_backtest import _drawdown_frame_from_nav
@@ -71,14 +70,11 @@ def test_evaluation_handles_a_total_loss_and_preserves_invalid_overflow_drawdown
 def test_supplementary_metrics_keep_historical_missing_and_threshold_rules():
     returns = pd.Series([0.04, -0.02, np.nan, 0.0])
     expected_sortino = ((0.04 - 0.02) / 3 * 252) / np.sqrt(0.02**2 / 3 * 252)
-    expected_threshold_sortino = ((0.03 - 0.03 - 0.01) / 3 * 252) / np.sqrt((0.03**2 + 0.01**2) / 3 * 252)
 
     assert supplementary_return_metrics(returns) == {
         "索提诺比率": pytest.approx(expected_sortino),
         "胜率": 0.25,
     }
-    assert PerformanceCalculator.sortino_ratio(returns, required_return=0.01) == pytest.approx(expected_threshold_sortino)
-    assert PerformanceCalculator.win_rate(returns) == 0.25
     assert evaluate_returns(returns).scoring["score"] is None
 
     empty = pd.Series(dtype=float)

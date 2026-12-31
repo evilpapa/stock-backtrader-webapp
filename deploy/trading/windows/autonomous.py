@@ -64,7 +64,16 @@ def save(path, value):
             json.dump(value, output, allow_nan=False, separators=(',', ':'))
             output.flush()
             os.fsync(output.fileno())
-        temp.replace(path)
+        # Windows NTFS can raise transient PermissionError when an external reader
+        # (local watch thread or SSH status read) holds the target open briefly.
+        for attempt in range(6):
+            try:
+                temp.replace(path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
         temp.unlink(missing_ok=True)
 
