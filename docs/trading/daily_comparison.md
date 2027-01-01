@@ -26,7 +26,7 @@ MANIFEST=deploy/trading/instances.example.toml
 
 1. 按[部署清单](../../deploy/trading/instances.example.toml)匹配实例与来源。[稳定侧](examples/d17/stable.json)为 `stable / simulation`，[影子侧](examples/d17/production.json)为 `production / shadow`。[候选](examples/d17/candidate.json)来源取 `paper`、`shadow` 或 `shared`，共用模拟账户必须标为 `shared`。
 2. 两侧策略、发布版本、交易日、上一交易日、数据截止瞬间及三项摘要须一致。时间须带时区，上一交易日可同时为空。
-3. `model_sha256`、`parameters_sha256` 和 `data_sha256` 用 64 位小写十六进制表示，只计决策所用模型、参数和冻结数据。工具比对申报值，来源需追溯[发布记录](simulation_release.md)。
+3. `model_sha256`、`parameters_sha256` 和 `data_sha256` 用 64 位小写十六进制表示，只计决策所用模型、参数和冻结数据。工具比对申报值，来源需追溯[发布记录](simulation_operations.md#程序发布与回退)。
 4. `signals` 覆盖候选和计划证券的并集。未入选但需卖出的持仓允许排名为空。`orders` 按证券和方向汇总本次增减股数，保留完全被拦截的计划。多笔成交按股数加权计算均价。文件排除账号、合同号、密钥和原始日志。
 
 ## 如何阅读差异

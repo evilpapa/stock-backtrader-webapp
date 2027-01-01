@@ -1,134 +1,65 @@
-# Small Cap 全市场小市值策略
+# Small Cap 全市场小市值策略总览
 
-**V3**：本项目已将 `small_cap` 已升级至 [V3_README.md](V3_README.md) 规格，并保持 Backtrader 策略与全市场面板回测共用同一套权威领域规则（Single Source of Truth）。
+Small Cap 是面向沪深主板小市值股票的五份错峰日频轮动策略。现役旗舰版本为 `V5_Blend50_QE`，由高收益风控子策略 `V5_S1` 与低回撤微盘择时子策略 `V5_S4` 按季度再平衡 50/50 融合而成，两路共用完全相同的每日 30 只选股名单，并合并为单一目标权重向量执行。
 
-完整研发方案、出入核查、数据契约、消融对照与 G0–G4 回测审计见 [RESEARCH_PLAN.md](RESEARCH_PLAN.md)。
+## 文档导航
 
-**V4**：引入 `micro_cap_timing_plus` 微盘择时增强的预登记研究、11 组全市场实验、样本外与 2016–2019 熊市压力审计见 [V4_MICRO_TIMING_RESEARCH.md](V4_MICRO_TIMING_RESEARCH.md)。
+如果你准备在其他工程或自研框架中独立复现本策略，只需阅读 [README.md](README.md) 与 [SPEC.md](SPEC.md)，无需查阅本仓库代码。
 
-**V5**：引入申万宏源（2026-12-02）质量/价值/行业上限/红利防御框架的严格 PIT 实证研究、20 组消融（含证伪项）、干净定型方案（`value_w=+0.25` + 中信一级行业 `15%` 上限）及 G4 `replay.py` 整手审计见 [V5_SHENWAN_ENHANCEMENT_RESEARCH.md](V5_SHENWAN_ENHANCEMENT_RESEARCH.md)。
+| 文档 | 模式 | 内容 |
+| --- | --- | --- |
+| [README.md](README.md) | 总览 | 策略定位、版本演进、核心回测与实盘边界、已证伪项清单与阅读路径 |
+| [SPEC.md](SPEC.md) | Reference | 独立可实现的完整策略规范（数据契约、PIT 财报与行业、五份错峰、V3/V5 选股、双轨风控与微盘择时状态机、50/50 季调融合与核验不变量） |
+| [OPERATIONS.md](OPERATIONS.md) | How-to | 本仓库 `small_cap_v5_blend50` 模拟盘每日调度、CLI 命令、账本迁移、退出码与研究复现命令 |
+| [20261202-申万宏源-如何降低微盘股组合的波动与回撤.pdf](20261202-申万宏源-如何降低微盘股组合的波动与回撤.pdf) | 原始研报 | V5 价值因子与行业上限改进的外部研究来源 |
 
-**V3.1**：引入“放量低位”二阶段筛选（30 只留 24 只）的冻结名单验证、三套执行口径（`T-1->T` 收盘、G4 `replay.py` 09:30 开盘、14:55 同日代理）与 V3 / V4 / V5 联动对比审计见 [V31_VOL_LOW_FILTER_RESEARCH.md](V3.1_VOL_LOW_FILTER_RESEARCH.md)。
+## 版本演进与策略谱系
 
-**V5.1** 执行时序：集合竞价最终撮合价与 09:30 首分钟成交均价的同目标对照见 [V5_EXECUTION_TIMING_RESEARCH.md](V5.1_EXECUTION_TIMING_RESEARCH.md)。
+版本统一写作 `Small Cap V3 / V4 / V5`（展示名）与 `V3 / V4 / V5`（版本号），路径与标识使用 `v3 / v4 / v5`（历史写法 `Small2 / Small3 / Small4 / Small5` 与 `V03 / V04 / V05` 已废弃）。
 
-## 命名规范
-
-版本统一写作 `Small Cap V3 / V4 / V5`（展示名）与 `V3 / V4 / V5 / V3.1`（版本号），路径与小写标识用 `v3 / v4 / v5 / v31_panel`，`V31` 是 V3.1 的短标识。历史写法 `Small3 / Small4 / Small5`、`V03 / V04 / V05`、`small_cap_v05_blend50`、页面键 `Small2` 已全部废弃，仅作为旧归档与旧账本的兼容输入保留。跨版本共用的领域类型不带版本号（`SmallCapParams` / `SmallCapState` / `SmallCapRiskInputs` / `SmallCapExposureDecision` / `SmallCapStrategy`），版本专属对象保留版本号（`small_cap_v3_1_params` / `small_cap_v5_v3_params` / `SmallCapV3MarketData` / `SmallCapV5FundamentalData` / `SmallCapV4ArmSpec`）。
-
-## 核心架构
-
-- **单一权威领域规则 + Backtrader 策略**：[src/strategy/small_cap.py](../../../src/strategy/small_cap.py)
-  - `SmallCapParams` / `small_cap_v3_1_params` / `small_cap_v5_v3_params` / `small_cap_v5_c2_params` / `SmallCapRiskInputs` / `SmallCapExposureDecision` / `SmallCapState`
-  - 纯领域函数：`score_small_cap_v3_pool`、`compute_vol_low_score`、`compute_vol_low_score_panel`、`compute_shenwan_value_score`、`apply_shenwan_quality_filter`、`compute_rsrs_slope`、`evaluate_regular_risk`、`is_panic_triggered`、`check_stock_take_profit`、`is_limit_move_price`
-  - `SmallCapStrategy`（Backtrader，默认执行 V3 全部规则；支持 `run_backtrader_signals` 与页面回测）
-- **V5 严格 PIT 基本面与历史行业矩阵**：[src/utils/small_cap_fundamentals.py](../../../src/utils/small_cap_fundamentals.py)
-  - 严格按 `vis_date = max(ann_date, f_ann_date)` 事件回放财报（禁止修订值回填）并复用 `src.utils.industry_history.build_industry_matrix()` 构造左闭右开历史中信一级行业矩阵，加载中证红利全收益 `H00922.CSI`
-- **全市场面板数据装配与回测引擎**：[src/utils/small_cap_panel.py](../../../src/utils/small_cap_panel.py)
-  - 复用 `data/micro_cap_timing_plus/raw/`（日线、`daily_basic.total_mv`、`stock_st`）与 `reference/`（`stock_basic`、`000852.SH`、`000300.SH`）
-  - 通过 DataHub 拉取并原子缓存日经 225 ETF（`513520.SH`，前复权）至 `data/small_cap/reference/etf_513520.SH.duckdb`
-- **统一入口与页面适配**：[src/utils/small_cap_backtest.py](../../../src/utils/small_cap_backtest.py)、[examples/small_cap.py](../../../examples/small_cap.py)、[src/frames/strategy_pages.py](../../../src/frames/strategy_pages.py)
-- **股票池快照总市值支持**：[src/utils/datahub_universe.py](../../../src/utils/datahub_universe.py)（优先使用 `total_market_cap`，兼容仅含 `float_market_cap` 的历史快照）
-
-## 运行方式
-
-### 1. 全市场 V3 面板回测与消融对照（推荐研究入口）
-
-```bash
-uv run python examples/small_cap.py --mode panel --start-date 2019-06-25 --end-date 2026-10-23 --ablation
+```mermaid
+flowchart LR
+    V3["V3 基线：五份错峰 + 四因子选股 + 五道风控 + 恐慌层"] --> V5S1["V5_S1：V3 + 申万价值(+0.25) + 中信行业15%上限"]
+    V4C2["V4_C2：五份错峰 + 四因子选股 + 纯微盘择时(MA15+底部)"] --> V5S4["V5_S4：V4_C2 + 申万价值(+0.25) + 中信行业15%上限"]
+    V5S1 --> BLEND["V5_Blend50_QE（现役旗舰）：50/50 季度再平衡单钱包合并"]
+    V5S4 --> BLEND
 ```
 
-输出目录默认 `examples/small_cap/v3_panel/`，包含 `performance_metrics.csv`、`ablation_metrics.csv`、`daily_returns.csv`、`cumulative_returns.csv`、`drawdowns.csv`、`risk_log.csv`、`rebalance_history.json` 和 `manifest.json`。
+| 版本 | 选股规则 | 仓位与风控机制 | 定位 |
+| --- | --- | --- | --- |
+| `V3_Base` | 主板最小市值 100 池 + 四因子百分位取前 30 | 五道 T−1 常规风控（含 1/4 月回避与日经闸门）+ 中证 1000 恐慌满仓层 | 历史高收益基线 |
+| `V4_C2` | 同 `V3_Base` | 关闭全部五道经验风控与恐慌层，改用微盘 400 合成指数 `MA15 + 底部` 择时（底部免爬坡） | 低回撤纯择时基线 |
+| `V5_S1` | `V3_Base` + 申万三因子价值打分（`+0.25`）+ 中信一级行业 `15%` 上限 | 同 `V3_Base` | V5 进攻单引擎 |
+| `V5_S4` | 同 `V5_S1` | 同 `V4_C2` | V5 防御单引擎 |
+| `V5_Blend50_QE` | 同 `V5_S1`（S1 与 S4 每日选股完全一致） | `50% V5_S1 + 50% V5_S4` 季末虚拟净值再平衡，合并单钱包目标权重 | 现役旗舰组合 |
 
-### 2. V4 微盘择时增强全市场预登记研究（11 组对照 + Dev/OOS 切分）
+## 核心历史实证摘要
 
-```bash
-uv run python examples/small_cap.py --mode v4-research --start-date 2019-06-25 --end-date 2026-10-23
-```
+以下汇总 `2019-06-25` 至 `2026-10-23`（1,778 交易日；Dev `< 2024-01-01`，OOS `>= 2024-01-01`）14:55 面板回测（单边滑点 10 bp、卖方印花税 5 bp、万 0.854 最低 5 元佣金、含停牌与涨跌停约束）及公共交易引擎 09:30 开盘 100 股整手 T+1 回放（不含印花税与滑点）的对照结果：
 
-输出目录默认 `examples/small_cap/v4_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
+| 策略 | 面板全期 年化 / 回撤 / 夏普 / 评分 | 面板 OOS (`24–26`) 年化 / 回撤 / 评分 | 10.8 年无日经 (`16–26`) 年化 / 回撤 / 评分 | G4 整手 100 万全期 年化 / 回撤 / 夏普 / 评分 |
+| --- | --- | --- | --- | --- |
+| `V3_Base` | 45.86% / −21.44% / 1.831 / 82.47 (B) | 46.98% / −21.44% / 79.74 (B) | 30.67% / −30.68% / 67.07 (C) | 49.95% / −24.10% / 1.796 / 79.25 (B) |
+| `V5_S1` | 48.21% / −21.14% / 1.934 / 84.02 (B) | 51.70% / −21.14% / 81.75 (B) | 32.59% / −30.31% / 68.33 (C) | 51.13% / −23.25% / 1.858 / 80.88 (B) |
+| `V4_C2` | 25.44% / −14.05% / 1.281 / 82.93 (B) | 41.42% / −14.05% / 86.77 (A) | 23.47% / −20.87% / 74.39 (B) | 38.53% / −13.54% / 1.648 / 87.80 (A) |
+| `V5_S4` | 27.34% / −13.49% / 1.381 / 84.65 (B) | 45.48% / −13.49% / 89.01 (A) | 25.13% / −19.95% / 77.81 (B) | 40.11% / −13.59% / 1.728 / 88.72 (A) |
+| `V5_Blend50_QE` | 37.87% / −14.07% / 1.796 / 89.08 (A) | 49.42% / −14.07% / 89.91 (A) | 29.23% / −22.08% / 77.50 (B) | 45.96% / −13.60% / 1.935 / 91.20 (A) |
 
-### 3. V5 申万宏源质量/价值/行业上限/红利防御全市场研究（含定型方案）
+## 已证伪并排除的扩展（避免重复踩坑）
 
-```bash
-uv run python examples/small_cap.py --mode v5-research --start-date 2019-06-25 --end-date 2026-10-23
-```
+历轮研究已完整实证并明确淘汰以下机制，默认全部关闭且不接入现役策略：
 
-输出目录默认 `examples/small_cap/v5_panel/`，包含 `comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。
+| 被证伪方向 | 核心原因与实测证据 |
+| --- | --- |
+| 前置财务质量硬剔除（净利润 `> 0` / 申万两层质量） | 在取最小市值 100 池之前剔除 35%–45% 尾部微盘股导致风格漂移，年化由 45.86% 降至 34.12%–37.13%；且不可替代 1/4 月回避（放开 1/4 月回撤失控至 −46.38%） |
+| 闲置资金战术切换红利指数（`H00922.CSI`） | 风控降仓期间将避险现金重新暴露于权益风险，全期回撤恶化至 −25.90% 且换手飙升 |
+| V3 之上叠加 `MA15` 门控或启用顶部扩散退出（`top`） | 震荡市反复踏空叠加 5 日爬坡，回撤加深至 −23.70%；启用 `top` 空仓率达 63.5% |
+| V4.1 `MA15` 滞后缓冲与确认日数（`buffer` / `confirm_days`） | 在 2016–2019 阴跌慢熊中因均线同步下移长期不触发止损，回撤由 −20.87% 恶化至 −35.25% 至 −41.16% |
+| V3.1 放量低位二阶段筛选（30 留 24） | 2024–2026 OOS 超额几乎全在隔夜跳空、第 2–5 日回吐，却使日均换手暴增 +40%–44%，在 09:31 开盘口径叠成本后转负 |
+| V5.1 集合竞价替代 09:30 首分钟执行 | 同目标 OOS 年化差仅 0.09–0.18 个百分点，不足以支撑改版，维持 09:31 开盘执行 |
 
-### 3.1 V3.1 放量低位二阶段筛选横跨 V3 / V4 / V5 对比研究
+## 关键风险与资金门槛
 
-```bash
-uv run python examples/small_cap.py --mode v31-research --start-date 2019-06-25
-```
-
-输出目录默认 `examples/small_cap/v31_panel/`，包含 `frozen_list_diagnostics.csv`、`comparison_metrics.csv`、`split_metrics.csv`、`yearly_returns.csv`、`daily_returns.csv`、`cumulative_returns.csv` 和 `manifest.json`。其他模式也可附加 `--v31` 启用 30->24 放量低位二筛。
-
-### 4. V5_Blend50_QE 模拟盘每日自动化执行（100 万起点）
-
-- 策略注册 ID：`small_cap_v5_blend50`（合并 `50% V5_S1 + 50% V5_S4` 季调目标进入单一公共钱包，避免双账本对敲与小单最低 5 元佣金放大）
-- 实现模块：[src/utils/small_cap_live.py](../../../src/utils/small_cap_live.py)、[scripts/small_cap_v5_daily.py](../../../scripts/small_cap_v5_daily.py)、[deploy/systemd/small-cap-v5/](../../../deploy/systemd/small-cap-v5/)
-
-```bash
-# 盘前数据增量同步与当日目标生成（08:30）
-uv run python scripts/small_cap_v5_daily.py prepare --account 99021736 --capital 1000000
-
-# 只读计划预览与建账（绝不下单）
-uv run python scripts/small_cap_v5_daily.py plan --account 99021736 --capital 1000000
-
-# 只读列出物理账户中扣除当前策略归属后的持仓（绝不下单）
-uv run python scripts/small_cap_v5_daily.py holdings --account 99021736
-
-# 开盘自动执行（09:31）与盘中幂等续跑（10:00/13:30）
-uv run python scripts/small_cap_v5_daily.py execute --account 99021736 --capital 1000000 --enable-orders --seconds 600 --interval 5
-uv run python scripts/small_cap_v5_daily.py resume --account 99021736 --capital 1000000 --enable-orders --seconds 300 --interval 5
-
-# 盘尾撤未成交挂单（14:50）与盘后对账归档（15:10 首次归档，16:00 刷新）
-uv run python scripts/small_cap_v5_daily.py cleanup --account 99021736 --capital 1000000 --cancel-unfilled --enable-orders --seconds 180
-uv run python scripts/small_cap_v5_daily.py reconcile --account 99021736 --capital 1000000
-
-# 一次性身份迁移（幂等）：把历史 small_cap_v05_blend50 账本与 state.json 对齐为 small_cap_v5_blend50
-uv run python scripts/small_cap_v5_daily.py migrate --account 99021736
-```
-
-`plan` / `execute` / `resume` / `cleanup` / `reconcile` / `holdings` 在检测到账本仍持有历史策略 ID 时会失败关闭，必须先执行 `migrate`，绝不以空仓重建账本。
-`holdings` 与 `plan` 的 `non_strategy_holdings` 按证券列出物理数量扣除当前策略账本归属后的余额，
-覆盖其他策略持仓与未归属手工持仓。`reconciliation.unallocated_positions` 仍表示扣除账户内
-所有已知策略后的未归属余额，两者口径不同。
-
-在默认日历校验下，计划和执行使用上一交易日信号。执行、盘尾撤单和盘后对账均保留
-JSON 报告。退出码 `0` 表示该阶段完成或非交易日跳过，`2` 表示调仓拒绝或终态有未完成
-订单，`3` 表示仍有未决结果，`4` 表示账户对账失败。
-
-`small-cap-v5-reconcile.timer` 按北京时间在工作日 15:10 和每日 16:00 触发模拟盘对账，交易所休市日自动跳过。同一交易日再次归档时更新 `daily_nav_log.csv` 中的当日记录。此任务不启用下单或撤单，关闭浏览器后仍按计划运行。
-
-Streamlit 的「V5 模拟盘盈亏」页打开时每分钟重读本地归档，也可点击「刷新盘后归档」立即重读。页面显示的归档时间取自最新交易日的 `updated_at`。
-
-盘前准备、开盘调仓、盘中续跑、盘尾清理和盘后对账结束时，脚本通过 Linux 用户会话发送桌面通知，显示交易日和阶段结果。通知服务不可用时，脚本将发送错误写入日志，并保留阶段原有的退出结果。各阶段服务运行日志按北京交易日追加记录在 `logs/small_cap/YYYY-MM-DD.log`（由 systemd 服务的 `SERVICE_LOG_DIR` 或默认目录指定）。
-
-### 4.1 V5 集合竞价与 09:30 执行时序对照
-
-```bash
-uv run python examples/small_cap.py --mode v5-execution --start-date 2024-01-01 --end-date 2026-10-23
-```
-
-默认读取 `examples/small_cap/v5_panel/replay_audit/` 下 V5 S1/S4 目标。集合竞价使用 09:25 最终撮合价，09:30 分支使用第一根分钟线 `amount / vol`，并在相同整手、T+1 与费用规则下比较。方法、覆盖率和结果见 [V5_EXECUTION_TIMING_RESEARCH.md](V5.1_EXECUTION_TIMING_RESEARCH.md)。
-
-### 5. Backtrader 冒烟/自定义标的回测
-
-```bash
-uv run python examples/small_cap.py --mode backtrader
-```
-
-### 6. 单元测试与架构检查
-
-```bash
-uv run python -m pytest -q tests/small_cap_test.py tests/small_cap_live_test.py tests/architecture_test.py
-```
-
-## 重要限制与口径说明
-
-- **无前视保证**：所有选股池过滤、总市值排序、四因子打分、五道常规风控与恐慌层仅读取 `T-1` 及更早收盘数据；账户峰值仅在 `15:01` 收盘后更新。
-- **日频近似**：`14:54` 逐只止盈与 `14:55` 调仓在日频面板中以当日 `high`/`close`/`pct_chg` 代理，不代表真实盘口排队或逐笔冲击；当日停牌与涨跌停不可买/不可卖约束默认开启。
-- **数据覆盖**：本地全市场日线/指数共同截止日为 `2026-10-23`（较 `V3_README.md` 的 `2026-11-17` 少 17 个交易日）。
-- **风险与实盘边界**：策略仅用于回测与目标生成研究，不自动发送实盘委托；恐慌层样本极少（6.5 年仅 1 次事件、3 个生效交易日），且 2026 年截至 10-23 收益为负，须谨慎对待统计外推。
+- **资金门槛**：五份错峰乘 30 只选股使单日单票调仓额偏小。在 20 万元账户下最低 5 元佣金会将实际佣金率放大至 15–19 bp（标称费率 18–22 倍）；建议单组合资金不低于 100 万元，并使用单钱包合并 `V5_Blend50_QE` 避免双账本对敲。
+- **恐慌层稀疏样本**：V3/V5_S1 的恐慌满仓层在 2019–2026 仅触发 1 次（3 个生效日），且次日须全额承担市场反转回吐。
+- **代理与流动性限制**：微盘 400 合成指数为万得微盘代理；面板回测 14:54 止盈以当日高低收近似；极端流动性收缩期小市值股票存在一字跌停无法卖出的风险。

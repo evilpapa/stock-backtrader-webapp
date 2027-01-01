@@ -2,7 +2,7 @@
 
 Final repository location: ``deploy/trading/windows/rolling.py``.
 
-Implements Section 4 of ``docs/trading/arch_01.md`` for Attack Husky milestone-1 (M1):
+Implements Section 4 of ``docs/trading/architecture.md`` for Attack Husky milestone-1 (M1):
 - Strict exchange-calendar & M1 model-cutoff validation via ``deploy.trading.windows.node_inputs.SESSIONS``.
 - Atomic, hash-verified local partition cache under ``<root>/rolling/`` for:
   - Daily market tables (``daily``, ``daily_basic``, ``moneyflow``, ``stock_st``, ``index_000905.SH``),

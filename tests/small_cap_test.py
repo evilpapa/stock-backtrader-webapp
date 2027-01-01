@@ -118,7 +118,7 @@ def make_synthetic_market_data(periods: int = 90) -> SmallCapV3MarketData:
 
 
 class SmallCapV3CoreRulesTest(unittest.TestCase):
-	"""验证 V3_README.md 规定的全部纯领域规则。"""
+	"""验证 docs/strategies/small_cap/SPEC.md 规定的全部纯领域规则。"""
 
 	def test_snapshot_prefers_total_market_cap_and_filters_main_board_and_price(self):
 		snapshot = StockUniverseSnapshot(

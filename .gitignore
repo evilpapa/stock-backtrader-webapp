@@ -176,7 +176,7 @@ GOAL.txt
 
 .github/
 !/docs/strategies/small_cap/
-!/docs/strategies/attack_husky/exports/
+to_be_deleted/
 .stignore
 .stfolder/
 /.stfolder/syncthing-folder-48040e.txt
@@ -191,3 +191,4 @@ sync.sh
 /bigqmt_signal_trader_client_config.py
 qmt-adapter
 run.sh
+/archived/

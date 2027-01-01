@@ -2,7 +2,7 @@
 
 ## 建账顺序
 
-1. 旧策略 ID 先做[离线迁移](simulation_migration.md)。未建基线时钱包以初始资金为份额，累计净划入为零。
+1. 旧策略 ID 先做[离线迁移](simulation_setup.md#旧账本迁移与恢复)。未建基线时钱包以初始资金为份额，累计净划入为零。
 2. 在无并发交易的窗口，将各钱包日期对齐到入账日，核实柜台现金、冻结、股数、可卖量、当日委托和成交。存在冻结或[未决委托](order_lifecycle.md)时先处理差异。
 3. 调用 [`ledger.allocations(account).baseline(...)`](../../src/trading/allocation.py)。已有策略保留现金、持仓和历史损益。`manual_cash` 与 `manual_positions` 指定人工资产，余量归入未分配项。两者均无下单钱包。
 4. 新钱包用 `transfer(..., open_wallet=True)` 从未分配现金划入与实例初始资金一致的首笔预算。核对后归档，归档后调整须重新对账并更新 Husky 竞价使用的上日收盘权益。

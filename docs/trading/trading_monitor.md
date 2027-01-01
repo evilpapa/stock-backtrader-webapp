@@ -2,7 +2,7 @@
 
 ## Acer 节点
 
-[节点手册](windows_autonomous.md#状态与复核)说明状态含义。Linux 通过 SSH 拉取脱敏副本，Web 默认读取 `~/.local/share/sbw-node/`，可用 `QUANT_NODE_MONITOR_DIR` 改目录。
+[Acer 节点手册](acer_node.md#状态与复核)说明状态含义。Linux 通过 SSH 拉取脱敏副本，Web 默认读取 `~/.local/share/sbw-node/`，可用 `QUANT_NODE_MONITOR_DIR` 改目录。
 
 | 文件 | 采集与判读 |
 | --- | --- |
@@ -19,7 +19,7 @@
 
 ### 采集与接收
 
-执行端用 `~/.config/quant/summary-sim.toml` 指定[账户根目录](simulation_instance.md#配置和目录)。发布与账本目录须为互不嵌套的绝对路径，拒绝软链接。
+执行端用 `~/.config/quant/summary-sim.toml` 指定[账户根目录](simulation_setup.md#配置和目录)。发布与账本目录须为互不嵌套的绝对路径，拒绝软链接。
 
 ```toml
 root = "/srv/quant-drill"
@@ -81,7 +81,7 @@ token_sha256 = "<令牌摘要>"
 | --- | --- |
 | environment、account_alias、operator、token | 与目标主机和操作人绑定，令牌为原始文本 |
 | request_id、issued_at | 新的 UUID 十六进制串（32 位小写），带时区的当前 ISO 8601 时间。拒绝未来、超过 120 秒或重复已接受的请求 |
-| action、instance | 取值和作用范围见[运行控制](simulation_risk.md#运行控制) |
+| action、instance | 取值和作用范围见[运行控制](simulation_operations.md#运行控制) |
 | revision、reason | 修订号沿用账本控制规则。原因必填，最长 200 字符 |
 
 `stop` 只允许维持或收紧限制。恢复 normal 或放宽限制需 `manage`，且不得有未决委托、待归属回报或在途人工单。成功退出 0，返回新修订号。业务拒绝退出 2。有效主机上接受和拒绝都记入 `risk_events`，状态与成功审计同事务提交，未认证请求只记录拒绝规则和修订号。配置、登记或存储不可用时退出 1，可能无法落审计，立即核实主机日志与账本，禁止推断操作生效。

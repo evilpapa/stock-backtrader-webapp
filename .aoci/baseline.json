@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-29T09:38:26Z",
-  "updated_at": "2026-12-31T09:42:49Z",
+  "updated_at": "2026-12-31T18:00:08Z",
   "files": {
     ".agents/rules/worktree-auto-merge.md": {
       "role": "index",
@@ -1019,9 +1019,9 @@
     },
     ".gitignore": {
       "role": "index",
-      "sha256": "5798d3d264bffd41f9e75c074f909fa26b8e78f495b7415692e7040e6d01decd",
-      "size": 2369,
-      "normalized_sha256": "5798d3d264bffd41f9e75c074f909fa26b8e78f495b7415692e7040e6d01decd"
+      "sha256": "f9717936fdf650a230ff00923c3178cc0715a51d209582d76759216471afba29",
+      "size": 2355,
+      "normalized_sha256": "f9717936fdf650a230ff00923c3178cc0715a51d209582d76759216471afba29"
     },
     ".pre-commit-config.yaml": {
       "role": "index",
@@ -1055,9 +1055,9 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "91b056ffd99a7f88a1c3b179b070a5927a6a4d58a8b78adb4f83dd16dcc20bf0",
-      "size": 2492,
-      "normalized_sha256": "91b056ffd99a7f88a1c3b179b070a5927a6a4d58a8b78adb4f83dd16dcc20bf0"
+      "sha256": "957a9e8b4649cad9df3cc5bb3099a3d77623750e4e65c4896841a2364d57987c",
+      "size": 4701,
+      "normalized_sha256": "957a9e8b4649cad9df3cc5bb3099a3d77623750e4e65c4896841a2364d57987c"
     },
     "STOP_LOSS_RULES.md": {
       "role": "index",
@@ -1072,9 +1072,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "dba2b057217c44086a2e05d87f07c0b474f0768b534b1defae2e459947a17e2f",
-      "size": 285568,
-      "normalized_sha256": "dba2b057217c44086a2e05d87f07c0b474f0768b534b1defae2e459947a17e2f"
+      "sha256": "4148dcdaf5cb290dcc1494360c2f2a5a01fa4229a9aba775468c920fdad4b06c",
+      "size": 278130,
+      "normalized_sha256": "4148dcdaf5cb290dcc1494360c2f2a5a01fa4229a9aba775468c920fdad4b06c"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -1221,9 +1221,9 @@
     },
     "deploy/systemd/attack-husky/attack-husky-auction.service": {
       "role": "index",
-      "sha256": "cd0a416ae29f12cf7f635cbde5888b2c6c0021b1000ed689a0538c5ec34dbda5",
-      "size": 738,
-      "normalized_sha256": "cd0a416ae29f12cf7f635cbde5888b2c6c0021b1000ed689a0538c5ec34dbda5"
+      "sha256": "25a8eba48eb6134786660c0ea70e057461c947ec813da3e09ee7fa7a7f91fc00",
+      "size": 764,
+      "normalized_sha256": "25a8eba48eb6134786660c0ea70e057461c947ec813da3e09ee7fa7a7f91fc00"
     },
     "deploy/systemd/attack-husky/attack-husky-auction.timer": {
       "role": "index",
@@ -1923,9 +1923,9 @@
     },
     "deploy/trading/windows/rolling.py": {
       "role": "index",
-      "sha256": "e527a13a1ceaab2c180b1e031820a0b50880914fc722880b83433f6ad5f9a54e",
-      "size": 42981,
-      "normalized_sha256": "e527a13a1ceaab2c180b1e031820a0b50880914fc722880b83433f6ad5f9a54e"
+      "sha256": "ce8db23e169ebfacd42051602a6e32ca847aed08814a3bca63fa65ebb8f4549a",
+      "size": 42986,
+      "normalized_sha256": "ce8db23e169ebfacd42051602a6e32ca847aed08814a3bca63fa65ebb8f4549a"
     },
     "deploy/trading/windows/runtime.py": {
       "role": "index",
@@ -2013,9 +2013,9 @@
     },
     "docs/architecture/open_auction_and_husky.md": {
       "role": "index",
-      "sha256": "1507ce869a8960c925dcf49b6a701427be83fc97a1e4e0e26b1127b161dc1260",
-      "size": 1769,
-      "normalized_sha256": "1507ce869a8960c925dcf49b6a701427be83fc97a1e4e0e26b1127b161dc1260"
+      "sha256": "44f2b47652a759ec8f534c2f4603a1e20959346d1268099f631f26172b40b51b",
+      "size": 1802,
+      "normalized_sha256": "44f2b47652a759ec8f534c2f4603a1e20959346d1268099f631f26172b40b51b"
     },
     "docs/architecture/progress.md": {
       "role": "index",
@@ -2440,6 +2440,24 @@
       "size": 37375,
       "normalized_sha256": "d1de6f476298ae6338844041a3e13d92fa0db5ccae975ba4a34940774a8f875a"
     },
+    "docs/strategies/attack_husky/MODELS_AND_FEATURES.md": {
+      "role": "index",
+      "sha256": "1712de40e429bb3b15961698f38e1c9d0877c969fde64a14926d770f285041ab",
+      "size": 24757,
+      "normalized_sha256": "1712de40e429bb3b15961698f38e1c9d0877c969fde64a14926d770f285041ab"
+    },
+    "docs/strategies/attack_husky/OPERATIONS.md": {
+      "role": "index",
+      "sha256": "6125a6fffeff5c8a47e5399a7de435343512d2de43cb1b7c11d5ca2f11f24c26",
+      "size": 7257,
+      "normalized_sha256": "6125a6fffeff5c8a47e5399a7de435343512d2de43cb1b7c11d5ca2f11f24c26"
+    },
+    "docs/strategies/attack_husky/README.md": {
+      "role": "index",
+      "sha256": "79167f673595a980e06881519dd37418c03c37f1da02b21f28fb3d24121b4ab7",
+      "size": 5109,
+      "normalized_sha256": "79167f673595a980e06881519dd37418c03c37f1da02b21f28fb3d24121b4ab7"
+    },
     "docs/strategies/attack_husky/RESEARCH_PLAN.md": {
       "role": "index",
       "sha256": "2991641e9c8882bf7754657f83509cc602a5eb7981ab54b7f9930486a52aa4da",
@@ -2667,6 +2685,12 @@
       "sha256": "b6bb3c8acb068edea3aae9296d554963f809ee7b28e9e77b0d9093153ea86717",
       "size": 12529,
       "normalized_sha256": "b6bb3c8acb068edea3aae9296d554963f809ee7b28e9e77b0d9093153ea86717"
+    },
+    "docs/strategies/attack_husky/SPEC.md": {
+      "role": "index",
+      "sha256": "48e98039e0b7a00210bfffc3e3ace0ed0a658250f03c9e4eb11e0738008860a1",
+      "size": 26423,
+      "normalized_sha256": "48e98039e0b7a00210bfffc3e3ace0ed0a658250f03c9e4eb11e0738008860a1"
     },
     "docs/strategies/attack_husky/dialogues.html": {
       "role": "index",
@@ -2974,17 +2998,29 @@
       "size": 10691,
       "normalized_sha256": "0a240ebca78d594094118d7458e51870d40a68714a2d9abf3b17d09a8ada4e6a"
     },
+    "docs/strategies/small_cap/OPERATIONS.md": {
+      "role": "index",
+      "sha256": "9e543f84442154f363f67d8475f0eab62fb6b95cf91deed511bb8e27c43f9987",
+      "size": 5947,
+      "normalized_sha256": "9e543f84442154f363f67d8475f0eab62fb6b95cf91deed511bb8e27c43f9987"
+    },
     "docs/strategies/small_cap/README.md": {
       "role": "index",
-      "sha256": "c29424c255832d044bd20fe0dc4aed851828bfd40966e30d61c1225bf75645c5",
-      "size": 10962,
-      "normalized_sha256": "c29424c255832d044bd20fe0dc4aed851828bfd40966e30d61c1225bf75645c5"
+      "sha256": "385c407a043949ebabc606009ed798f9b379f3158734853ffc5b6f6e3b455431",
+      "size": 6455,
+      "normalized_sha256": "385c407a043949ebabc606009ed798f9b379f3158734853ffc5b6f6e3b455431"
     },
     "docs/strategies/small_cap/RESEARCH_PLAN.md": {
       "role": "index",
       "sha256": "ade3619c41a25207ef46c64c2b03483652e04b8d55444bc16eb46029b37d9be1",
       "size": 15244,
       "normalized_sha256": "ade3619c41a25207ef46c64c2b03483652e04b8d55444bc16eb46029b37d9be1"
+    },
+    "docs/strategies/small_cap/SPEC.md": {
+      "role": "index",
+      "sha256": "a29ac6e5f35fb091cc9764fcdbed024ca05f58c08c3e729d9d07486c95ed28d1",
+      "size": 21256,
+      "normalized_sha256": "a29ac6e5f35fb091cc9764fcdbed024ca05f58c08c3e729d9d07486c95ed28d1"
     },
     "docs/strategies/small_cap/V031_VOL_LOW_FILTER_RESEARCH.md": {
       "role": "index",
@@ -3090,15 +3126,27 @@
     },
     "docs/trading/README.md": {
       "role": "index",
-      "sha256": "cdbbca4ea53386ccd454f5f8f51f6928363380c0fe3f2fed49409fdd246f670e",
-      "size": 1128,
-      "normalized_sha256": "cdbbca4ea53386ccd454f5f8f51f6928363380c0fe3f2fed49409fdd246f670e"
+      "sha256": "27b72504659151396fdc41a747666897f95551d29c8d4b25bd8e8b5811732faa",
+      "size": 3220,
+      "normalized_sha256": "27b72504659151396fdc41a747666897f95551d29c8d4b25bd8e8b5811732faa"
+    },
+    "docs/trading/acer_node.md": {
+      "role": "index",
+      "sha256": "002b133eb434323f9cf7e9ad6ee5c5d0bcbbcf212b423bca05c20e60cd8ad9be",
+      "size": 8664,
+      "normalized_sha256": "002b133eb434323f9cf7e9ad6ee5c5d0bcbbcf212b423bca05c20e60cd8ad9be"
     },
     "docs/trading/arch_01.md": {
       "role": "index",
       "sha256": "1b43fc4cd4a3241585337157ca2b1ec61cbbfffea404e416c120b715e9647ce4",
       "size": 2637,
       "normalized_sha256": "1b43fc4cd4a3241585337157ca2b1ec61cbbfffea404e416c120b715e9647ce4"
+    },
+    "docs/trading/architecture.md": {
+      "role": "index",
+      "sha256": "454a8cb53a6d0aa8998e0eac60f50f500c7390c21191cd203dbd3020699e9ce3",
+      "size": 2536,
+      "normalized_sha256": "454a8cb53a6d0aa8998e0eac60f50f500c7390c21191cd203dbd3020699e9ce3"
     },
     "docs/trading/bridge_binding.md": {
       "role": "index",
@@ -3108,9 +3156,9 @@
     },
     "docs/trading/daily_comparison.md": {
       "role": "index",
-      "sha256": "c8ac0d7f07496126b4bb6b3b8959212ba86a22aa8c3f6c8bc0aaa235e105401b",
-      "size": 4813,
-      "normalized_sha256": "c8ac0d7f07496126b4bb6b3b8959212ba86a22aa8c3f6c8bc0aaa235e105401b"
+      "sha256": "aa0e9c4e53aeccfac08b839c9377e365a318828d5d1b63c6b1d94151f8e955c4",
+      "size": 4838,
+      "normalized_sha256": "aa0e9c4e53aeccfac08b839c9377e365a318828d5d1b63c6b1d94151f8e955c4"
     },
     "docs/trading/debian13_docker.md": {
       "role": "index",
@@ -3432,15 +3480,15 @@
     },
     "docs/trading/mixed_account.md": {
       "role": "index",
-      "sha256": "6e56bc208a63ad0c777bb5008109175289fa2e12a4f1892b520bf890ef3198f9",
-      "size": 5559,
-      "normalized_sha256": "6e56bc208a63ad0c777bb5008109175289fa2e12a4f1892b520bf890ef3198f9"
+      "sha256": "b782248116b82b7e223ec9103712b375f277c5b59487961d5b5ce9296f665ce5",
+      "size": 5580,
+      "normalized_sha256": "b782248116b82b7e223ec9103712b375f277c5b59487961d5b5ce9296f665ce5"
     },
     "docs/trading/open_auction_execution.md": {
       "role": "index",
-      "sha256": "431c1baa38b5fc035ea5335192c46e5d3318cb6b3c64855f3a5d359e79946a93",
-      "size": 2585,
-      "normalized_sha256": "431c1baa38b5fc035ea5335192c46e5d3318cb6b3c64855f3a5d359e79946a93"
+      "sha256": "4832edf8eda3160c80b8ca6a09a58600d6edc4b424ae8ca35e1ccc97e672c9af",
+      "size": 2587,
+      "normalized_sha256": "4832edf8eda3160c80b8ca6a09a58600d6edc4b424ae8ca35e1ccc97e672c9af"
     },
     "docs/trading/order_lifecycle.md": {
       "role": "index",
@@ -3466,6 +3514,12 @@
       "size": 4130,
       "normalized_sha256": "10d51d727e5e9fbd38d5ba6aff59c876a06e001a788d2a409a8936bbd3e810a7"
     },
+    "docs/trading/simulation_operations.md": {
+      "role": "index",
+      "sha256": "ec6351c670b64cdbfa4b050f91969272c4ab7540fc12bfb9666340a8cdcdd2fe",
+      "size": 13755,
+      "normalized_sha256": "ec6351c670b64cdbfa4b050f91969272c4ab7540fc12bfb9666340a8cdcdd2fe"
+    },
     "docs/trading/simulation_release.md": {
       "role": "index",
       "sha256": "fa14c1314ecbc4095d3cf4a9020376d58976787f9df3cfb55bd4b5616cb7f379",
@@ -3480,9 +3534,15 @@
     },
     "docs/trading/simulation_schedule.md": {
       "role": "index",
-      "sha256": "cf7c21053d8010a0a93c52c11af905c22e599f0908ea165afb634a191bcbb89d",
-      "size": 3947,
-      "normalized_sha256": "cf7c21053d8010a0a93c52c11af905c22e599f0908ea165afb634a191bcbb89d"
+      "sha256": "a6c026f92f47203d195864c1c80df106c886535c37b03d217cfc1abf20480eb3",
+      "size": 3964,
+      "normalized_sha256": "a6c026f92f47203d195864c1c80df106c886535c37b03d217cfc1abf20480eb3"
+    },
+    "docs/trading/simulation_setup.md": {
+      "role": "index",
+      "sha256": "b5e7a2d7dd463ce28b5bcdaa538231ce2aa340ca8909e06b3a4754e53158177c",
+      "size": 10297,
+      "normalized_sha256": "b5e7a2d7dd463ce28b5bcdaa538231ce2aa340ca8909e06b3a4754e53158177c"
     },
     "docs/trading/strategies.md": {
       "role": "index",
@@ -3492,9 +3552,9 @@
     },
     "docs/trading/trading_monitor.md": {
       "role": "index",
-      "sha256": "e972f4483812c855c02ed4eeb46e32f11a94f44aa7f450794928a57e5e626554",
-      "size": 6634,
-      "normalized_sha256": "e972f4483812c855c02ed4eeb46e32f11a94f44aa7f450794928a57e5e626554"
+      "sha256": "4269107c39eec2c432ccad23615f0b4927deb1c5db9a921a2ebc7774853f5eda",
+      "size": 6633,
+      "normalized_sha256": "4269107c39eec2c432ccad23615f0b4927deb1c5db9a921a2ebc7774853f5eda"
     },
     "docs/trading/windows_autonomous.md": {
       "role": "index",
@@ -7000,9 +7060,9 @@
     },
     "src/strategy/small_cap.py": {
       "role": "index",
-      "sha256": "fffe152399de7ec730abdcfcd8b7cd4d02ebcfb2dcb67a0fc27d836247d9576e",
-      "size": 47244,
-      "normalized_sha256": "fffe152399de7ec730abdcfcd8b7cd4d02ebcfb2dcb67a0fc27d836247d9576e"
+      "sha256": "5016b38e8d12b1e1a8afb44a5edadfc147336e79e2bcf0db92c9a5d9b38c55aa",
+      "size": 47239,
+      "normalized_sha256": "5016b38e8d12b1e1a8afb44a5edadfc147336e79e2bcf0db92c9a5d9b38c55aa"
     },
     "src/strategy/turnover_stability.py": {
       "role": "index",
@@ -7978,9 +8038,9 @@
     },
     "tests/small_cap_test.py": {
       "role": "observe",
-      "sha256": "e8e4cda7d0658fc7fd871dce7bb9d7fa3b27c1dc3f66e2b426a258dee9b5a220",
-      "size": 45924,
-      "normalized_sha256": "e8e4cda7d0658fc7fd871dce7bb9d7fa3b27c1dc3f66e2b426a258dee9b5a220"
+      "sha256": "36f842f2fc7b5995489f4b547f3f79fc0c1970b94ad617be89e462590901fc86",
+      "size": 45945,
+      "normalized_sha256": "36f842f2fc7b5995489f4b547f3f79fc0c1970b94ad617be89e462590901fc86"
     },
     "tests/staged_archive_publish_test.py": {
       "role": "observe",
